@@ -1,6 +1,6 @@
 # Catalog workflow
 
-Status: design interview in progress; no implementation approved.
+Status: design and validation plan confirmed by the user; no product implementation or final engine adoption approved. The validation spike has not run.
 
 ## Goal
 
@@ -9,7 +9,7 @@ Assess how to run the existing Go catalog commands as one recoverable workflow: 
 ## Confirmed requirements
 
 1. After a worker crash, recover automatically and retain completed work rather than requiring the operator to rerun commands.
-2. Start runs manually only. Scheduled refreshes are outside the first version. The proposed first-version scope keeps admin-edit triggers separate; that boundary still needs explicit confirmation because the user selected only the manual-start alternative.
+2. Start runs manually only. Scheduled refreshes and automatic Admin-edit triggers are outside the first version. Existing unrelated Admin behavior stays unchanged.
 3. A failed card image must not block unrelated cards. Successful cards may continue to stages whose prerequisites they meet; failed items wait for retry.
 4. Start runs and inspect failures through the Admin app, not only a CLI or an engine dashboard. See requirement 15 for the agreed controls.
 5. Prefer the existing Postgres plus a Go worker. Add a separate workflow service only if its benefit justifies the added operations.
@@ -33,9 +33,9 @@ Assess how to run the existing Go catalog commands as one recoverable workflow: 
 - Published describes Expansion Set visibility, not image or embedding readiness. A workflow must not silently redefine it. See GLOSSARY.md.
 - ADR-0018 already records asynchronous provider batch jobs and rerunnable submit/collect commands. It also records duplicate paid work from concurrent submitters as a known limit. Research must distinguish existing durability from missing orchestration.
 
-## Final confirmation needed
+## Design confirmation
 
-Confirm the shared design and the DBOS OSS validation plan. No product implementation or final engine adoption is approved yet. The final scope confirmation also covers keeping automatic Admin-edit triggers outside this first version; an explicit Start or Retry failed starts catalog workflow work.
+The user confirmed the complete shared design and DBOS OSS validation plan. An explicit Admin Start or Retry failed action starts catalog workflow work; automatic Admin-edit triggers are outside the first version. No product implementation or final engine adoption is approved. Next proposed work: a small DBOS recovery and deployment validation spike, under separate execution scope.
 
 ## Derived safety rules
 
@@ -74,4 +74,4 @@ The follow-up found a user-defined display name, but no documented idempotency k
 
 ## Approval boundary
 
-Only research and design notes are authorized now. Do not implement the workflow, add dependencies, change runtime settings, or record a final architecture decision until the user confirms the shared design.
+The research and design phase is complete. The user confirmed the design and validation plan, not product implementation or final engine adoption. Do not implement the workflow, add product dependencies, change runtime settings, or record a final engine decision without approval for that work.

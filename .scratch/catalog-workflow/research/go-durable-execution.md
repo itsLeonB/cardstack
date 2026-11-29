@@ -1,6 +1,6 @@
 # Durable execution for the catalog pipeline
 
-Research date and source access date: 2026-11-29. This is a comparison, not a decision to adopt an engine. The interview on operational needs is still in progress.
+Research date and source access date: 2026-11-29. The user confirmed the requirements and DBOS OSS validation plan in [the design spec](../spec.md). This is a comparison, not a final decision to adopt an engine; no recovery spike or product implementation has run.
 
 ## Confirmed requirements after the initial research
 
