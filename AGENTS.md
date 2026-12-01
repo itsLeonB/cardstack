@@ -4,10 +4,6 @@ Validate YAML with `yamllint`, and never hand-wrap lines in markdown (one line p
 
 ## Agent skills
 
-### Delegated workers
-
-For delegated work, preflight, handback acceptance and retries, read `docs/agents/workers.md`. Pi enforces the worker role through `.pi/extensions/worker-contract.ts`.
-
 ### Issue tracker
 
 Issues live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
@@ -23,10 +19,6 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/d
 ### Commit and branch names
 
 See `docs/git.md`.
-
-### Advisor
-
-Spawn `docs/agents/roles/advisor.md` when the triggers in its description fit; never to confirm finished work, never for a short task.
 
 ### Test environment
 

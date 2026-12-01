@@ -20,4 +20,4 @@ Checkpoint commits record work after the fast checks pass; they do not assert me
 
 Example: `feat/implement-users-management`
 
-The convention applies only where the caller can choose the name: the feature branch, and a worker's branch when the harness lets the orchestrator name it. A harness that names the worker's branch itself is fine, because the worktree path is the contract (see [Record the worktree path](agents/workflows/implement.md#delegating)), not the name. A fix-up worker has no branch naming requirement.
+The convention applies where the caller can choose the branch name. Harness-generated worker branch names are also valid.

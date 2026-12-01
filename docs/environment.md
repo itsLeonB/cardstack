@@ -1,15 +1,8 @@
 # Environment setup
 
-Set up a fresh clone so agents and their MCP servers see the variables `.mcp.json` references. MCP servers read `${VAR}` placeholders from the environment of the process that starts them, so load the variables before you start your agent.
+## Worktrees
 
-1. Install `direnv` and hook it into your shell (zsh: `eval "$(direnv hook zsh)"` in `~/.zshrc`). Restart the shell.
-2. Run `cp .envrc.example .envrc` and fill in your values. `.envrc` is gitignored; never commit it.
-3. Run `direnv allow` in the repo root, and again after every `.envrc` change.
-4. Start your agent from that shell, inside the repo.
-
-Worktrees don't hold gitignored files. Run `scripts/bootstrap-worktree.sh` once after `git worktree add`: it copies `.envrc`, `backend/.env`, `frontend/.env` and `admin/.env` from the main checkout, never overwrites an existing file, runs `direnv allow`, and starts the compose tooling containers. For signed-in E2E, `backend/.env` needs a real Clerk development instance: `CLERK_SECRET_KEY` and `CLERK_ISSUER` from `scripts/clerk-setup.sh`. The placeholders in `compose.defaults.env` let the API boot but fail every authenticated call; the signed-in specs report the missing settings before the browser run.
-
-When an MCP server needs a new `${VAR}`, add it to `.envrc.example` in the same change and tell the team to update `.envrc` and run `direnv allow`.
+Worktrees don't hold gitignored files. Run `scripts/bootstrap-worktree.sh` once after `git worktree add`: it copies `backend/.env`, `frontend/.env` and `admin/.env` from the main checkout, never overwrites an existing file, and starts the compose tooling containers. For signed-in E2E, `backend/.env` needs a real Clerk development instance: `CLERK_SECRET_KEY` and `CLERK_ISSUER` from `scripts/clerk-setup.sh`. The placeholders in `compose.defaults.env` let the API boot but fail every authenticated call; the signed-in specs report the missing settings before the browser run.
 
 ## Run the Admin app locally
 
