@@ -2,3 +2,4 @@
 .pi/npm/
 compose.override.yaml
 __pycache__/
+mcp.json

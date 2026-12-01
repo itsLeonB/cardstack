@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "youtrack": {
+      "url": "${YOUTRACK_ENDPOINT}",
+      "headers": {
+        "Authorization": "Bearer ${YOUTRACK_TOKEN}"
+      }
+    }
+  }
+}
