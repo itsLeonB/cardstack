@@ -1,2 +1,0 @@
-export POSTGRES_URI="postgresql://"
-export POSTGRES_PROD_URI="postgresql://"
