@@ -4,8 +4,11 @@
 package logger
 
 import (
+	"errors"
+
 	"github.com/itsLeonB/ezutil/v2"
 	"github.com/itsLeonB/ezutil/v2/otel"
+	"github.com/itsLeonB/ungerr"
 )
 
 var Global ezutil.Logger = noop{}
@@ -27,7 +30,14 @@ func Warn(args ...any) {
 }
 
 func Error(args ...any) {
-	Global.Error(args...)
+	Global.Error(ezutil.MapSlice(args, func(arg any) any {
+		if err, ok := arg.(error); ok {
+			if app, ok := errors.AsType[ungerr.AppError](err); ok {
+				return app.Details()
+			}
+		}
+		return arg
+	})...)
 }
 
 func Fatal(args ...any) {

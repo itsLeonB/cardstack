@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
+	"net/http"
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/embedding"
@@ -30,7 +32,7 @@ type GeminiBatchEmbedder struct {
 // NewGeminiBatchEmbedder returns a batch embedder that uses the Gemini Developer
 // API with apiKey and embeds with model.
 func NewGeminiBatchEmbedder(ctx context.Context, apiKey, model string) (*GeminiBatchEmbedder, error) {
-	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: apiKey, Backend: genai.BackendGeminiAPI})
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: apiKey, Backend: genai.BackendGeminiAPI, HTTPClient: &http.Client{Transport: pacingTransport{base: http.DefaultTransport}}})
 	if err != nil {
 		return nil, ungerr.Wrap(err, "creating Gemini client")
 	}
@@ -48,7 +50,7 @@ type GeminiImageEmbedder struct {
 // NewGeminiImageEmbedder returns an image embedder that uses the Gemini
 // Developer API with apiKey and embeds with model.
 func NewGeminiImageEmbedder(ctx context.Context, apiKey, model string) (*GeminiImageEmbedder, error) {
-	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: apiKey, Backend: genai.BackendGeminiAPI})
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: apiKey, Backend: genai.BackendGeminiAPI, HTTPClient: &http.Client{Transport: pacingTransport{base: http.DefaultTransport}}})
 	if err != nil {
 		return nil, ungerr.Wrap(err, "creating Gemini client")
 	}
@@ -109,8 +111,8 @@ type resultLine struct {
 	Error *genai.JobError `json:"error"`
 }
 
-// Submit uploads images as one JSONL file and starts an embedding job over it.
-func (g *GeminiBatchEmbedder) Submit(ctx context.Context, images []embedding.Image) (string, error) {
+// Prepare uploads the input without making a paid batch create request.
+func (g *GeminiBatchEmbedder) Prepare(ctx context.Context, images []embedding.Image) (string, error) {
 	var input bytes.Buffer
 	enc := json.NewEncoder(&input)
 	for _, img := range images {
@@ -132,17 +134,33 @@ func (g *GeminiBatchEmbedder) Submit(ctx context.Context, images []embedding.Ima
 	if err != nil {
 		return "", ungerr.Wrap(err, "uploading embedding batch input")
 	}
-	job, err := g.client.Batches.CreateEmbeddings(ctx, &g.model, &genai.EmbeddingsBatchJobSource{FileName: file.Name}, nil)
+	return file.Name, nil
+}
+
+// Submit makes exactly one non-idempotent create request. A display name is correlation only.
+func (g *GeminiBatchEmbedder) Submit(ctx context.Context, input embedding.Submission) (string, error) {
+	attempts := int32(1)
+	job, err := g.client.Batches.CreateEmbeddings(ctx, &g.model, &genai.EmbeddingsBatchJobSource{FileName: input.InputName}, &genai.CreateEmbeddingsBatchJobConfig{
+		DisplayName: input.Correlation,
+		HTTPOptions: &genai.HTTPOptions{RetryOptions: &genai.HTTPRetryOptions{Attempts: &attempts}},
+	})
 	if err != nil {
-		g.deleteInput(ctx, file.Name)
-		return "", ungerr.Wrap(err, "creating embedding batch job")
+		failure := &embedding.SubmissionError{Cause: ungerr.Wrap(err, "creating Gemini embedding batch")}
+		// Keep transport and cancellation contracts inspectable; ungerr has no Unwrap.
+		if _, ok := errors.AsType[net.Error](err); ok || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			failure.Cause = err
+		}
+		if apiError, ok := errors.AsType[genai.APIError](err); ok && apiError.Code >= 400 && apiError.Code < 500 && apiError.Code != 408 {
+			g.deleteInput(ctx, input.InputName)
+		}
+		return "", failure
+	}
+	if job == nil || job.Name == "" {
+		return "", &embedding.SubmissionError{Cause: ungerr.Unknownf("embedding create returned no job name")}
 	}
 	return job.Name, nil
 }
 
-// deleteInput removes an uploaded input that no job will read. It is best
-// effort: a failure is logged, so the error that made the input useless is the
-// one the caller returns.
 func (g *GeminiBatchEmbedder) deleteInput(ctx context.Context, name string) {
 	if _, err := g.client.Files.Delete(ctx, name, nil); err != nil {
 		logger.Errorf("deleting uploaded embedding input %s: %v", name, err)
@@ -152,22 +170,44 @@ func (g *GeminiBatchEmbedder) deleteInput(ctx context.Context, name string) {
 // Collect reports the status of the job. Once it has succeeded, the result file
 // is read and each vector validated and normalised.
 func (g *GeminiBatchEmbedder) Collect(ctx context.Context, name string) (embedding.Outcome, error) {
-	job, err := g.client.Batches.Get(ctx, name, nil)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var response collectionResponse
+	ctx = context.WithValue(ctx, pacingKey{}, &response)
+	defer func() {
+		if response.body != nil {
+			if err := response.body.Close(); err != nil {
+				logger.Errorf("closing embedding result download: %v", err)
+			}
+		}
+	}()
+	// Workflow owns the retry budget; each eligible check makes one SDK attempt.
+	job, err := g.client.Batches.Get(ctx, name, &genai.GetBatchJobConfig{HTTPOptions: &genai.HTTPOptions{RetryOptions: &genai.HTTPRetryOptions{Attempts: genai.Ptr(int32(1))}}})
 	if err != nil {
-		return embedding.Outcome{}, ungerr.Wrapf(err, "getting embedding batch job %s", name)
+		if apiErr, ok := errors.AsType[genai.APIError](err); ok {
+			response.status = apiErr.Code
+		}
+		return embedding.Outcome{}, response.failure(ungerr.Wrap(err, "getting embedding batch job"))
 	}
-
 	switch job.State {
 	case genai.JobStateSucceeded, genai.JobStatePartiallySucceeded:
-		return g.collectResults(ctx, name, job)
-	case genai.JobStateFailed, genai.JobStateCancelled, genai.JobStateExpired:
-		reason := string(job.State)
-		if job.Error != nil && job.Error.Message != "" {
-			reason += ": " + job.Error.Message
+		result, err := g.collectResults(ctx, name, job)
+		if response.status >= 400 {
+			return embedding.Outcome{}, response.failure(ungerr.Unknownf("embedding result download returned HTTP %d", response.status))
 		}
-		return embedding.Outcome{Status: embedding.JobFailed, Reason: reason}, nil
+		if err != nil {
+			return result, response.failure(err)
+		}
+		return result, nil
+	case genai.JobStateFailed, genai.JobStateCancelled, genai.JobStateExpired:
+		return embedding.Outcome{Status: embedding.JobFailed, Reason: string(job.State)}, nil
+	case genai.JobStateQueued, genai.JobStatePending, genai.JobStateRunning, genai.JobStateCancelling, genai.JobStateUpdating:
+		if response.wait <= 0 {
+			response.wait = time.Minute
+		}
+		return embedding.Outcome{Status: embedding.JobRunning, CheckAfter: response.wait}, nil
 	default:
-		return embedding.Outcome{Status: embedding.JobRunning}, nil
+		return embedding.Outcome{}, &embedding.CollectionError{Cause: ungerr.Unknownf("provider job is paused or has an unreadable state"), Permanent: true}
 	}
 }
 
@@ -175,7 +215,7 @@ func (g *GeminiBatchEmbedder) collectResults(ctx context.Context, name string, j
 	if job.Dest == nil || job.Dest.FileName == "" {
 		return embedding.Outcome{}, ungerr.Unknownf("embedding batch job %s finished without a result file", name)
 	}
-	data, err := g.client.Files.Download(ctx, &genai.File{DownloadURI: job.Dest.FileName}, nil)
+	data, err := g.client.Files.Download(ctx, &genai.File{DownloadURI: job.Dest.FileName}, &genai.DownloadFileConfig{HTTPOptions: &genai.HTTPOptions{RetryOptions: &genai.HTTPRetryOptions{Attempts: genai.Ptr(int32(1))}}})
 	if err != nil {
 		return embedding.Outcome{}, ungerr.Wrapf(err, "downloading results of %s", name)
 	}

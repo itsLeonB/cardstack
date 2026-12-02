@@ -800,6 +800,86 @@
         ],
         "type": "object"
       },
+      "CatalogRun": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "step",
+          "error",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CatalogRunAdmission": {
+        "additionalProperties": false,
+        "properties": {
+          "admitted": {
+            "type": "boolean"
+          },
+          "run": {
+            "$ref": "#/components/schemas/CatalogRun"
+          }
+        },
+        "required": [
+          "admitted",
+          "run"
+        ],
+        "type": "object"
+      },
+      "CatalogRunView": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "active",
+          "selected"
+        ],
+        "type": "object"
+      },
       "CollectionBody": {
         "additionalProperties": false,
         "properties": {
@@ -1047,6 +1127,30 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/CatalogFacets"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCatalogRunAdmission": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CatalogRunAdmission"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCatalogRunView": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CatalogRunView"
           }
         },
         "required": [
@@ -3257,7 +3361,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Check the uploaded image's first bytes and, if it is a JPEG, PNG or WebP, set it as the Card's image; otherwise delete it (422)",
+        "summary": "Read bounded full upload content, check its JPEG, PNG or WebP signature, and save an immutable hashed Card image; reject a non-image (422)",
         "tags": [
           "admin"
         ]
@@ -3326,6 +3430,162 @@
           }
         ],
         "summary": "Sign a short-lived PUT address for the Card's image; the server picks the object key",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/catalog-runs": {
+      "get": {
+        "operationId": "get-catalog-run",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "run",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCatalogRunView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Read the active and selected catalog run (latest when run is absent)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "start-catalog-run",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCatalogRunAdmission"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Start the catalog commands, or return the active run if the worker is busy",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/catalog-runs/{id}/retry": {
+      "post": {
+        "operationId": "retry-catalog-run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCatalogRunAdmission"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Restart the same run from its saved step; earlier steps are not repeated",
         "tags": [
           "admin"
         ]

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
+
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
@@ -32,8 +34,8 @@ func fakeResize(_ context.Context, original []byte) ([]byte, error) {
 
 func TestCoverKey(t *testing.T) {
 	sum := sha256.Sum256([]byte("abc"))
-	assert.Equal(t, "expansion-sets/id1."+hex.EncodeToString(sum[:4])+".webp", coverKey("id1", []byte("abc")))
-	assert.NotEqual(t, coverKey("id1", []byte("x")), coverKey("id1", []byte("y")), "a changed size must get a new key")
+	assert.Equal(t, "expansion-sets/id1."+hex.EncodeToString(sum[:4])+".webp", service.SetCoverKey("id1", []byte("abc")))
+	assert.NotEqual(t, service.SetCoverKey("id1", []byte("x")), service.SetCoverKey("id1", []byte("y")), "a changed size must get a new key")
 }
 
 func TestPresizeCovers_ResizesUploadsAndSavesKey(t *testing.T) {

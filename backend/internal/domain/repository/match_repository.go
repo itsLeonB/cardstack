@@ -94,6 +94,8 @@ func (r *matchRepository) ReprintsOf(ctx context.Context, model string, source u
 		Joins("JOIN card_embeddings ce ON ce.card_id = cards.id AND ce.model = ? AND ce.source = 'catalog'", model).
 		Joins("JOIN cards src ON src.id = ?", source).
 		Joins("JOIN card_embeddings se ON se.card_id = src.id AND se.model = ? AND se.source = 'catalog'", model).
+		Where(currentCatalogImage("cards", "ce")).
+		Where(currentCatalogImage("src", "se")).
 		Where(normalizedName("cards.name")+" = "+normalizedName("src.name")).
 		Where("cards.id NOT IN ?", exclude)
 	err = scopeScanFilter(query, filter).
@@ -115,7 +117,7 @@ func (r *matchRepository) HasCatalogArt(ctx context.Context, model string, card 
 	}
 
 	var found bool
-	err = db.Raw("SELECT EXISTS (SELECT 1 FROM card_embeddings WHERE card_id = ? AND model = ? AND source = 'catalog')", card, model).
+	err = db.Raw("SELECT EXISTS (SELECT 1 FROM card_embeddings ce JOIN cards ON cards.id = ce.card_id WHERE ce.card_id = ? AND ce.model = ? AND ce.source = 'catalog' AND "+currentCatalogImage("cards", "ce")+")", card, model).
 		Scan(&found).
 		Error
 	if err != nil {

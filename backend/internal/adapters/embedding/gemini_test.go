@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/embedding"
+	"github.com/itsLeonB/ungerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genai"
@@ -28,6 +29,7 @@ type fakeGemini struct {
 	results  string
 	// createStatus, when set, makes the batch create call fail with that status.
 	createStatus int
+	creates      int
 	// deleteStatus, when set, makes the file delete call fail with that status.
 	deleteStatus int
 	// deleted records that the uploaded input file was deleted.
@@ -64,6 +66,7 @@ func (f *fakeGemini) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Goog-Upload-Status", "final")
 		_, _ = w.Write([]byte(`{"file":{"name":"files/input-1","uri":"` + f.srv.URL + `/files/input-1"}}`))
 	case strings.HasSuffix(r.URL.Path, ":asyncBatchEmbedContent"):
+		f.creates++
 		if f.createStatus != 0 {
 			http.Error(w, "create refused", f.createStatus)
 			return
@@ -88,13 +91,21 @@ func newTestEmbedder(t *testing.T, f *fakeGemini) *GeminiBatchEmbedder {
 	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
 		APIKey:      "test-key",
 		Backend:     genai.BackendGeminiAPI,
-		HTTPOptions: genai.HTTPOptions{BaseURL: f.srv.URL},
+		HTTPOptions: genai.HTTPOptions{BaseURL: f.srv.URL, RetryOptions: &genai.HTTPRetryOptions{Attempts: genai.Ptr(int32(5))}},
 	})
 	require.NoError(t, err)
 	return &GeminiBatchEmbedder{client: client, model: "gemini-embedding-2"}
 }
 
 // axisVector is a vector of the configured dimension with value on one axis.
+func submitTestBatch(e *GeminiBatchEmbedder, ctx context.Context, images []embedding.Image) (string, error) {
+	input, err := e.Prepare(ctx, images)
+	if err != nil {
+		return "", err
+	}
+	return e.Submit(ctx, embedding.Submission{Correlation: "catalog-wire-test", InputName: input})
+}
+
 func axisVector(axis int, value float32) []float32 {
 	v := make([]float32, embedding.Dimensions)
 	v[axis] = value
@@ -124,7 +135,7 @@ func TestGeminiBatchEmbedder_SubmitUploadsOneLinePerImageAndCreatesTheJob(t *tes
 	f := newFakeGemini(t)
 	e := newTestEmbedder(t, f)
 
-	job, err := e.Submit(context.Background(), []embedding.Image{
+	job, err := submitTestBatch(e, context.Background(), []embedding.Image{
 		{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")},
 		{Key: "card-b", MIMEType: "image/jpeg", Data: []byte("jpeg-b")},
 	})
@@ -216,16 +227,69 @@ func TestGeminiBatchEmbedder_SubmitDeletesTheUploadWhenTheJobIsRefused(t *testin
 	f.createStatus = http.StatusBadRequest
 	e := newTestEmbedder(t, f)
 
-	_, err := e.Submit(context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
-	require.ErrorContains(t, err, "creating embedding batch job")
+	_, err := submitTestBatch(e, context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
+	require.ErrorContains(t, err, "Embedding submission failed")
 	assert.True(t, f.deleted, "the input nobody will read is removed")
+}
+
+func TestGeminiBatchEmbedder_SubmitDoesNotResendOrDeletePossiblyAcceptedInput(t *testing.T) {
+	f := newFakeGemini(t)
+	f.createStatus = http.StatusServiceUnavailable
+	e := newTestEmbedder(t, f)
+	_, err := submitTestBatch(e, t.Context(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
+	require.Error(t, err)
+	assert.Equal(t, 1, f.creates, "a failed response must not cause another paid create")
+	assert.False(t, f.deleted, "the accepted job may still need its input")
+	var classified *embedding.SubmissionError
+	require.ErrorAs(t, err, &classified)
+	require.NotNil(t, classified.Unwrap())
+}
+
+func TestGeminiBatchEmbedder_SubmitPreservesCancellationAfterPossibleAcceptance(t *testing.T) {
+	f := newFakeGemini(t)
+	accepted := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ":asyncBatchEmbedContent") {
+			_, err := io.Copy(io.Discard, r.Body)
+			assert.NoError(t, err)
+			close(accepted)
+			<-r.Context().Done()
+			return
+		}
+		f.serve(w, r)
+	}))
+	defer server.Close()
+	t.Setenv("GOOGLE_GEMINI_BASE_URL", server.URL)
+	e, err := NewGeminiBatchEmbedder(t.Context(), "test-key", "gemini-embedding-2")
+	require.NoError(t, err)
+	input, err := e.Prepare(t.Context(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { _, err := e.Submit(ctx, embedding.Submission{InputName: input}); finished <- err }()
+	select {
+	case <-accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("create did not reach the provider")
+	}
+	cancel()
+	select {
+	case err := <-finished:
+		assert.ErrorIs(t, err, context.Canceled)
+		var failure *embedding.SubmissionError
+		require.ErrorAs(t, err, &failure)
+		assert.False(t, f.deleted)
+	case <-time.After(5 * time.Second):
+		t.Fatal("create did not stop after cancellation")
+	}
 }
 
 func TestGeminiBatchEmbedder_SubmitKeepsTheUploadOnceTheJobExists(t *testing.T) {
 	f := newFakeGemini(t)
 	e := newTestEmbedder(t, f)
 
-	_, err := e.Submit(context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
+	_, err := submitTestBatch(e, context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
 	require.NoError(t, err)
 	assert.False(t, f.deleted, "the job still reads its input, so it must stay")
 }
@@ -236,8 +300,14 @@ func TestGeminiBatchEmbedder_SubmitReportsTheRefusalWhenTheCleanupFails(t *testi
 	f.deleteStatus = http.StatusNotFound
 	e := newTestEmbedder(t, f)
 
-	_, err := e.Submit(context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
-	require.ErrorContains(t, err, "creating embedding batch job", "a failed cleanup does not mask the refusal")
+	_, err := submitTestBatch(e, context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
+	var failure *embedding.SubmissionError
+	require.ErrorAs(t, err, &failure)
+	var refusal genai.APIError
+	require.ErrorAs(t, ungerr.Unwrap(failure.Cause), &refusal)
+	assert.Equal(t, http.StatusBadRequest, refusal.Code)
+	assert.Contains(t, refusal.Message, "create refused")
+	assert.NotContains(t, refusal.Message, "delete refused")
 	assert.True(t, f.deleted)
 }
 

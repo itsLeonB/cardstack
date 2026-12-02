@@ -14,10 +14,11 @@ import (
 // job (ticket 06), not this entity's.
 type CardEmbedding struct {
 	crud.BaseEntity
-	CardID    uuid.UUID       `gorm:"type:uuid;not null"`
-	Model     string          `gorm:"not null"`
-	Source    string          `gorm:"not null"`
-	Embedding pgvector.Vector `gorm:"type:vector(1536);not null"`
+	CardID       uuid.UUID       `gorm:"type:uuid;not null"`
+	Model        string          `gorm:"not null"`
+	Source       string          `gorm:"not null"`
+	ImageVersion string          `gorm:"not null;default:''"`
+	Embedding    pgvector.Vector `gorm:"type:vector(1536);not null"`
 }
 
 func (CardEmbedding) TableName() string { return "card_embeddings" }

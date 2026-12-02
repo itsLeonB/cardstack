@@ -76,7 +76,7 @@ func (f fixture) card(t *testing.T, name, localID string) entity.Card {
 	t.Helper()
 	card := entity.Card{
 		CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia,
-		ExpansionSetID: f.set.ID, LocalID: localID, Name: name, Category: "Pokémon",
+		ExpansionSetID: f.set.ID, LocalID: localID, Name: name, Category: "Pokémon", ImageKey: "cards/fixture/" + localID,
 		Tags: datatypes.JSONSlice[string]{}, RarityID: f.rarity.ID, Attributes: datatypes.JSONMap{},
 	}
 	require.NoError(t, f.db.Create(&card).Error)

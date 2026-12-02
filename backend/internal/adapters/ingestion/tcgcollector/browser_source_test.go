@@ -32,6 +32,32 @@ const configKeyPage = `<html><head><title>Indonesian Sets | TCG Collector</title
 <script>window._cf_chl_opt={cvId:'3',cZone:'tcgcollector.com',cType:'managed',cRay:'8b1f2c3d4e5f6a7b'};</script>
 </head><body></body></html>`
 
+func TestUnusedBrowserCloseIsConcurrentAndIdempotent(t *testing.T) {
+	source, closeBrowser := NewBrowserSource(t.TempDir())
+	done := make(chan struct{}, 4)
+	for range 4 {
+		go func() { closeBrowser(); done <- struct{}{} }()
+	}
+	for range 4 {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("closing an unused browser must not block")
+		}
+	}
+	_, err := source.Fetch(t.Context(), "http://fixture.invalid/normal")
+	assert.Error(t, err, "a closed lazy source must not launch Chrome")
+}
+
+func TestReadyBrowserHonorsAlreadyCanceledStartup(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	source, closeBrowser, err := NewReadyBrowserSource(ctx, t.TempDir())
+	assert.ErrorContains(t, err, context.Canceled.Error())
+	assert.Nil(t, source)
+	assert.Nil(t, closeBrowser)
+}
+
 func TestCheckPageURL(t *testing.T) {
 	tests := []struct {
 		name    string

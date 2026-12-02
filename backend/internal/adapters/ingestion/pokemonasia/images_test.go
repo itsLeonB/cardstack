@@ -190,7 +190,7 @@ func TestClient_FetchImage_RejectsDeclaredLengthOverLimit(t *testing.T) {
 func TestImageKeys_AreDeterministicAndNamespaced(t *testing.T) {
 	id := uuid.New()
 
-	assert.Equal(t, "cards/"+id.String(), cardImageKey(id))
+	assert.Equal(t, "cards/"+id.String()+"/source", cardImageKey(id))
 	assert.Equal(t, "expansion-sets/"+id.String(), expansionSetImageKey(id))
 	assert.Equal(t, cardImageKey(id), cardImageKey(id))
 	assert.NotEqual(t, cardImageKey(id), expansionSetImageKey(id), "cards and Expansion Sets must not share a key namespace")
@@ -250,7 +250,7 @@ func TestIngester_IngestCard_HostsOriginalUnderDeterministicKey(t *testing.T) {
 	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 
 	card := f.card(t)
-	assert.Equal(t, "cards/"+card.ID.String(), card.ImageKey)
+	assert.Equal(t, "cards/"+card.ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", card.ImageKey)
 	assert.Equal(t, cardImageURL("16488"), card.SourceImageURL, "the scraped address is kept alongside the key")
 	assert.Equal(t, []string{"asia.pokemon-card.com"}, rt.hosts())
 	assert.Equal(t, int64(1), f.in.imagesHosted.Load())
@@ -355,6 +355,8 @@ func TestIngester_HostSetCover_HostsOnceUnderSetNamespace(t *testing.T) {
 	rt := useSourceImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, "expansion-sets/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
 	f.set.SourceImageURL = "https://asia.pokemon-card.com/id/products/cover.png"
+	_, err := f.in.sets.Update(context.Background(), f.set)
+	require.NoError(t, err)
 
 	f.in.hostSetCover(context.Background(), f.set, "CODE")
 	hosted, err := f.in.sets.FindFirst(context.Background(), crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{GameID: f.in.gameID, Code: f.set.Code}})
@@ -404,12 +406,12 @@ func TestIngester_HostCardImage_HostsTCGCollectorCardFromItsCDN(t *testing.T) {
 
 	cdn := useLogoImages(f.in, servePNG)
 	asia := useSourceImages(f.in, servePNG)
-	f.store.EXPECT().Put(mock.Anything, "cards/"+tcgCard.ID.String(), "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+tcgCard.ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
 
 	f.in.hostCardImage(ctx, tcgCard, f.set.Code, tcgCard.LocalID)
 
 	hosted := f.card(t)
-	assert.Equal(t, "cards/"+tcgCard.ID.String(), hosted.ImageKey)
+	assert.Equal(t, "cards/"+tcgCard.ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", hosted.ImageKey)
 	assert.Equal(t, entity.SourceTCGCollector, hosted.UpdatedBy, "hosting leaves the writer as it was")
 	assert.Equal(t, []string{"static.tcgcollector.com"}, cdn.hosts())
 	assert.Empty(t, asia.hosts())
@@ -514,7 +516,7 @@ func TestIngester_Run_HostsSetCoverAndCardImagesOnceAcrossReruns(t *testing.T) {
 	cards, err := in.cards.FindAll(context.Background(), crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: set.ID}})
 	require.NoError(t, err)
 	require.Len(t, cards, 1)
-	assert.Equal(t, "cards/"+cards[0].ID.String(), cards[0].ImageKey)
+	assert.Equal(t, "cards/"+cards[0].ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", cards[0].ImageKey)
 }
 
 func TestIngester_SyncExpansionSets_BackfillsCoverWithoutCrawlingCards(t *testing.T) {
@@ -698,14 +700,14 @@ func TestIngester_HostMissingImages_HostsCoverAndCardsWithoutCrawling(t *testing
 	f := newHostMissingFixture(t)
 	rt := useSourceImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, "expansion-sets/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
-	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String(), "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
 
 	summary, err := f.in.HostMissingImages(context.Background(), f.set.Code)
 
 	require.NoError(t, err)
 	set, card := f.reload(t)
 	assert.Equal(t, "expansion-sets/"+f.set.ID.String(), set.ImageKey)
-	assert.Equal(t, "cards/"+f.cardID.String(), card.ImageKey)
+	assert.Equal(t, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", card.ImageKey)
 	assert.Equal(t, 2, summary.ImagesHosted)
 	assert.Empty(t, summary.Failures)
 	assert.Len(t, rt.hosts(), 2, "only images are fetched, never a listing or detail page")
@@ -734,7 +736,7 @@ func TestIngester_HostMissingImages_FailureLeavesKeyEmptyAndContinues(t *testing
 		}
 		servePNG(w, r)
 	})
-	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String(), "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
 
 	summary, err := f.in.HostMissingImages(context.Background(), f.set.Code)
 
@@ -767,7 +769,7 @@ func TestIngester_HostMissingImages_HostsSetLogoOnceAlongsideCover(t *testing.T)
 	logo := useLogoImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, "expansion-sets/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
 	f.store.EXPECT().Put(mock.Anything, "expansion-set-logos/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
-	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String(), "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
 
 	summary, err := f.in.HostMissingImages(ctx, f.set.Code)
 	require.NoError(t, err)

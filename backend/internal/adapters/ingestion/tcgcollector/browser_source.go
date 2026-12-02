@@ -8,15 +8,14 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/ungerr"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 )
 
 const (
 	// minGap spaces requests a few seconds apart, as a person browsing would.
 	minGap = 3 * time.Second
-	// challengePoll is how often the open tab is read while the operator solves the challenge.
-	challengePoll = 5 * time.Second
 )
 
 // challengeMarkers mark Cloudflare's interstitial only, never the scripts on
@@ -24,12 +23,14 @@ const (
 var challengeMarkers = []string{"_cf_chl_opt", "<title>just a moment"}
 
 // browserSource fetches pages through one visible Chrome. Its profile
-// directory keeps the operator's unlock for later runs. It never runs
-// headless and never tries to pass a challenge (ADR-0021): it waits while the
-// operator solves it in the window.
+// directory retains the existing profile. It never runs headless or tries to
+// pass a challenge; an interstitial ends capture with a blocked-source error.
 type browserSource struct {
-	tab context.Context
-	gap time.Duration
+	tab     context.Context
+	closing context.Context
+	abort   context.CancelFunc
+	ready   bool
+	gap     time.Duration
 
 	mu   sync.Mutex // one request at a time
 	last time.Time
@@ -39,17 +40,81 @@ type browserSource struct {
 // profileDir as its persistent profile. Chrome starts on the first Fetch. The
 // returned func closes Chrome.
 func NewBrowserSource(profileDir string) (PageSource, func()) {
-	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", false), chromedp.UserDataDir(profileDir))
-	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
-	tab, cancelTab := chromedp.NewContext(alloc)
+	return newBrowserSource(profileDir)
+}
 
-	return &browserSource{tab: tab, gap: minGap}, func() {
-		cancelTab()
-		cancelAlloc()
+func newBrowserSource(profileDir string) (*browserSource, func()) {
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", false), chromedp.UserDataDir(profileDir))
+	lifetime, abort := context.WithCancel(context.Background())
+	alloc, cancelAlloc := chromedp.NewExecAllocator(lifetime, opts...)
+	tab, cancelTab := chromedp.NewContext(alloc)
+	closing, signalClose := context.WithCancel(context.Background())
+	source := &browserSource{tab: tab, closing: closing, abort: abort, gap: minGap}
+	var once sync.Once
+	return source, func() {
+		once.Do(func() {
+			signalClose()
+			source.mu.Lock()
+			defer source.mu.Unlock()
+			// Context cancellation kills Chrome; Browser.close releases the retained profile.
+			if chromedp.FromContext(tab).Browser != nil && tab.Err() == nil {
+				ctx, cancel := context.WithTimeout(tab, 5*time.Second)
+				defer cancel()
+				if err := chromedp.Cancel(ctx); err != nil {
+					logger.Errorf("closing Collector browser: %v", err)
+				}
+			}
+			abort()
+			cancelTab()
+			cancelAlloc()
+		})
 	}
 }
 
-// Fetch returns the HTML of pageURL once no challenge is showing. It waits for
+// NewReadyBrowserSource checks the real browser and sandbox before worker admission.
+// It loads only about:blank, never a live source page.
+func NewReadyBrowserSource(ctx context.Context, profileDir string) (PageSource, func(), error) {
+	source, closeBrowser := newBrowserSource(profileDir)
+	source.mu.Lock()
+	err := source.start(ctx)
+	source.mu.Unlock()
+	if err != nil {
+		closeBrowser()
+		return nil, nil, err
+	}
+	return source, closeBrowser, nil
+}
+
+// start runs under mu, so allocation cannot race with another request or close.
+func (s *browserSource) start(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			err = ungerr.Wrap(err, "starting Collector browser; check Chrome, DISPLAY, persistent profile and host sandbox support")
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.ready {
+		return s.tab.Err()
+	}
+	guard, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	// The first Run must own the tab lifetime, not a request timeout's child context.
+	stop := context.AfterFunc(guard, s.abort)
+	err = chromedp.Do(s.tab)
+	if !stop() && err == nil {
+		err = guard.Err()
+	}
+	if err != nil {
+		s.abort()
+		return err
+	}
+	s.ready = true
+	return nil
+}
+
+// Fetch returns the HTML of pageURL or a blocked-source error. It waits for
 // the previous request to finish and for the gap to pass, and it never
 // requests a ?page= URL.
 func (s *browserSource) Fetch(ctx context.Context, pageURL string) ([]byte, error) {
@@ -57,46 +122,47 @@ func (s *browserSource) Fetch(ctx context.Context, pageURL string) ([]byte, erro
 		return nil, err
 	}
 
+	ctx, cancelRequest := context.WithCancel(ctx)
+	defer cancelRequest()
+	stopClose := context.AfterFunc(s.closing, cancelRequest)
+	defer stopClose()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.closing.Err(); err != nil {
+		return nil, err
+	}
 	if err := s.pace(ctx); err != nil {
 		return nil, err
 	}
 
-	if _, err := chromedp.Run(s.tab, chromedp.Navigate(pageURL)); err != nil {
+	if err := s.start(ctx); err != nil {
+		return nil, err
+	}
+	request, cancel := context.WithTimeout(s.tab, time.Minute)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	defer func() { s.last = time.Now() }()
+	if _, err := chromedp.Run(request, chromedp.Navigate(pageURL)); err != nil {
 		return nil, ungerr.Wrapf(err, "loading %s", pageURL)
 	}
 
-	page, err := s.outerHTML()
+	page, err := chromedp.Run(request, chromedp.OuterHTML("html"))
 	if err != nil {
 		return nil, ungerr.Wrapf(err, "reading %s", pageURL)
 	}
 
 	if isChallenge(page) {
-		logger.Warn("TCG Collector shows a challenge: solve it in the Chrome window, the command continues once it clears")
-		for isChallenge(page) {
-			if err := sleepCtx(ctx, challengePoll); err != nil {
-				return nil, err
-			}
-			if page, err = s.outerHTML(); err != nil {
-				return nil, ungerr.Wrapf(err, "reading %s while the challenge shows", pageURL)
-			}
-		}
-		logger.Info("challenge cleared, continuing")
+		return nil, &BlockedSourceError{}
 	}
-
-	s.last = time.Now()
 	return []byte(page), nil
 }
 
-// pace waits until the gap has passed since the last successful request.
+// pace waits until the gap has passed since the last capture attempt.
 func (s *browserSource) pace(ctx context.Context) error {
 	return sleepCtx(ctx, time.Until(s.last.Add(s.gap)))
-}
-
-func (s *browserSource) outerHTML() (string, error) {
-	return chromedp.Run(s.tab, chromedp.OuterHTML("html"))
 }
 
 // checkPageURL refuses ?page= URLs: robots.txt bars them and no page we need

@@ -10,7 +10,7 @@ ARG TARGETARCH
 ARG GOLANGCI_LINT_VERSION=2.15.0
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl gcc git \
+    && apt-get install -y --no-install-recommends ca-certificates curl gcc git libvips-tools jq python3-yaml \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \

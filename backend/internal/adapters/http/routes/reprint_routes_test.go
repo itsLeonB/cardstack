@@ -101,6 +101,9 @@ func summaryIDs(cards []dto.CardSummary) []uuid.UUID {
 // "catalog" for the catalog image.
 func (a testAPI) storeEmbeddingFrom(t *testing.T, card uuid.UUID, source string, vector []float32) {
 	t.Helper()
+	if source == "catalog" {
+		require.NoError(t, a.db.Model(&entity.Card{}).Where("id = ? AND image_key = ''", card).Update("image_key", "cards/fixture/"+card.String()).Error)
+	}
 	row := entity.CardEmbedding{CardID: card, Model: a.model, Source: source, Embedding: pgvector.NewVector(vector)}
 	require.NoError(t, a.db.Create(&row).Error)
 }

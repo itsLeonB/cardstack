@@ -15,7 +15,7 @@ type Series struct {
 	Code   string    `gorm:"not null"`
 	Name   string    `gorm:"not null"`
 	// ImageKey is the object-store key of the hosted logo (docs/adr/0017); ""
-	// means none. Only cmd/host-series-images writes it, never the ingester.
+	// means none. Manual hosting and catalog assets write it, never the ingester.
 	ImageKey string `gorm:"not null;default:''"`
 }
 

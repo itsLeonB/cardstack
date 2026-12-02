@@ -1,6 +1,20 @@
-# Catalog rows record who created and last updated them, and no writer overwrites another's
+# Catalog rows retain Source provenance during Asia takeover
 
-Design update: the [catalog workflow draft](../../.scratch/catalog-workflow/spec.md) changes Source priority so Pokémon Asia can replace TCG Collector content, while Admin metadata stays protected and changed upstream images may replace images. [GLOSSARY.md](../../GLOSSARY.md) records the agreed domain rule. The workflow design is not yet approved for implementation; the original decision below still describes the current code.
+## Approved Source rule
+
+The operator approved the [catalog workflow](../../.scratch/catalog-workflow/spec.md), including the Source rule in [GLOSSARY.md](../../GLOSSARY.md). Pokémon Asia inserts missing Cards and Expansion Sets and replaces safely matched Collector metadata in place. Existing Asia and Admin metadata stays unchanged. Takeover retains IDs, identity fields, references, creator provenance, Published, hosted images and useful logos; it records Asia as the last metadata updater. Admin can correct historical metadata that ingestion now skips.
+
+Both manual ingestion and durable ingestion use the same locked writes. They match established set-code aliases and numeric Card numbers, not translated names. Multiple matches and known text/special-number differences produce conflicts instead of an overwrite or duplicate. A write rechecks ownership after fetching source data, so a later Admin edit survives. Manual ingestion uses the catalog workflow's admission protection.
+
+Source-image observations can change without changing metadata ownership or hosted photos. Observing a different Asia image does not permit replacing an Admin photo. The separate image-freshness policy decides whether a later observed version allows replacement; this ingestion decision does not implement that stage.
+
+Collector now runs as saved fallback units after Asia checks. It shares the manual ingester's locked missing-only writes and admission, retains the established identity and missing-logo rules, and creates new sets unpublished. Failed-only retry checks current Asia availability before fallback and preserves completed writes. Held Cards can update their Collector image observation without changing metadata ownership or replacing an existing Asia source.
+
+The browser keeps its visible Chrome, profile and atomic page cache, but no longer waits for a person on a genuine interstitial. It returns a blocked-source outcome promptly; independent work continues and Admin can retry later. Ordinary Cloudflare scripts still reach the parser. No challenge evasion or mandatory saved-page handoff was added. This replaces the historical pause-and-resume behavior below.
+
+## Historical decision
+
+The original rule below explains the first multi-Source ingestion design. Its no-cross-source-overwrite rule, repeated Asia metadata updates and accepted text-number duplication no longer apply. The approved rule above replaces them; the other identity, visibility and logo decisions remain.
 
 The Pokémon Asia site is missing cards and sets (TCG Collector's Indonesian listing has hundreds more cards in sets we already hold, and a few whole sets), so TCG Collector becomes a second ingestion source that fills only what the catalog lacks. With three writers (the Asia scraper, the TCG Collector ingester and the Admin of ADR-0019), the `curated` boolean cannot say whose row it is, so `cards` and `expansion_sets` get two text columns, `created_by` and `updated_by`, each holding one of `pokemon-asia`, `tcgcollector` or `admin`. They hold a Source (GLOSSARY.md), not a user.
 

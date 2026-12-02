@@ -26,17 +26,34 @@ const (
 // is the provider's name for it, which collection uses to ask for the result.
 type EmbeddingBatch struct {
 	crud.BaseEntity
-	JobName     string              `gorm:"not null;uniqueIndex"`
-	Model       string              `gorm:"not null"`
-	Source      string              `gorm:"not null"`
-	State       EmbeddingBatchState `gorm:"not null"`
-	CollectedAt *time.Time
+	JobName            string `gorm:"not null"`
+	Correlation        string
+	InputName          string
+	Manifest           map[string]EmbeddingBatchImage `gorm:"serializer:json;type:jsonb;not null;default:'{}'"`
+	Model              string                         `gorm:"not null"`
+	Source             string                         `gorm:"not null"`
+	State              EmbeddingBatchState            `gorm:"not null"`
+	ImageVersions      map[string]string              `gorm:"serializer:json;type:jsonb;not null;default:'{}'"`
+	CollectionAttempts int
+	NextCheckAt        *time.Time
+	CollectionError    string
+	Outcomes           map[string]string `gorm:"serializer:json;type:jsonb;not null;default:'{}'"`
+	CollectedAt        *time.Time
+}
+
+// EmbeddingBatchImage is the selection that must still own the image before a retry.
+type EmbeddingBatchImage struct {
+	Key          string
+	Version      string
+	Owner        string
+	EditRevision int64
 }
 
 // EmbeddingBatchCard links a card to the batch that embeds it.
 type EmbeddingBatchCard struct {
-	BatchID uuid.UUID `gorm:"type:uuid;primaryKey"`
-	CardID  uuid.UUID `gorm:"type:uuid;primaryKey"`
+	BatchID      uuid.UUID `gorm:"type:uuid;primaryKey"`
+	CardID       uuid.UUID `gorm:"type:uuid;primaryKey"`
+	ImageVersion string    `gorm:"not null;default:''"`
 }
 
 func (EmbeddingBatch) TableName() string { return "embedding_batches" }

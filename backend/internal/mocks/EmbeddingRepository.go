@@ -10,6 +10,8 @@ import (
 
 	repository "github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 
+	time "time"
+
 	uuid "github.com/google/uuid"
 )
 
@@ -24,6 +26,64 @@ type MockEmbeddingRepository_Expecter struct {
 
 func (_m *MockEmbeddingRepository) EXPECT() *MockEmbeddingRepository_Expecter {
 	return &MockEmbeddingRepository_Expecter{mock: &_m.Mock}
+}
+
+// ClaimIntent provides a mock function with given fields: _a0, _a1, _a2
+func (_m *MockEmbeddingRepository) ClaimIntent(_a0 context.Context, _a1 *entity.EmbeddingBatch, _a2 []entity.Card) (bool, error) {
+	ret := _m.Called(_a0, _a1, _a2)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClaimIntent")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *entity.EmbeddingBatch, []entity.Card) (bool, error)); ok {
+		return rf(_a0, _a1, _a2)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *entity.EmbeddingBatch, []entity.Card) bool); ok {
+		r0 = rf(_a0, _a1, _a2)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, *entity.EmbeddingBatch, []entity.Card) error); ok {
+		r1 = rf(_a0, _a1, _a2)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockEmbeddingRepository_ClaimIntent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimIntent'
+type MockEmbeddingRepository_ClaimIntent_Call struct {
+	*mock.Call
+}
+
+// ClaimIntent is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 *entity.EmbeddingBatch
+//   - _a2 []entity.Card
+func (_e *MockEmbeddingRepository_Expecter) ClaimIntent(_a0 interface{}, _a1 interface{}, _a2 interface{}) *MockEmbeddingRepository_ClaimIntent_Call {
+	return &MockEmbeddingRepository_ClaimIntent_Call{Call: _e.mock.On("ClaimIntent", _a0, _a1, _a2)}
+}
+
+func (_c *MockEmbeddingRepository_ClaimIntent_Call) Run(run func(_a0 context.Context, _a1 *entity.EmbeddingBatch, _a2 []entity.Card)) *MockEmbeddingRepository_ClaimIntent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(*entity.EmbeddingBatch), args[2].([]entity.Card))
+	})
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_ClaimIntent_Call) Return(_a0 bool, _a1 error) *MockEmbeddingRepository_ClaimIntent_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_ClaimIntent_Call) RunAndReturn(run func(context.Context, *entity.EmbeddingBatch, []entity.Card) (bool, error)) *MockEmbeddingRepository_ClaimIntent_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // CountEmbeddingStates provides a mock function with given fields: ctx, model, source, setCode
@@ -129,6 +189,54 @@ func (_c *MockEmbeddingRepository_CreateBatch_Call) Return(_a0 error) *MockEmbed
 }
 
 func (_c *MockEmbeddingRepository_CreateBatch_Call) RunAndReturn(run func(context.Context, *entity.EmbeddingBatch, []uuid.UUID) error) *MockEmbeddingRepository_CreateBatch_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeferCollections provides a mock function with given fields: _a0, _a1, _a2
+func (_m *MockEmbeddingRepository) DeferCollections(_a0 context.Context, _a1 entity.EmbeddingBatch, _a2 time.Time) error {
+	ret := _m.Called(_a0, _a1, _a2)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeferCollections")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, entity.EmbeddingBatch, time.Time) error); ok {
+		r0 = rf(_a0, _a1, _a2)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockEmbeddingRepository_DeferCollections_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeferCollections'
+type MockEmbeddingRepository_DeferCollections_Call struct {
+	*mock.Call
+}
+
+// DeferCollections is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 entity.EmbeddingBatch
+//   - _a2 time.Time
+func (_e *MockEmbeddingRepository_Expecter) DeferCollections(_a0 interface{}, _a1 interface{}, _a2 interface{}) *MockEmbeddingRepository_DeferCollections_Call {
+	return &MockEmbeddingRepository_DeferCollections_Call{Call: _e.mock.On("DeferCollections", _a0, _a1, _a2)}
+}
+
+func (_c *MockEmbeddingRepository_DeferCollections_Call) Run(run func(_a0 context.Context, _a1 entity.EmbeddingBatch, _a2 time.Time)) *MockEmbeddingRepository_DeferCollections_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(entity.EmbeddingBatch), args[2].(time.Time))
+	})
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_DeferCollections_Call) Return(_a0 error) *MockEmbeddingRepository_DeferCollections_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_DeferCollections_Call) RunAndReturn(run func(context.Context, entity.EmbeddingBatch, time.Time) error) *MockEmbeddingRepository_DeferCollections_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -373,17 +481,17 @@ func (_c *MockEmbeddingRepository_NearestCards_Call) RunAndReturn(run func(conte
 	return _c
 }
 
-// SetBatchState provides a mock function with given fields: ctx, id, state
-func (_m *MockEmbeddingRepository) SetBatchState(ctx context.Context, id uuid.UUID, state entity.EmbeddingBatchState) error {
-	ret := _m.Called(ctx, id, state)
+// ReleaseUnknownSubmissions provides a mock function with given fields: _a0
+func (_m *MockEmbeddingRepository) ReleaseUnknownSubmissions(_a0 context.Context) error {
+	ret := _m.Called(_a0)
 
 	if len(ret) == 0 {
-		panic("no return value specified for SetBatchState")
+		panic("no return value specified for ReleaseUnknownSubmissions")
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, entity.EmbeddingBatchState) error); ok {
-		r0 = rf(ctx, id, state)
+	if rf, ok := ret.Get(0).(func(context.Context) error); ok {
+		r0 = rf(_a0)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -391,32 +499,172 @@ func (_m *MockEmbeddingRepository) SetBatchState(ctx context.Context, id uuid.UU
 	return r0
 }
 
-// MockEmbeddingRepository_SetBatchState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetBatchState'
-type MockEmbeddingRepository_SetBatchState_Call struct {
+// MockEmbeddingRepository_ReleaseUnknownSubmissions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReleaseUnknownSubmissions'
+type MockEmbeddingRepository_ReleaseUnknownSubmissions_Call struct {
 	*mock.Call
 }
 
-// SetBatchState is a helper method to define mock.On call
-//   - ctx context.Context
-//   - id uuid.UUID
-//   - state entity.EmbeddingBatchState
-func (_e *MockEmbeddingRepository_Expecter) SetBatchState(ctx interface{}, id interface{}, state interface{}) *MockEmbeddingRepository_SetBatchState_Call {
-	return &MockEmbeddingRepository_SetBatchState_Call{Call: _e.mock.On("SetBatchState", ctx, id, state)}
+// ReleaseUnknownSubmissions is a helper method to define mock.On call
+//   - _a0 context.Context
+func (_e *MockEmbeddingRepository_Expecter) ReleaseUnknownSubmissions(_a0 interface{}) *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call {
+	return &MockEmbeddingRepository_ReleaseUnknownSubmissions_Call{Call: _e.mock.On("ReleaseUnknownSubmissions", _a0)}
 }
 
-func (_c *MockEmbeddingRepository_SetBatchState_Call) Run(run func(ctx context.Context, id uuid.UUID, state entity.EmbeddingBatchState)) *MockEmbeddingRepository_SetBatchState_Call {
+func (_c *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call) Run(run func(_a0 context.Context)) *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(entity.EmbeddingBatchState))
+		run(args[0].(context.Context))
 	})
 	return _c
 }
 
-func (_c *MockEmbeddingRepository_SetBatchState_Call) Return(_a0 error) *MockEmbeddingRepository_SetBatchState_Call {
+func (_c *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call) Return(_a0 error) *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call {
 	_c.Call.Return(_a0)
 	return _c
 }
 
-func (_c *MockEmbeddingRepository_SetBatchState_Call) RunAndReturn(run func(context.Context, uuid.UUID, entity.EmbeddingBatchState) error) *MockEmbeddingRepository_SetBatchState_Call {
+func (_c *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call) RunAndReturn(run func(context.Context) error) *MockEmbeddingRepository_ReleaseUnknownSubmissions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SaveCollection provides a mock function with given fields: _a0, _a1
+func (_m *MockEmbeddingRepository) SaveCollection(_a0 context.Context, _a1 entity.EmbeddingBatch) error {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SaveCollection")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, entity.EmbeddingBatch) error); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockEmbeddingRepository_SaveCollection_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveCollection'
+type MockEmbeddingRepository_SaveCollection_Call struct {
+	*mock.Call
+}
+
+// SaveCollection is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 entity.EmbeddingBatch
+func (_e *MockEmbeddingRepository_Expecter) SaveCollection(_a0 interface{}, _a1 interface{}) *MockEmbeddingRepository_SaveCollection_Call {
+	return &MockEmbeddingRepository_SaveCollection_Call{Call: _e.mock.On("SaveCollection", _a0, _a1)}
+}
+
+func (_c *MockEmbeddingRepository_SaveCollection_Call) Run(run func(_a0 context.Context, _a1 entity.EmbeddingBatch)) *MockEmbeddingRepository_SaveCollection_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(entity.EmbeddingBatch))
+	})
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_SaveCollection_Call) Return(_a0 error) *MockEmbeddingRepository_SaveCollection_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_SaveCollection_Call) RunAndReturn(run func(context.Context, entity.EmbeddingBatch) error) *MockEmbeddingRepository_SaveCollection_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SaveIntent provides a mock function with given fields: _a0, _a1
+func (_m *MockEmbeddingRepository) SaveIntent(_a0 context.Context, _a1 entity.EmbeddingBatch) error {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SaveIntent")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, entity.EmbeddingBatch) error); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockEmbeddingRepository_SaveIntent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveIntent'
+type MockEmbeddingRepository_SaveIntent_Call struct {
+	*mock.Call
+}
+
+// SaveIntent is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 entity.EmbeddingBatch
+func (_e *MockEmbeddingRepository_Expecter) SaveIntent(_a0 interface{}, _a1 interface{}) *MockEmbeddingRepository_SaveIntent_Call {
+	return &MockEmbeddingRepository_SaveIntent_Call{Call: _e.mock.On("SaveIntent", _a0, _a1)}
+}
+
+func (_c *MockEmbeddingRepository_SaveIntent_Call) Run(run func(_a0 context.Context, _a1 entity.EmbeddingBatch)) *MockEmbeddingRepository_SaveIntent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(entity.EmbeddingBatch))
+	})
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_SaveIntent_Call) Return(_a0 error) *MockEmbeddingRepository_SaveIntent_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_SaveIntent_Call) RunAndReturn(run func(context.Context, entity.EmbeddingBatch) error) *MockEmbeddingRepository_SaveIntent_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StoreBatchResults provides a mock function with given fields: _a0, _a1, _a2
+func (_m *MockEmbeddingRepository) StoreBatchResults(_a0 context.Context, _a1 *entity.EmbeddingBatch, _a2 []entity.CardEmbedding) error {
+	ret := _m.Called(_a0, _a1, _a2)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StoreBatchResults")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) error); ok {
+		r0 = rf(_a0, _a1, _a2)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockEmbeddingRepository_StoreBatchResults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StoreBatchResults'
+type MockEmbeddingRepository_StoreBatchResults_Call struct {
+	*mock.Call
+}
+
+// StoreBatchResults is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 *entity.EmbeddingBatch
+//   - _a2 []entity.CardEmbedding
+func (_e *MockEmbeddingRepository_Expecter) StoreBatchResults(_a0 interface{}, _a1 interface{}, _a2 interface{}) *MockEmbeddingRepository_StoreBatchResults_Call {
+	return &MockEmbeddingRepository_StoreBatchResults_Call{Call: _e.mock.On("StoreBatchResults", _a0, _a1, _a2)}
+}
+
+func (_c *MockEmbeddingRepository_StoreBatchResults_Call) Run(run func(_a0 context.Context, _a1 *entity.EmbeddingBatch, _a2 []entity.CardEmbedding)) *MockEmbeddingRepository_StoreBatchResults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(*entity.EmbeddingBatch), args[2].([]entity.CardEmbedding))
+	})
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_StoreBatchResults_Call) Return(_a0 error) *MockEmbeddingRepository_StoreBatchResults_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_StoreBatchResults_Call) RunAndReturn(run func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) error) *MockEmbeddingRepository_StoreBatchResults_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -464,6 +712,53 @@ func (_c *MockEmbeddingRepository_Upsert_Call) Return(_a0 error) *MockEmbeddingR
 }
 
 func (_c *MockEmbeddingRepository_Upsert_Call) RunAndReturn(run func(context.Context, []entity.CardEmbedding) error) *MockEmbeddingRepository_Upsert_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WithSubmissionAdmission provides a mock function with given fields: _a0, _a1
+func (_m *MockEmbeddingRepository) WithSubmissionAdmission(_a0 context.Context, _a1 func(context.Context) error) error {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WithSubmissionAdmission")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, func(context.Context) error) error); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockEmbeddingRepository_WithSubmissionAdmission_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WithSubmissionAdmission'
+type MockEmbeddingRepository_WithSubmissionAdmission_Call struct {
+	*mock.Call
+}
+
+// WithSubmissionAdmission is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 func(context.Context) error
+func (_e *MockEmbeddingRepository_Expecter) WithSubmissionAdmission(_a0 interface{}, _a1 interface{}) *MockEmbeddingRepository_WithSubmissionAdmission_Call {
+	return &MockEmbeddingRepository_WithSubmissionAdmission_Call{Call: _e.mock.On("WithSubmissionAdmission", _a0, _a1)}
+}
+
+func (_c *MockEmbeddingRepository_WithSubmissionAdmission_Call) Run(run func(_a0 context.Context, _a1 func(context.Context) error)) *MockEmbeddingRepository_WithSubmissionAdmission_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(func(context.Context) error))
+	})
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_WithSubmissionAdmission_Call) Return(_a0 error) *MockEmbeddingRepository_WithSubmissionAdmission_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockEmbeddingRepository_WithSubmissionAdmission_Call) RunAndReturn(run func(context.Context, func(context.Context) error) error) *MockEmbeddingRepository_WithSubmissionAdmission_Call {
 	_c.Call.Return(run)
 	return _c
 }

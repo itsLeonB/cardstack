@@ -149,7 +149,7 @@ func (h *AdminCardsHandler) Routes() []endpoint.Registrable {
 			OperationID: "confirm-admin-card-image",
 			Method:      http.MethodPost,
 			Path:        "/admin/cards/{id}/image-confirm",
-			Summary:     "Check the uploaded image's first bytes and, if it is a JPEG, PNG or WebP, set it as the Card's image; otherwise delete it (422)",
+			Summary:     "Read bounded full upload content, check its JPEG, PNG or WebP signature, and save an immutable hashed Card image; reject a non-image (422)",
 			Tags:        []string{"admin"},
 			SuccessCode: http.StatusOK,
 			Secured:     true,

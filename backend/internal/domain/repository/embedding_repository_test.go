@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
@@ -258,7 +259,8 @@ func TestEmbeddingRepository_OutstandingBatchCardsAreNotPending(t *testing.T) {
 
 	failed := entity.EmbeddingBatch{JobName: "batches/" + uuid.NewString(), Model: model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
 	require.NoError(t, repo.CreateBatch(ctx, &failed, []uuid.UUID{failedBatch.ID}))
-	require.NoError(t, repo.SetBatchState(ctx, failed.ID, entity.EmbeddingBatchFailed))
+	failed.State = entity.EmbeddingBatchFailed
+	require.NoError(t, repo.SaveCollection(ctx, failed))
 
 	other := entity.EmbeddingBatch{JobName: "batches/" + uuid.NewString(), Model: "other-" + model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
 	require.NoError(t, repo.CreateBatch(ctx, &other, []uuid.UUID{otherModelBatch.ID}))
@@ -275,7 +277,7 @@ func TestEmbeddingRepository_OutstandingBatchCardsAreNotPending(t *testing.T) {
 	assert.Equal(t, int64(1), states.InFlight)
 }
 
-func TestEmbeddingRepository_BatchLifecycleStampsCollectedAt(t *testing.T) {
+func TestEmbeddingRepository_BatchLifecycleStoresCollectionReceipt(t *testing.T) {
 	db := testDB(t)
 	fixture := newCatalogFixture(t, db)
 	set := fixture.newExpansionSet(t, db, nil, nil)
@@ -290,7 +292,9 @@ func TestEmbeddingRepository_BatchLifecycleStampsCollectedAt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, batchIDs(submitted), batch.ID)
 
-	require.NoError(t, repo.SetBatchState(ctx, batch.ID, entity.EmbeddingBatchCollected))
+	now := time.Now()
+	batch.State, batch.CollectedAt = entity.EmbeddingBatchCollected, &now
+	require.NoError(t, repo.SaveCollection(ctx, batch))
 
 	submitted, err = repo.ListSubmittedBatches(ctx)
 	require.NoError(t, err)

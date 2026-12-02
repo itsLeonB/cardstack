@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	"github.com/itsLeonB/ungerr"
 )
 
@@ -28,19 +29,6 @@ var seriesByHeading = map[string]string{
 	"Scarlet & Violet Series": "Scarlet & Violet",
 	"Sword & Shield Series":   "Pedang & Perisai",
 	"Sun & Moon Series":       "Matahari & Bulan",
-}
-
-// codeAliases maps TCG Collector set codes that differ from the catalog's
-// codes, so a set the catalog already holds is matched rather than created
-// again.
-var codeAliases = map[string]string{
-	"MP":    "M-P",
-	"SVP":   "SV-P",
-	"SMP":   "SM-P",
-	"SP":    "S-P",
-	"AS4Di": "AS4D",
-	"AS3Di": "AS3D",
-	"AS2Di": "AS2D",
 }
 
 // SetListing is one Expansion Set on TCG Collector's sets list.
@@ -145,12 +133,7 @@ func parseSetItem(item *goquery.Selection) (SetListing, error) {
 }
 
 // normalizeSetCode returns the catalog code for a TCG Collector set code.
-func normalizeSetCode(code string) string {
-	if alias, ok := codeAliases[code]; ok {
-		return alias
-	}
-	return code
-}
+func normalizeSetCode(code string) string { return catalogidentity.SetCode(code) }
 
 // largestSrcset returns the URL of the widest entry in a srcset such as
 // "a.webp 136w, b.webp 272w", or "" when there is none.

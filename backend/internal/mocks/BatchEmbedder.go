@@ -79,12 +79,12 @@ func (_c *MockBatchEmbedder_Collect_Call) RunAndReturn(run func(context.Context,
 	return _c
 }
 
-// Submit provides a mock function with given fields: ctx, images
-func (_m *MockBatchEmbedder) Submit(ctx context.Context, images []embedding.Image) (string, error) {
+// Prepare provides a mock function with given fields: ctx, images
+func (_m *MockBatchEmbedder) Prepare(ctx context.Context, images []embedding.Image) (string, error) {
 	ret := _m.Called(ctx, images)
 
 	if len(ret) == 0 {
-		panic("no return value specified for Submit")
+		panic("no return value specified for Prepare")
 	}
 
 	var r0 string
@@ -107,6 +107,63 @@ func (_m *MockBatchEmbedder) Submit(ctx context.Context, images []embedding.Imag
 	return r0, r1
 }
 
+// MockBatchEmbedder_Prepare_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Prepare'
+type MockBatchEmbedder_Prepare_Call struct {
+	*mock.Call
+}
+
+// Prepare is a helper method to define mock.On call
+//   - ctx context.Context
+//   - images []embedding.Image
+func (_e *MockBatchEmbedder_Expecter) Prepare(ctx interface{}, images interface{}) *MockBatchEmbedder_Prepare_Call {
+	return &MockBatchEmbedder_Prepare_Call{Call: _e.mock.On("Prepare", ctx, images)}
+}
+
+func (_c *MockBatchEmbedder_Prepare_Call) Run(run func(ctx context.Context, images []embedding.Image)) *MockBatchEmbedder_Prepare_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].([]embedding.Image))
+	})
+	return _c
+}
+
+func (_c *MockBatchEmbedder_Prepare_Call) Return(_a0 string, _a1 error) *MockBatchEmbedder_Prepare_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockBatchEmbedder_Prepare_Call) RunAndReturn(run func(context.Context, []embedding.Image) (string, error)) *MockBatchEmbedder_Prepare_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Submit provides a mock function with given fields: ctx, input
+func (_m *MockBatchEmbedder) Submit(ctx context.Context, input embedding.Submission) (string, error) {
+	ret := _m.Called(ctx, input)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Submit")
+	}
+
+	var r0 string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, embedding.Submission) (string, error)); ok {
+		return rf(ctx, input)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, embedding.Submission) string); ok {
+		r0 = rf(ctx, input)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, embedding.Submission) error); ok {
+		r1 = rf(ctx, input)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // MockBatchEmbedder_Submit_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Submit'
 type MockBatchEmbedder_Submit_Call struct {
 	*mock.Call
@@ -114,14 +171,14 @@ type MockBatchEmbedder_Submit_Call struct {
 
 // Submit is a helper method to define mock.On call
 //   - ctx context.Context
-//   - images []embedding.Image
-func (_e *MockBatchEmbedder_Expecter) Submit(ctx interface{}, images interface{}) *MockBatchEmbedder_Submit_Call {
-	return &MockBatchEmbedder_Submit_Call{Call: _e.mock.On("Submit", ctx, images)}
+//   - input embedding.Submission
+func (_e *MockBatchEmbedder_Expecter) Submit(ctx interface{}, input interface{}) *MockBatchEmbedder_Submit_Call {
+	return &MockBatchEmbedder_Submit_Call{Call: _e.mock.On("Submit", ctx, input)}
 }
 
-func (_c *MockBatchEmbedder_Submit_Call) Run(run func(ctx context.Context, images []embedding.Image)) *MockBatchEmbedder_Submit_Call {
+func (_c *MockBatchEmbedder_Submit_Call) Run(run func(ctx context.Context, input embedding.Submission)) *MockBatchEmbedder_Submit_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].([]embedding.Image))
+		run(args[0].(context.Context), args[1].(embedding.Submission))
 	})
 	return _c
 }
@@ -131,7 +188,7 @@ func (_c *MockBatchEmbedder_Submit_Call) Return(_a0 string, _a1 error) *MockBatc
 	return _c
 }
 
-func (_c *MockBatchEmbedder_Submit_Call) RunAndReturn(run func(context.Context, []embedding.Image) (string, error)) *MockBatchEmbedder_Submit_Call {
+func (_c *MockBatchEmbedder_Submit_Call) RunAndReturn(run func(context.Context, embedding.Submission) (string, error)) *MockBatchEmbedder_Submit_Call {
 	_c.Call.Return(run)
 	return _c
 }

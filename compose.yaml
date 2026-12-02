@@ -92,8 +92,7 @@ services:
     # and the tooling containers are long-lived by hand.
     restart: "on-failure:5"
 
-  # The API image is distroless, with no shell to run a health check in, so
-  # this sidecar asks the API from outside. `up --wait` returns once it is
+  # This sidecar asks the API from outside. `up --wait` returns once it is
   # healthy: the database is ready, the migration finished, the API answers.
   api-ready:
     image: busybox:1.37

@@ -40,6 +40,9 @@ func (c cacheSource) Fetch(ctx context.Context, pageURL string) ([]byte, error) 
 	if !refreshRequested(ctx) {
 		page, err := os.ReadFile(path)
 		if err == nil {
+			if isChallenge(string(page)) {
+				return nil, &BlockedSourceError{}
+			}
 			return page, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -50,6 +53,10 @@ func (c cacheSource) Fetch(ctx context.Context, pageURL string) ([]byte, error) 
 	page, err := c.next.Fetch(ctx, pageURL)
 	if err != nil {
 		return nil, err
+	}
+
+	if isChallenge(string(page)) {
+		return nil, &BlockedSourceError{}
 	}
 
 	// Write under a temporary name first: a write cut short must not leave a

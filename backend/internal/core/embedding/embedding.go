@@ -5,6 +5,7 @@ package embedding
 
 import (
 	"context"
+	"time"
 )
 
 // Dimensions is the vector length asked of the provider. 1536 is the largest
@@ -34,10 +35,22 @@ const (
 	JobFailed JobStatus = "failed"
 )
 
+// CollectionError keeps provider pacing and read classification outside ungerr.
+type CollectionError struct {
+	Cause       error
+	RetryAfter  time.Duration
+	Permanent   bool
+	RateLimited bool
+}
+
+func (e *CollectionError) Error() string { return e.Cause.Error() }
+func (e *CollectionError) Unwrap() error { return e.Cause }
+
 // Outcome is what Collect reports for a job. Vectors and Failures are set only
 // once the job has succeeded.
 type Outcome struct {
-	Status JobStatus
+	CheckAfter time.Duration
+	Status     JobStatus
 	// Reason says why a failed job failed.
 	Reason string
 	// Vectors holds the unit-length vectors of the images that embedded, keyed by
@@ -48,11 +61,24 @@ type Outcome struct {
 	Failures map[string]string
 }
 
-// BatchEmbedder embeds images through a provider's asynchronous batch API,
-// where a job can take up to a day. Submit starts a job and returns its name;
-// Collect reports the job's status and, once it has succeeded, its vectors.
+// Submission names retained provider input and a durable local correlation, not an idempotency key.
+type Submission struct {
+	Correlation string
+	InputName   string
+}
+
+// SubmissionError preserves its cause without exposing it in public error text.
+type SubmissionError struct {
+	Cause error
+}
+
+func (e *SubmissionError) Error() string { return "Embedding submission failed" }
+func (e *SubmissionError) Unwrap() error { return e.Cause }
+
+// BatchEmbedder separates input upload from paid create so callers can save both boundaries.
 type BatchEmbedder interface {
-	Submit(ctx context.Context, images []Image) (string, error)
+	Prepare(ctx context.Context, images []Image) (string, error)
+	Submit(ctx context.Context, input Submission) (string, error)
 	Collect(ctx context.Context, job string) (Outcome, error)
 }
 

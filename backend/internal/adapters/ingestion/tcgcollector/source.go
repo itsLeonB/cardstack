@@ -10,6 +10,11 @@ import (
 	"github.com/itsLeonB/ungerr"
 )
 
+// BlockedSourceError marks a genuine interstitial, not an ordinary source failure.
+type BlockedSourceError struct{}
+
+func (*BlockedSourceError) Error() string { return "Collector source challenge blocks capture" }
+
 // PageSource returns the HTML of a TCG Collector page by its URL.
 type PageSource interface {
 	Fetch(ctx context.Context, pageURL string) ([]byte, error)

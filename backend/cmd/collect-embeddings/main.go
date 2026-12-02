@@ -59,7 +59,7 @@ func main() {
 	}
 
 	if summary.Failed > 0 || summary.FailedBatches > 0 {
-		logger.Warnf("%d batch(es) failed at the provider and %d card(s) did not embed - run embed-catalog to submit the cards again", summary.FailedBatches, summary.Failed)
+		logger.Warnf("%d batch(es) failed at the provider and %d collection issue(s) remain - inspect Catalog workflow before retrying", summary.FailedBatches, summary.Failed)
 		// Non-zero exit tells an operator a rerun is needed, as the ingester does.
 		cleanup()
 		os.Exit(1)

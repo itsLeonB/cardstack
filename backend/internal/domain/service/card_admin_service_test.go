@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -215,6 +217,7 @@ func TestCardAdminService_UpdateCard_ReplacesEveryFieldWithTheRequests(t *testin
 	f.expectRarityByID(chosen.ID, chosen)
 	// The illustrator is not in the request, so it is cleared, not kept.
 	want := stored
+	want.ImageEditRevision++
 	want.Name, want.Category, want.Tags, want.RarityID, want.Illustrator, want.UpdatedBy =
 		"Pikachu", "Trainer", datatypes.JSONSlice[string]{"Item"}, chosen.ID, "", entity.SourceAdmin
 	f.cards.EXPECT().Update(f.ctx, want).Return(want, nil).Once()
@@ -292,6 +295,12 @@ func TestCardAdminService_RequestImageUpload(t *testing.T) {
 	f.store.EXPECT().PresignPut(f.ctx, "cards/"+card.ID.String(), "image/webp", cardImageUploadTTL).
 		Return("https://bucket.test/signed", expires, nil).Once()
 
+	f.expectLockedCard(card)
+	pending := card
+	pending.ImageUploadPending = true
+	pending.ImageUploadExpiresAt = &expires
+	pending.ImageEditRevision++
+	f.cards.EXPECT().Update(f.ctx, pending).Return(pending, nil).Once()
 	got, err := f.svc.RequestImageUpload(f.ctx, dto.CardImageUploadRequest{CardID: card.ID, ContentType: "image/webp"})
 
 	require.NoError(t, err)
@@ -315,7 +324,7 @@ func TestCardAdminService_UnknownCardIsNotFoundBeforeAnyBucketCall(t *testing.T)
 func (f cardAdminFixture) expectConfirmReads(card entity.Card, head []byte, readErr error) string {
 	key := "cards/" + card.ID.String()
 	f.cards.EXPECT().FindFirst(f.ctx, unlockedCardSpec(card.ID)).Return(card, nil).Once()
-	f.store.EXPECT().ReadHead(f.ctx, key, signatureBytes).Return(head, readErr).Once()
+	f.store.EXPECT().Get(f.ctx, key).Return(head, readErr).Once()
 	return key
 }
 
@@ -337,13 +346,16 @@ func TestCardAdminService_ConfirmImage_AcceptsJPEGPNGAndWebP(t *testing.T) {
 			key := f.expectConfirmReads(card, head, nil)
 			f.expectLockedCard(card)
 			want := card
-			want.ImageKey, want.UpdatedBy = key, entity.SourceAdmin
+			want.ImageEditRevision++
+			want.ImageVersion = fmt.Sprintf("%x", sha256.Sum256(head))
+			want.ImageKey, want.UpdatedBy = key+"/admin/"+want.ImageVersion, entity.SourceAdmin
+			f.store.EXPECT().Put(f.ctx, want.ImageKey, http.DetectContentType(head), head).Return(nil).Once()
 			f.cards.EXPECT().Update(f.ctx, want).Return(want, nil).Once()
 
 			got, err := f.svc.ConfirmImage(f.ctx, dto.CardImageConfirm{CardID: card.ID})
 
 			require.NoError(t, err)
-			assert.Equal(t, testImageBase+"/"+key, got.ImageURL)
+			assert.Equal(t, testImageBase+"/"+want.ImageKey, got.ImageURL)
 		})
 	}
 }
@@ -359,13 +371,15 @@ func TestCardAdminService_ConfirmImage_RefusesAnythingElseAndDeletesTheObject(t 
 	for name, head := range heads {
 		t.Run(name, func(t *testing.T) {
 			f := newCardAdminFixture(t)
-			card := entity.Card{BaseEntity: baseEntity(uuid.New()), ImageKey: "cards/old"}
+			card := entity.Card{BaseEntity: baseEntity(uuid.New())}
+			card.ImageKey = "cards/" + card.ID.String()
 			key := f.expectConfirmReads(card, head, nil)
 			f.store.EXPECT().Delete(f.ctx, key).Return(nil).Once()
 			f.expectLockedCard(card)
 			// A re-upload replaced the object under the old key, so the key is cleared.
 			cleared := card
 			cleared.ImageKey = ""
+			cleared.ImageEditRevision++
 			f.cards.EXPECT().Update(f.ctx, cleared).Return(cleared, nil).Once()
 
 			_, err := f.svc.ConfirmImage(f.ctx, dto.CardImageConfirm{CardID: card.ID})
@@ -381,7 +395,9 @@ func TestCardAdminService_ConfirmImage_RefusalStillHoldsWhenTheObjectCannotBeDel
 	key := f.expectConfirmReads(card, []byte("GIF89a......"), nil)
 	f.store.EXPECT().Delete(f.ctx, key).Return(errors.New("bucket down")).Once()
 	f.expectLockedCard(card)
-	f.cards.EXPECT().Update(f.ctx, card).Return(card, nil).Once()
+	changed := card
+	changed.ImageEditRevision++
+	f.cards.EXPECT().Update(f.ctx, changed).Return(changed, nil).Once()
 
 	_, err := f.svc.ConfirmImage(f.ctx, dto.CardImageConfirm{CardID: card.ID})
 
@@ -413,6 +429,7 @@ func TestCardAdminService_ConfirmImage_CardDeletedDuringTheCheckIsNotFound(t *te
 	f := newCardAdminFixture(t)
 	card := entity.Card{BaseEntity: baseEntity(uuid.New())}
 	f.expectConfirmReads(card, []byte{0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0}, nil)
+	f.store.EXPECT().Put(f.ctx, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	f.cards.EXPECT().FindFirst(f.ctx, lockedCardSpec(card.ID)).Return(entity.Card{}, nil).Once()
 
 	_, err := f.svc.ConfirmImage(f.ctx, dto.CardImageConfirm{CardID: card.ID})

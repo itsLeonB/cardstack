@@ -1,7 +1,9 @@
 package routes
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -297,17 +299,20 @@ func TestAdminCards_ConfirmAcceptsOnlyAnImageSignature(t *testing.T) {
 			c := api.seedAdminCatalog(t)
 			_, card := createCard(t, api, c, c.cardBody("001", "Pikachu", "Pokémon"))
 			key := "cards/" + card.Data.ID.String()
-			api.store.EXPECT().ReadHead(mock.Anything, key, mock.Anything).Return(head, nil).Once()
+			api.store.EXPECT().Get(mock.Anything, key).Return(head, nil).Once()
+			version := fmt.Sprintf("%x", sha256.Sum256(head))
+			confirmedKey := key + "/admin/" + version
+			api.store.EXPECT().Put(mock.Anything, confirmedKey, http.DetectContentType(head), head).Return(nil).Once()
 
 			resp := api.Post("/admin/cards/"+card.Data.ID.String()+"/image-confirm", c.bearerHeader)
 
 			require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 			row := api.cardRow(t, card.Data.ID)
-			assert.Equal(t, key, row.ImageKey)
+			assert.Equal(t, confirmedKey, row.ImageKey)
 			assert.Equal(t, entity.SourceAdmin, row.UpdatedBy)
 			var out adminCardBody
 			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
-			assert.Equal(t, testImageBase+"/"+key, out.Data.ImageURL)
+			assert.Equal(t, testImageBase+"/"+confirmedKey, out.Data.ImageURL)
 		})
 	}
 
@@ -318,7 +323,7 @@ func TestAdminCards_ConfirmAcceptsOnlyAnImageSignature(t *testing.T) {
 		key := "cards/" + card.Data.ID.String()
 		// A re-upload: the card already points at the key the bad file replaced.
 		require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", card.Data.ID).Update("image_key", key).Error)
-		api.store.EXPECT().ReadHead(mock.Anything, key, mock.Anything).Return([]byte("GIF89a......"), nil).Once()
+		api.store.EXPECT().Get(mock.Anything, key).Return([]byte("GIF89a......"), nil).Once()
 		api.store.EXPECT().Delete(mock.Anything, key).Return(nil).Once()
 
 		resp := api.Post("/admin/cards/"+card.Data.ID.String()+"/image-confirm", c.bearerHeader)
@@ -331,13 +336,27 @@ func TestAdminCards_ConfirmAcceptsOnlyAnImageSignature(t *testing.T) {
 		api := newTestAPIWithAdmins(t, []string{adminEmail})
 		c := api.seedAdminCatalog(t)
 		_, card := createCard(t, api, c, c.cardBody("001", "Pikachu", "Pokémon"))
-		api.store.EXPECT().ReadHead(mock.Anything, mock.Anything, mock.Anything).Return(nil, objectstore.ErrNotFound).Once()
+		api.store.EXPECT().Get(mock.Anything, mock.Anything).Return(nil, objectstore.ErrNotFound).Once()
 
 		resp := api.Post("/admin/cards/"+card.Data.ID.String()+"/image-confirm", c.bearerHeader)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, resp.Code, resp.Body.String())
 		assert.Empty(t, api.cardRow(t, card.Data.ID).ImageKey)
 	})
+}
+
+func TestAdminCards_RejectedUploadKeepsSourceImage(t *testing.T) {
+	api := newTestAPIWithAdmins(t, []string{adminEmail})
+	c := api.seedAdminCatalog(t)
+	_, card := createCard(t, api, c, c.cardBody("001", "Pikachu", "Pokémon"))
+	key := "cards/" + card.Data.ID.String()
+	sourceKey := key + "/source"
+	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", card.Data.ID).Update("image_key", sourceKey).Error)
+	api.store.EXPECT().Get(mock.Anything, key).Return([]byte("not an image"), nil).Once()
+	api.store.EXPECT().Delete(mock.Anything, key).Return(nil).Once()
+	res := api.Post("/admin/cards/"+card.Data.ID.String()+"/image-confirm", c.bearerHeader)
+	assert.Equal(t, http.StatusUnprocessableEntity, res.Code)
+	assert.Equal(t, sourceKey, api.cardRow(t, card.Data.ID).ImageKey)
 }
 
 func TestAdminCards_ACardWithoutAConfirmedImageIsNeverInTheCatalog(t *testing.T) {
@@ -354,7 +373,8 @@ func TestAdminCards_ACardWithoutAConfirmedImageIsNeverInTheCatalog(t *testing.T)
 
 	assert.False(t, listed(), "saved but not yet uploaded")
 
-	api.store.EXPECT().ReadHead(mock.Anything, mock.Anything, mock.Anything).Return([]byte{0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0}, nil).Once()
+	api.store.EXPECT().Get(mock.Anything, mock.Anything).Return([]byte{0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0}, nil).Once()
+	api.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	require.Equal(t, http.StatusOK, api.Post("/admin/cards/"+card.Data.ID.String()+"/image-confirm", c.bearerHeader).Code)
 
 	assert.True(t, listed(), "visible once the image is confirmed")
@@ -415,6 +435,7 @@ func TestAdminCards_DeleteRemovesRowObjectEmbeddingsAndBatchMembership(t *testin
 	require.NoError(t, api.db.Create(&batch).Error)
 	require.NoError(t, api.db.Create(&[]entity.EmbeddingBatchCard{{BatchID: batch.ID, CardID: card.Data.ID}, {BatchID: batch.ID, CardID: kept.Data.ID}}).Error)
 	api.store.EXPECT().Delete(mock.Anything, "cards/"+card.Data.ID.String()).Return(nil).Once()
+	api.store.EXPECT().Delete(mock.Anything, "cards/fixture/"+card.Data.ID.String()).Return(nil).Once()
 
 	resp := api.Delete(cardAt(card.Data.ID), c.bearerHeader)
 

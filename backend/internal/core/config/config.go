@@ -21,6 +21,7 @@ type Config struct {
 	Embedding
 	Match
 	RateLimit
+	CatalogWorker
 }
 
 // ValidateAdminOrigins refuses a boot where a token's origin cannot say which
@@ -124,6 +125,11 @@ func Load() error {
 		errs = errors.Join(errs, err)
 	}
 
+	var worker CatalogWorker
+	if err := envconfig.Process(worker.Prefix(), &worker); err != nil {
+		errs = errors.Join(errs, err)
+	}
+
 	rateLimit := DefaultRateLimit()
 	if err := envconfig.Process(rateLimit.Prefix(), &rateLimit); err != nil {
 		errs = errors.Join(errs, err)
@@ -137,7 +143,7 @@ func Load() error {
 		return fmt.Errorf("error loading config: %w", errs)
 	}
 
-	Global = &Config{app, db, otel, clerk, image, r2, scanPhoto, admin, gemini, embedding, match, rateLimit}
+	Global = &Config{app, db, otel, clerk, image, r2, scanPhoto, admin, gemini, embedding, match, rateLimit, worker}
 
 	return nil
 }

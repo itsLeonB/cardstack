@@ -3,7 +3,10 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,9 +66,8 @@ type CardAdminService interface {
 	// RequestImageUpload signs a short-lived PUT address for the Card's image
 	// key, which the server derives from the Card's id.
 	RequestImageUpload(ctx context.Context, req dto.CardImageUploadRequest) (dto.CardImageUpload, error)
-	// ConfirmImage checks the first bytes of the object uploaded for the Card
-	// and, only if they are a JPEG, PNG or WebP signature, sets the Card's
-	// image key. Otherwise it deletes the object and refuses.
+	// ConfirmImage reads bounded full content, checks its JPEG, PNG or WebP
+	// signature and saves an immutable hashed copy. It deletes rejected non-images.
 	ConfirmImage(ctx context.Context, req dto.CardImageConfirm) (dto.AdminCard, error)
 	// DeleteCard removes the Card, its hosted image object and (by cascade) its
 	// embeddings and batch membership. A Card some Collection still holds is
@@ -159,6 +161,8 @@ func (s *cardAdminService) UpdateCard(ctx context.Context, req dto.AdminCardUpda
 		}
 		card.Name, card.Category, card.Tags = req.Name, req.Category, tagsOf(req.Tags)
 		card.Illustrator, card.UpdatedBy = req.Illustrator, entity.SourceAdmin
+		card.ImageEditRevision++
+		card.PendingImageVersion = ""
 		saved, err = s.cards.Update(ctx, card)
 		return err
 	})
@@ -262,19 +266,28 @@ func (s *cardAdminService) RequestImageUpload(ctx context.Context, req dto.CardI
 	if err != nil {
 		return dto.CardImageUpload{}, err
 	}
+	// Protect in-flight hosting and legacy vectors before the stable upload key can change bytes.
+	if _, err := s.updateCard(ctx, card.ID, func(current *entity.Card) {
+		current.ImageUploadPending = true
+		if current.ImageUploadExpiresAt == nil || current.ImageUploadExpiresAt.Before(expiresAt) {
+			current.ImageUploadExpiresAt = &expiresAt
+		}
+	}); err != nil {
+		return dto.CardImageUpload{}, err
+	}
 	return dto.CardImageUpload{URL: url, ContentType: req.ContentType, ExpiresAt: expiresAt}, nil
 }
 
 func (s *cardAdminService) ConfirmImage(ctx context.Context, req dto.CardImageConfirm) (dto.AdminCard, error) {
 	// An unlocked look first, so an unknown Card is a 404 before any bucket call.
-	if _, err := s.getCard(ctx, req.CardID, false); err != nil {
+	snapshot, err := s.getCard(ctx, req.CardID, false)
+	if err != nil {
 		return dto.AdminCard{}, err
 	}
 	key := cardImageKey(req.CardID)
 
-	// Bucket calls stay outside the transaction, so a slow one never holds the
-	// Card's row lock.
-	head, err := s.store.ReadHead(ctx, key, signatureBytes)
+	// Read bounded full content, not just a signature: the upload key can keep its name while bytes change.
+	head, err := s.store.Get(ctx, key)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return dto.AdminCard{}, ungerr.UnprocessableEntityError(noUploadMsg)
 	}
@@ -288,16 +301,38 @@ func (s *cardAdminService) ConfirmImage(ctx context.Context, req dto.CardImageCo
 		}
 		// A re-upload has already replaced the old image under the same key, so
 		// a Card that pointed at it would now point at nothing.
-		if _, err := s.updateCard(ctx, req.CardID, func(card *entity.Card) { card.ImageKey = "" }); err != nil {
+		if _, err := s.updateCard(ctx, req.CardID, func(card *entity.Card) {
+			card.ImageUploadPending = false
+			card.ImageUploadExpiresAt = nil
+			if card.ImageKey == key {
+				card.ImageKey, card.ImageVersion = "", ""
+			}
+		}); err != nil {
 			return dto.AdminCard{}, err
 		}
 		return dto.AdminCard{}, ungerr.UnprocessableEntityError(notAnImageMsg)
 	}
 
-	saved, err := s.updateCard(ctx, req.CardID, func(card *entity.Card) {
-		// An Admin may confirm an image for a Card that ingestion wrote, so the
-		// Admin becomes the last updater here too (docs/adr/0021).
-		card.ImageKey, card.UpdatedBy = key, entity.SourceAdmin
+	version := fmt.Sprintf("%x", sha256.Sum256(head))
+	confirmedKey := key + "/admin/" + version
+	if err := s.store.Put(ctx, confirmedKey, http.DetectContentType(head), head); err != nil {
+		return dto.AdminCard{}, err
+	}
+	var saved entity.Card
+	err = s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+		card, err := s.getCard(ctx, req.CardID, true)
+		if err != nil {
+			return err
+		}
+		if !card.UpdatedAt.Equal(snapshot.UpdatedAt) || card.ImageVersion != snapshot.ImageVersion || card.ImageUploadPending != snapshot.ImageUploadPending {
+			return ungerr.ConflictError("Card changed during image confirmation; confirm the current upload again.")
+		}
+		card.ImageKey, card.ImageVersion, card.UpdatedBy, card.ImageUploadPending = confirmedKey, version, entity.SourceAdmin, false
+		card.ImageUploadExpiresAt = nil
+		card.ImageEditRevision++
+		card.PendingImageVersion = ""
+		saved, err = s.cards.Update(ctx, card)
+		return err
 	})
 	if err != nil {
 		return dto.AdminCard{}, err
@@ -314,6 +349,8 @@ func (s *cardAdminService) updateCard(ctx context.Context, id uuid.UUID, change 
 		if err != nil {
 			return err
 		}
+		card.ImageEditRevision++
+		card.PendingImageVersion = ""
 		change(&card)
 		saved, err = s.cards.Update(ctx, card)
 		return err
@@ -322,6 +359,7 @@ func (s *cardAdminService) updateCard(ctx context.Context, id uuid.UUID, change 
 }
 
 func (s *cardAdminService) DeleteCard(ctx context.Context, req dto.CardDelete) error {
+	var imageKey string
 	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		// The lock blocks a concurrent Inventory Entry insert (its foreign key
 		// check shares the Card row), so the check below cannot go stale.
@@ -338,6 +376,7 @@ func (s *cardAdminService) DeleteCard(ctx context.Context, req dto.CardDelete) e
 		if !held.IsZero() {
 			return ungerr.ConflictError(cardCollectedMsg)
 		}
+		imageKey = card.ImageKey
 		return s.cards.Delete(ctx, card)
 	})
 	if err != nil {
@@ -351,6 +390,11 @@ func (s *cardAdminService) DeleteCard(ctx context.Context, req dto.CardDelete) e
 	key := cardImageKey(req.ID)
 	if err := s.store.Delete(ctx, key); err != nil {
 		logger.Errorf("deleting image object %q of a deleted card: %v", key, err)
+	}
+	if imageKey != "" && imageKey != key {
+		if err := s.store.Delete(ctx, imageKey); err != nil {
+			logger.Errorf("deleting source image of a deleted card: %v", err)
+		}
 	}
 	return nil
 }

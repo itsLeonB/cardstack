@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
@@ -177,13 +177,7 @@ func textCardID(printed string) (string, bool) {
 
 // numericID reads a local ID as an integer. ok is false for an empty ID or one
 // with anything but digits, such as "SM-P".
-func numericID(id string) (int, bool) {
-	if id == "" || strings.Trim(id, "0123456789") != "" {
-		return 0, false
-	}
-	n, err := strconv.Atoi(id)
-	return n, err == nil
-}
+func numericID(id string) (int, bool) { return catalogidentity.NumericCardID(id) }
 
 // numberWidth is the zero-padded width new local IDs take in a set: the
 // longest numeric ID it holds, or defaultNumberWidth when it holds none.
@@ -400,7 +394,7 @@ type setRun struct {
 func (in *Ingester) setCards(
 	ctx context.Context, run setRun, listing SetListing, set entity.ExpansionSet, matched bool,
 ) (SetCards, error) {
-	newSet := !matched || set.CreatedBy == entity.SourceTCGCollector
+	newSet := !matched || set.UpdatedBy == entity.SourceTCGCollector
 	result := SetCards{Code: listing.Code, Name: listing.Name, Published: matched && set.Published}
 
 	// A card list that cannot be read fails the set's Cards, not the set: a new
@@ -441,6 +435,12 @@ func (in *Ingester) setCards(
 	var todo []wanted
 	seenText := map[string]bool{}
 	for _, card := range listed {
+		if matched {
+			if _, err := collectorLocalID(set, existing, card); err != nil {
+				result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", card.Name, err))
+				continue
+			}
+		}
 		number, ok := cardNumber(card.Number)
 		text, isText := textCardID(card.Number)
 		if !ok && !isText {
@@ -453,7 +453,7 @@ func (in *Ingester) setCards(
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: basic energy in a set that exists", card.Name))
 			continue
 		}
-		if !newSet && card.Name == victorySymbol && localIDs[listing.Code] {
+		if !newSet && card.Name == victorySymbol && (localIDs[listing.Code] || localIDs[set.Code]) {
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: the set already has a card with ID %s", card.Name, listing.Code))
 			continue
 		}
@@ -482,8 +482,9 @@ func (in *Ingester) setCards(
 	}
 
 	type pendingCard struct {
-		label string
-		card  entity.Card
+		label   string
+		card    entity.Card
+		listing cardListing
 	}
 	var pending []pendingCard
 	for i, item := range todo {
@@ -497,7 +498,7 @@ func (in *Ingester) setCards(
 			result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", label, err))
 			continue
 		}
-		pending = append(pending, pendingCard{label: label, card: card})
+		pending = append(pending, pendingCard{label: label, card: card, listing: item.listing})
 	}
 
 	for _, p := range pending {
@@ -510,20 +511,26 @@ func (in *Ingester) setCards(
 		return result, nil
 	}
 
+	result.Added, result.WithoutImage = nil, 0
 	err = in.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
-		setID := set.ID
-		if !matched {
-			created, err := in.insertSet(ctx, run, listing)
-			if err != nil {
-				return err
-			}
-			setID = created.ID
+		saved, err := in.saveSet(ctx, run, listing)
+		if err != nil {
+			return err
 		}
 
 		for _, p := range pending {
-			p.card.ExpansionSetID = setID
-			if _, err := in.cards.Insert(ctx, p.card); err != nil {
+			p.card.ExpansionSetID = saved.ID
+			card, state, err := in.saveCard(ctx, p.card, p.listing)
+			if err != nil {
 				return err
+			}
+			if state == "skipped" {
+				result.Held++
+				continue
+			}
+			result.Added = append(result.Added, fmt.Sprintf("%s %s", card.LocalID, p.listing.Name))
+			if card.SourceImageURL == "" {
+				result.WithoutImage++
 			}
 		}
 		return nil
@@ -545,6 +552,10 @@ func (in *Ingester) newCard(
 	if err != nil {
 		return entity.Card{}, err
 	}
+	return in.cardFromPage(ctx, localID, listing, run, page)
+}
+
+func (in *Ingester) cardFromPage(ctx context.Context, localID string, listing cardListing, run setRun, page []byte) (entity.Card, error) {
 	detail, err := parseCardPage(page)
 	if err != nil {
 		return entity.Card{}, err
