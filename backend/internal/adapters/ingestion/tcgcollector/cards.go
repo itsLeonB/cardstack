@@ -433,6 +433,7 @@ func (in *Ingester) setCards(
 		localID string
 	}
 	var todo []wanted
+	var observed []cardListing
 	seenText := map[string]bool{}
 	for _, card := range listed {
 		if matched {
@@ -466,6 +467,7 @@ func (in *Ingester) setCards(
 			}
 			seenText[text] = true
 			if localIDs[text] {
+				observed = append(observed, card)
 				result.Held++
 				continue
 			}
@@ -473,6 +475,7 @@ func (in *Ingester) setCards(
 			continue
 		}
 		if held[number] {
+			observed = append(observed, card)
 			result.Held++
 			continue
 		}
@@ -518,6 +521,9 @@ func (in *Ingester) setCards(
 			return err
 		}
 
+		if err := in.observeCardImages(ctx, saved, observed); err != nil {
+			return err
+		}
 		for _, p := range pending {
 			p.card.ExpansionSetID = saved.ID
 			card, state, err := in.saveCard(ctx, p.card, p.listing)

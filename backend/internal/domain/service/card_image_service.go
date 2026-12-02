@@ -42,6 +42,10 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 			// Recheck under the lock so an older expiry cannot clear a newer upload.
 			if current.ImageUploadPending && current.ImageUploadExpiresAt != nil && !current.ImageUploadExpiresAt.After(time.Now()) {
 				current.ImageUploadPending, current.ImageUploadExpiresAt = false, nil
+				// Staging bytes may have changed without confirmation; expiry cannot make them trusted again.
+				if current.ImageKey == cardImageKey(current.ID) {
+					current.ImageKey, current.ImageVersion = "", ""
+				}
 				if _, err := s.cards.Update(ctx, current); err != nil {
 					return err
 				}

@@ -44,7 +44,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 			return ctx.Err()
 		}},
 		{Name: "ingest-collector", Run: func(ctx context.Context) error {
-			report, err := collector.Run(ctx, tcgcollector.Options{Apply: true})
+			report, err := collector.Run(ctx, tcgcollector.Options{Apply: true, Refresh: true})
 			if err != nil {
 				return err
 			}
