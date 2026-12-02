@@ -434,6 +434,7 @@ func (in *Ingester) setCards(
 	}
 	var todo []wanted
 	var observed []cardListing
+	seenNumbers := map[int]bool{}
 	seenText := map[string]bool{}
 	for _, card := range listed {
 		if matched {
@@ -474,12 +475,16 @@ func (in *Ingester) setCards(
 			todo = append(todo, wanted{listing: card, localID: text})
 			continue
 		}
+		if seenNumbers[number] {
+			result.Held++
+			continue
+		}
+		seenNumbers[number] = true
 		if held[number] {
 			observed = append(observed, card)
 			result.Held++
 			continue
 		}
-		held[number] = true
 
 		todo = append(todo, wanted{listing: card, localID: fmt.Sprintf("%0*d", width, number)})
 	}

@@ -125,7 +125,8 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	for _, tc := range cases {
 		numbers = append(numbers, tc.number)
 	}
-	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, numbers, "v1"))
+	variants := collectorFixtureList(t, []string{"1/100", "006/100"}, "variant")
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, numbers, "v1")+variants)
 	in := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
 	report, err := in.Run(t.Context(), tcgcollector.Options{Apply: true})
 	require.NoError(t, err)
@@ -142,6 +143,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 		}
 		var card entity.Card
 		require.NoError(t, api.db.Where("expansion_set_id = ? AND local_id = ?", set.ID, localID).First(&card).Error)
+		assert.Equal(t, "https://static.tcgcollector.com/fixture/collector-image-v1", card.SourceImageURL, "new Cards must use the first listing")
 		card.Name, card.Category, card.Illustrator = "Protected name", "Trainer", "Protected illustrator"
 		card.Tags = datatypes.JSONSlice[string]{"Protected tag"}
 		card.Attributes = datatypes.JSONMap{"protected": "value"}
@@ -164,18 +166,18 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	item := collectorFixtureList(t, []string{"006/100"}, "v2")
 	item = strings.ReplaceAll(item, "/cards/1/fixture", "/cards/6/fixture")
 	changed = strings.ReplaceAll(changed, item, strings.ReplaceAll(item, "https://static.tcgcollector.com/fixture/collector-image-v2 600w", ""))
-	collectorFixtureFile(t, dir, "sets-1-fixture.html", changed)
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", changed+variants)
 
-	for _, apply := range []bool{false, true} {
+	for run, apply := range []bool{false, true, true, true} {
 		report, err = in.Run(t.Context(), tcgcollector.Options{Apply: apply})
 		require.NoError(t, err)
 		setsFailed, cardsFailed = report.Failures()
 		require.Zero(t, setsFailed+cardsFailed)
 		require.Len(t, report.Cards, 1)
-		assert.Equal(t, len(cases), report.Cards[0].Held)
+		assert.Equal(t, len(cases)+2, report.Cards[0].Held)
 		assert.Empty(t, report.Cards[0].Added)
 		for i, tc := range cases {
-			t.Run(fmt.Sprintf("apply=%t/%s/%s", apply, tc.number, tc.updatedBy), func(t *testing.T) {
+			t.Run(fmt.Sprintf("run=%d/apply=%t/%s/%s", run, apply, tc.number, tc.updatedBy), func(t *testing.T) {
 				var after entity.Card
 				require.NoError(t, api.db.First(&after, "id = ?", before[i].ID).Error)
 				want := before[i]
