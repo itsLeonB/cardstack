@@ -97,7 +97,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 				return err
 			}
 			if !claimed {
-				continue
+				return ungerr.Unknown("Embedding inputs changed during preparation. Restart to submit eligible current images; no provider job was created for this batch.")
 			}
 			if err := ctx.Err(); err != nil {
 				return err
@@ -174,7 +174,7 @@ func (s *embeddingService) collectBatch(ctx context.Context, batch entity.Embedd
 	}
 	outcome, err := s.embedder.Collect(ctx, batch.JobName)
 	if err != nil {
-		batch.CollectionAttempts++
+		batch.CollectionAttempts = min(batch.CollectionAttempts+1, 5)
 		batch.CollectionError = "Provider job could not be read. The known job still blocks another submission."
 		batch.NextCheckAt = nil
 		delay := time.Second << (batch.CollectionAttempts - 1)
@@ -188,7 +188,7 @@ func (s *embeddingService) collectBatch(ctx context.Context, batch entity.Embedd
 				delay = max(delay, time.Minute)
 			}
 		}
-		if !permanent && batch.CollectionAttempts < 5 {
+		if rateLimited || (!permanent && batch.CollectionAttempts < 5) {
 			next := time.Now().Add(delay)
 			batch.NextCheckAt = &next
 		}
