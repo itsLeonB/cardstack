@@ -126,12 +126,7 @@ func (in *Ingester) saveCard(ctx context.Context, card entity.Card, listing card
 			return err
 		}
 		if target.localID == "" {
-			saved = target.existing
-			// Source-image observations retain metadata ownership and prefer an existing Asia source.
-			if !saved.IsZero() && listing.ImageURL != "" && (saved.UpdatedBy == entity.SourceTCGCollector || strings.HasPrefix(saved.SourceImageURL, "https://static.tcgcollector.com/")) {
-				saved.SourceImageURL = listing.ImageURL
-				saved, err = in.cards.Update(ctx, saved)
-			}
+			saved, err = in.observeCardImage(ctx, target.existing, listing)
 			return err
 		}
 		card.LocalID = target.localID
@@ -140,4 +135,37 @@ func (in *Ingester) saveCard(ctx context.Context, card entity.Card, listing card
 		return err
 	})
 	return saved, state, err
+}
+
+// observeCardImages never inserts a Card if its earlier match has disappeared.
+func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionSet, listings []cardListing) error {
+	if len(listings) == 0 {
+		return nil
+	}
+	cards, err := in.cards.FindAll(ctx, crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: set.ID}, ForUpdate: true})
+	if err != nil {
+		return err
+	}
+	for _, listing := range listings {
+		target, err := collectorLocalID(set, cards, listing)
+		if err != nil {
+			return err
+		}
+		if _, err := in.observeCardImage(ctx, target.existing, listing); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The caller holds the Card lock; observations do not transfer metadata ownership or replace hosted images.
+func (in *Ingester) observeCardImage(ctx context.Context, card entity.Card, listing cardListing) (entity.Card, error) {
+	if card.IsZero() || listing.ImageURL == "" || listing.ImageURL == card.SourceImageURL {
+		return card, nil
+	}
+	if card.UpdatedBy != entity.SourceTCGCollector && !strings.HasPrefix(card.SourceImageURL, "https://static.tcgcollector.com/") {
+		return card, nil
+	}
+	card.SourceImageURL = listing.ImageURL
+	return in.cards.Update(ctx, card)
 }
