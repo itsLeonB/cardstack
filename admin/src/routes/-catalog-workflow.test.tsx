@@ -35,6 +35,7 @@ let current: CatalogRunView
 let posts: string[]
 let readStatus: number
 let postStatus: number
+let losePostResponse: boolean
 
 beforeEach(() => {
   vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_catalog")
@@ -42,6 +43,7 @@ beforeEach(() => {
   posts = []
   readStatus = 200
   postStatus = 200
+  losePostResponse = false
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, options?: RequestInit) => {
@@ -57,6 +59,7 @@ beforeEach(() => {
           )
         const saved = { ...run, step: current.selected?.step ?? "ingest-asia" }
         current = { active: saved, selected: saved }
+        if (losePostResponse) throw new Error("controlled lost Start response")
         return Response.json({ data: { admitted: true, run: saved } })
       }
       if (readStatus === 0) throw new Error("controlled offline fixture")
@@ -153,6 +156,34 @@ it("shows a load error with one manual retry", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Retry loading" }))
   expect(await screen.findByText(/No catalog run yet/)).not.toBeNull()
 })
+
+it.each([false, true])(
+  "recovers the saved run after a lost Start response (read fails: %s)",
+  async (readFails) => {
+    renderAdminAt("/catalog-workflow")
+    await screen.findByText(/No catalog run yet/)
+    losePostResponse = true
+    readStatus = readFails ? 0 : 200
+    fireEvent.click(screen.getByRole("button", { name: "Start" }))
+
+    if (readFails) {
+      await screen.findByText("Could not load the workflow.")
+      expect(
+        screen.getByRole("button", { name: "Start" }).hasAttribute("disabled")
+      ).toBe(true)
+      readStatus = 200
+      fireEvent.click(screen.getByRole("button", { name: "Retry loading" }))
+    }
+
+    expect(
+      await screen.findByRole("link", { name: `Run ${runID}` })
+    ).not.toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Start" }).hasAttribute("disabled")
+    ).toBe(true)
+    expect(posts).toEqual(["/admin/catalog-runs"])
+  }
+)
 
 it("shows a mutation error without automatic replay", async () => {
   postStatus = 503

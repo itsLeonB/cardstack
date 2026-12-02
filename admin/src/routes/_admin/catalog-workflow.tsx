@@ -69,10 +69,12 @@ function CatalogWorkflowPage() {
       retry: false,
       onMutate: () => setError(null),
       onSuccess: accept,
-      onError: () =>
+      onError: async () => {
         setError(
           "Could not reach the API. Read the saved run before trying again."
-        ),
+        )
+        await client.invalidateQueries({ queryKey: getGetCatalogRunQueryKey() })
+      },
     },
   }
   const start = useStartCatalogRun(options)
