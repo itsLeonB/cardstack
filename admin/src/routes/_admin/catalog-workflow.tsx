@@ -1,0 +1,159 @@
+import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { Link, createFileRoute } from "@tanstack/react-router"
+import { PageContainer } from "@/components/layout/page-container"
+import { PageHeader } from "@/components/layout/page-header"
+import { Button } from "@/components/ui/button"
+import {
+  getGetCatalogRunQueryKey,
+  useGetCatalogRun,
+  useStartCatalogRun,
+  useRetryCatalogRun,
+} from "@/generated/endpoints/admin/admin"
+import type { startCatalogRun } from "@/generated/endpoints/admin/admin"
+import type { GetCatalogRunParams } from "@/generated/models/getCatalogRunParams"
+import { pageHead } from "@/lib/site"
+
+export const Route = createFileRoute("/_admin/catalog-workflow")({
+  head: () => pageHead("Catalog workflow"),
+  validateSearch: (search): GetCatalogRunParams => {
+    const run = String(search.run ?? "")
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      run
+    )
+      ? { run }
+      : {}
+  },
+  component: CatalogWorkflowPage,
+})
+
+const steps = new Map([
+  ["ingest-asia", "Ingest Pokémon Asia"],
+  ["ingest-collector", "Fill TCG Collector gaps"],
+  ["host-images", "Check and host Card images"],
+  ["host-assets", "Host Series logos and set covers"],
+  ["submit-embeddings", "Submit image embeddings"],
+  ["collect-embeddings", "Collect known embedding jobs"],
+])
+
+function CatalogWorkflowPage() {
+  const { run } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const client = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const query = useGetCatalogRun(run ? { run } : undefined, {
+    query: {
+      retry: false,
+      refetchInterval: (poll) => {
+        const response = poll.state.data
+        return !poll.state.error &&
+          response?.status === 200 &&
+          response.data.data.active
+          ? 2000
+          : false
+      },
+    },
+  })
+  const view = query.data?.status === 200 ? query.data.data.data : undefined
+  const selected = view?.selected
+  async function accept(response: Awaited<ReturnType<typeof startCatalogRun>>) {
+    if (response.status !== 200) {
+      setError(response.data.detail ?? "Could not start the run.")
+      return
+    }
+    await client.invalidateQueries({ queryKey: getGetCatalogRunQueryKey() })
+    await navigate({ search: { run: response.data.data.run.id } })
+  }
+  const options = {
+    mutation: {
+      retry: false,
+      onMutate: () => setError(null),
+      onSuccess: accept,
+      onError: () =>
+        setError(
+          "Could not reach the API. Read the saved run before trying again."
+        ),
+    },
+  }
+  const start = useStartCatalogRun(options)
+  const restart = useRetryCatalogRun(options)
+  const busy = start.isPending || restart.isPending
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Catalog workflow"
+        description="Run ingestion, image hosting, and image embeddings in order. Accepted work continues when you close this page."
+        actions={
+          <Button
+            disabled={query.isError || !view || Boolean(view.active) || busy}
+            onClick={() => start.mutate()}
+          >
+            {start.isPending ? "Starting…" : "Start"}
+          </Button>
+        }
+      />
+      {view?.active && (
+        <p>
+          A run is active or waiting for the worker.{" "}
+          <Link
+            to="/catalog-workflow"
+            search={{ run: view.active.id }}
+            className="text-foreground underline"
+          >
+            Active run
+          </Link>
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {query.isPending ? (
+        <p>Loading workflow…</p>
+      ) : query.isError || !view ? (
+        <div role="alert" className="flex flex-col items-start gap-3">
+          <p>Could not load the workflow.</p>
+          <Button variant="outline" onClick={() => query.refetch()}>
+            Retry loading
+          </Button>
+        </div>
+      ) : selected ? (
+        <section aria-label="Run progress" className="flex flex-col gap-4">
+          <Link
+            to="/catalog-workflow"
+            search={{ run: selected.id }}
+            className="break-all text-foreground underline"
+          >
+            Run {selected.id}
+          </Link>
+          <p role="status">
+            {selected.state.replaceAll("-", " ")} ·{" "}
+            {steps.get(selected.step) ?? selected.step}
+          </p>
+          {selected.error && <p role="alert">{selected.error}</p>}
+          {selected.state !== "success" && (
+            <>
+              <p>
+                Restart uses this run and its saved step. It skips earlier steps
+                and will not interrupt a live worker. After a worker stops or a
+                trigger is lost, Restart is manual.
+              </p>
+              <p>
+                If embedding acceptance is unknown, manual Restart may create
+                another billable job. Known provider jobs are reused.
+              </p>
+              <Button
+                variant="outline"
+                disabled={
+                  busy || Boolean(view.active && view.active.id !== selected.id)
+                }
+                onClick={() => restart.mutate({ id: selected.id })}
+              >
+                {restart.isPending ? "Restarting…" : "Restart"}
+              </Button>
+            </>
+          )}
+        </section>
+      ) : (
+        <p>No catalog run yet. Start runs the catalog commands in order.</p>
+      )}
+    </PageContainer>
+  )
+}

@@ -6,6 +6,9 @@ import { defineConfig } from "orval"
 // misspelt, because orval would otherwise generate nothing for it.
 const operations = {
   "admin-check": {},
+  "start-catalog-run": {},
+  "get-catalog-run": {},
+  "retry-catalog-run": {},
   "get-admin-card": {},
   "create-admin-card": {},
   "update-admin-card": {},
