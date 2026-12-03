@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/jackc/pgx/v5"
@@ -51,7 +52,7 @@ func transferDB(t *testing.T) (*gorm.DB, *atomic.Int64) {
 	t.Cleanup(func() { assert.NoError(t, pool.Close()) })
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
 	require.NoError(t, err)
-	return db, &received
+	return db.WithContext(t.Context()), &received
 }
 
 func TestAsiaSaveCardTransferDoesNotIncludeUnrelatedSourcePages(t *testing.T) {
@@ -74,8 +75,12 @@ func TestAsiaSaveCardTransferDoesNotIncludeUnrelatedSourcePages(t *testing.T) {
 		cards[i] = mapCard(cardDetail{LocalID: fmt.Sprintf("%03d", i+1), Name: "Card", Category: categoryTrainer}, set.ID, rarity, "source", nil)
 		cards[i].Raw = strings.Repeat("x", 20_480)
 	}
-	require.NoError(t, db.Create(&cards).Error)
-	t.Cleanup(func() { assert.NoError(t, db.Where("expansion_set_id = ?", set.ID).Delete(&entity.Card{}).Error) })
+	require.NoError(t, db.WithContext(ctx).Create(&cards).Error)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, db.WithContext(cleanupCtx).Where("expansion_set_id = ?", set.ID).Delete(&entity.Card{}).Error)
+	})
 	before := received.Load()
 	saved, state, err := in.saveCard(ctx, cards[0])
 	bytes := received.Load() - before

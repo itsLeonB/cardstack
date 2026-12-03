@@ -126,6 +126,12 @@ func (in *Ingester) saveCard(ctx context.Context, card entity.Card, listing card
 			return err
 		}
 		if target.localID == "" {
+			if !target.existing.IsZero() {
+				target.existing, err = in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: target.existing.ID}}, ForUpdate: true})
+				if err != nil {
+					return err
+				}
+			}
 			saved, err = in.observeCardImage(ctx, target.existing, listing)
 			return err
 		}
@@ -142,7 +148,7 @@ func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionS
 	if len(listings) == 0 {
 		return nil
 	}
-	cards, err := in.cards.ListIdentitiesInSet(ctx, set.ID, true)
+	cards, err := in.cards.ListImageStatesInSet(ctx, set.ID)
 	if err != nil {
 		return err
 	}
@@ -151,7 +157,14 @@ func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionS
 		if err != nil {
 			return err
 		}
-		if _, err := in.observeCardImage(ctx, target.existing, listing); err != nil {
+		if !imageObservationChanges(target.existing, listing) {
+			continue
+		}
+		card, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: target.existing.ID}}, ForUpdate: true})
+		if err != nil {
+			return err
+		}
+		if _, err := in.observeCardImage(ctx, card, listing); err != nil {
 			return err
 		}
 	}
@@ -160,19 +173,14 @@ func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionS
 
 // The caller holds the Card lock; observations do not transfer metadata ownership or replace hosted images.
 func (in *Ingester) observeCardImage(ctx context.Context, card entity.Card, listing cardListing) (entity.Card, error) {
-	if card.IsZero() {
-		return card, nil
-	}
-	card, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: card.ID}}, ForUpdate: true})
-	if err != nil {
-		return entity.Card{}, err
-	}
-	if listing.ImageURL == "" || listing.ImageURL == card.SourceImageURL {
-		return card, nil
-	}
-	if card.UpdatedBy != entity.SourceTCGCollector && !strings.HasPrefix(card.SourceImageURL, "https://static.tcgcollector.com/") {
+	if !imageObservationChanges(card, listing) {
 		return card, nil
 	}
 	card.SourceImageURL = listing.ImageURL
 	return in.cards.Update(ctx, card)
+}
+
+func imageObservationChanges(card entity.Card, listing cardListing) bool {
+	return !card.IsZero() && listing.ImageURL != "" && listing.ImageURL != card.SourceImageURL &&
+		(card.UpdatedBy == entity.SourceTCGCollector || strings.HasPrefix(card.SourceImageURL, "https://static.tcgcollector.com/"))
 }

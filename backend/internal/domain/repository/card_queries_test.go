@@ -84,7 +84,8 @@ func TestBinderPageDoesNotLoadSourceHTML(t *testing.T) {
 	db, received := transferDB(t)
 	db = db.Begin()
 	require.NoError(t, db.Error)
-	t.Cleanup(func() { require.NoError(t, db.Rollback().Error) })
+	// Roll back before testing cancels t.Context() for cleanup.
+	defer func() { require.NoError(t, db.Rollback().Error) }()
 	fixture := newCatalogFixture(t, db)
 	set := fixture.newExpansionSet(t, db, nil, nil)
 	binder, leaf := newBinderWithLeaf(t, db, "Transfer Test")
@@ -138,7 +139,8 @@ func TestAdminCardDisplayDoesNotLoadSourceHTML(t *testing.T) {
 	db, received := transferDB(t)
 	db = db.Begin()
 	require.NoError(t, db.Error)
-	t.Cleanup(func() { require.NoError(t, db.Rollback().Error) })
+	// Roll back before testing cancels t.Context() for cleanup.
+	defer func() { require.NoError(t, db.Rollback().Error) }()
 	fixture := newCatalogFixture(t, db)
 	set := fixture.newExpansionSet(t, db, nil, nil)
 	card := fixture.newCard(t, db, set.ID, func(c *entity.Card) {
@@ -207,5 +209,5 @@ func transferDB(t *testing.T) (*gorm.DB, *atomic.Int64) {
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{})
 	require.NoError(t, err)
-	return db, &received
+	return db.WithContext(t.Context()), &received
 }

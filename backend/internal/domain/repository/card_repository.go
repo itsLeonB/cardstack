@@ -16,6 +16,8 @@ type CardRepository interface {
 	crud.Repository[entity.Card]
 	// ListIdentitiesInSet returns only ID, LocalID and CreatedBy; fetch the matched Card before updating it.
 	ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error)
+	// ListImageStatesInSet locks identity and image-source fields, without source pages.
+	ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error)
 	// FindForDisplay omits Raw; use FindFirst for read-modify-write operations.
 	FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error)
 	// CountsByExpansionSet returns the Card count and the count without a
@@ -57,6 +59,21 @@ func (r *cardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUI
 	var cards []entity.Card
 	if err := query.Find(&cards).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading Card identities")
+	}
+	return cards, nil
+}
+
+func (r *cardRepository) ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error) {
+	if setID == uuid.Nil {
+		return nil, ungerr.ValidationError("Card image states require an Expansion Set")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var cards []entity.Card
+	if err := db.Select("id", "local_id", "source_image_url", "updated_by").Where("expansion_set_id = ?", setID).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&cards).Error; err != nil {
+		return nil, ungerr.Wrap(err, "reading Card image states")
 	}
 	return cards, nil
 }
