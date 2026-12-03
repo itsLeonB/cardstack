@@ -57,7 +57,7 @@ A **Source**'s description of a **Card**, with its own record identifier and dis
 _Avoid_: treating a Source's record identifier or displayed number as a universal Card identity.
 
 **Final Card**:
-A **Card** with a confirmed Pokémon Asia **Card Source Record** and a valid image supplied by Pokémon Asia. It needs no ingestion repair while both conditions hold; a Collector fallback image does not make it final.
+A **Card** with a confirmed Pokémon Asia **Card Source Record** and a validated Pokémon Asia image hosted for the catalog. A validated Asia image awaiting hosting needs hosting, not another source ingestion.
 _Avoid_: using metadata ownership or an image URL alone as proof that a Card is final.
 
 **Card Match Review**:
