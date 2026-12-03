@@ -75,6 +75,11 @@ ready() {
     vips thumbnail /tmp/catalog09.v /tmp/catalog09.webp[Q=90] 128 --height 128 --size down
     test "$(vipsheader -f width /tmp/catalog09.webp)" = 64
     test "$(vipsheader -f height /tmp/catalog09.webp)" = 128
+    container_filters=$(grep "^Seccomp_filters:" /proc/1/status | tr -cd "0-9")
+    if test -z "$container_filters"; then
+      echo "UNVERIFIED: kernel does not expose Seccomp_filters" >&2
+      exit 1
+    fi
     renderers=0
     for p in /proc/[0-9]*; do
       test -r "$p/comm" || continue
@@ -83,6 +88,12 @@ ready() {
       case "$cmd" in *--no-sandbox*|*--disable-setuid-sandbox*|*--disable-namespace-sandbox*|*--disable-seccomp-filter-sandbox*) exit 1;; esac
       case "$cmd" in *--type=renderer*)
         grep -Eq "^Seccomp:[[:space:]]+2$" "$p/status"
+        renderer_filters=$(grep "^Seccomp_filters:" "$p/status" | tr -cd "0-9")
+        if test -z "$renderer_filters"; then
+          echo "UNVERIFIED: renderer does not expose Seccomp_filters" >&2
+          exit 1
+        fi
+        test "$renderer_filters" -gt "$container_filters"
         grep -Eq "^NoNewPrivs:[[:space:]]+1$" "$p/status"
         test "$(readlink "$p/ns/pid")" != "$(readlink /proc/1/ns/pid)"
         renderers=$((renderers+1));;
@@ -90,7 +101,7 @@ ready() {
     done
     test "$renderers" -gt 0
   '
-  echo "PASS: $c HTTP ready; marker/ownership/vips/sandbox renderer Seccomp2/NoNewPrivs1/separate PID namespace"
+  echo "PASS: $c HTTP ready; marker/ownership/vips/sandbox renderer extra seccomp filter/NoNewPrivs1/separate PID namespace"
 }
 signal_worker() {
   local status=0

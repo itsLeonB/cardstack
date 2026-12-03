@@ -1248,7 +1248,7 @@
       }
     },
     {
-      "comment": "Chromium sandbox namespace setup without CAP_SYS_ADMIN",
+      "comment": "Cardstack modified the pinned Moby profile: allow Chromium sandbox namespace setup without CAP_SYS_ADMIN",
       "names": [
         "clone",
         "setns",
