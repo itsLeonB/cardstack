@@ -24,7 +24,7 @@ import (
 type cardAdminFixture struct {
 	ctx      context.Context
 	set      entity.ExpansionSet
-	cards    *mocks.MockRepository[entity.Card]
+	cards    *mocks.MockCardRepository
 	sets     *mocks.MockRepository[entity.ExpansionSet]
 	rarities *mocks.MockRepository[entity.Rarity]
 	entries  *mocks.MockRepository[entity.InventoryEntry]
@@ -39,7 +39,7 @@ func newCardAdminFixture(t *testing.T) cardAdminFixture {
 		ctx: context.Background(),
 		set: entity.ExpansionSet{BaseEntity: baseEntity(uuid.New()), GameID: uuid.New(), Code: "SM-P"},
 	}
-	f.cards = mocks.NewMockRepository[entity.Card](t)
+	f.cards = mocks.NewMockCardRepository(t)
 	f.sets = mocks.NewMockRepository[entity.ExpansionSet](t)
 	f.rarities = mocks.NewMockRepository[entity.Rarity](t)
 	f.entries = mocks.NewMockRepository[entity.InventoryEntry](t)
@@ -435,6 +435,16 @@ func TestCardAdminService_ConfirmImage_CardDeletedDuringTheCheckIsNotFound(t *te
 	_, err := f.svc.ConfirmImage(f.ctx, dto.CardImageConfirm{CardID: card.ID})
 
 	requireStatus(t, err, http.StatusNotFound)
+}
+
+func TestCardAdminService_GetCard_UsesDisplayRead(t *testing.T) {
+	f := newCardAdminFixture(t)
+	card := storedCard(f)
+	f.cards.EXPECT().FindForDisplay(f.ctx, f.set.ID, "001").Return(card, nil).Once()
+	result, err := f.svc.GetCard(f.ctx, dto.CardLookup{ExpansionSetID: f.set.ID, LocalID: "001"})
+	require.NoError(t, err)
+	assert.Equal(t, card.ID, result.ID)
+	assert.Equal(t, "Typo", result.Name)
 }
 
 func TestCardAdminService_GetCard_BlankIdentityIsNotFoundWithoutAQuery(t *testing.T) {

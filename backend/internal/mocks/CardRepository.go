@@ -356,6 +356,64 @@ func (_c *MockCardRepository_FindFirst_Call) RunAndReturn(run func(context.Conte
 	return _c
 }
 
+// FindForDisplay provides a mock function with given fields: ctx, setID, localID
+func (_m *MockCardRepository) FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error) {
+	ret := _m.Called(ctx, setID, localID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindForDisplay")
+	}
+
+	var r0 entity.Card
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) (entity.Card, error)); ok {
+		return rf(ctx, setID, localID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) entity.Card); ok {
+		r0 = rf(ctx, setID, localID)
+	} else {
+		r0 = ret.Get(0).(entity.Card)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, string) error); ok {
+		r1 = rf(ctx, setID, localID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_FindForDisplay_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindForDisplay'
+type MockCardRepository_FindForDisplay_Call struct {
+	*mock.Call
+}
+
+// FindForDisplay is a helper method to define mock.On call
+//   - ctx context.Context
+//   - setID uuid.UUID
+//   - localID string
+func (_e *MockCardRepository_Expecter) FindForDisplay(ctx interface{}, setID interface{}, localID interface{}) *MockCardRepository_FindForDisplay_Call {
+	return &MockCardRepository_FindForDisplay_Call{Call: _e.mock.On("FindForDisplay", ctx, setID, localID)}
+}
+
+func (_c *MockCardRepository_FindForDisplay_Call) Run(run func(ctx context.Context, setID uuid.UUID, localID string)) *MockCardRepository_FindForDisplay_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_FindForDisplay_Call) Return(_a0 entity.Card, _a1 error) *MockCardRepository_FindForDisplay_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_FindForDisplay_Call) RunAndReturn(run func(context.Context, uuid.UUID, string) (entity.Card, error)) *MockCardRepository_FindForDisplay_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetGormInstance provides a mock function with given fields: ctx
 func (_m *MockCardRepository) GetGormInstance(ctx context.Context) (*gorm.DB, error) {
 	ret := _m.Called(ctx)

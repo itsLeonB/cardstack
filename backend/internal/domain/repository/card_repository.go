@@ -16,6 +16,8 @@ type CardRepository interface {
 	crud.Repository[entity.Card]
 	// ListIdentitiesInSet returns only ID, LocalID and CreatedBy; fetch the matched Card before updating it.
 	ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error)
+	// FindForDisplay omits Raw; use FindFirst for read-modify-write operations.
+	FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error)
 	// CountsByExpansionSet returns the Card count and the count without a
 	// hosted image for each Expansion Set of the Game that has Cards. A set
 	// with no Cards is absent from the map.
@@ -57,6 +59,18 @@ func (r *cardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUI
 		return nil, ungerr.Wrap(err, "reading Card identities")
 	}
 	return cards, nil
+}
+
+func (r *cardRepository) FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return entity.Card{}, err
+	}
+	var card entity.Card
+	if err := db.Omit("Raw").Where("expansion_set_id = ? AND local_id = ?", setID, localID).Limit(1).Find(&card).Error; err != nil {
+		return entity.Card{}, ungerr.Wrap(err, "reading Card for display")
+	}
+	return card, nil
 }
 
 func (r *cardRepository) CountsByExpansionSet(ctx context.Context, gameID uuid.UUID) (map[uuid.UUID]CardCounts, error) {

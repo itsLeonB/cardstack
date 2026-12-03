@@ -15,6 +15,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/datatypes"
@@ -78,7 +79,7 @@ type CardAdminService interface {
 
 type cardAdminService struct {
 	transactor crud.Transactor
-	cards      crud.Repository[entity.Card]
+	cards      repository.CardRepository
 	sets       crud.Repository[entity.ExpansionSet]
 	rarities   crud.Repository[entity.Rarity]
 	entries    crud.Repository[entity.InventoryEntry]
@@ -88,7 +89,7 @@ type cardAdminService struct {
 
 func NewCardAdminService(
 	transactor crud.Transactor,
-	cards crud.Repository[entity.Card],
+	cards repository.CardRepository,
 	sets crud.Repository[entity.ExpansionSet],
 	rarities crud.Repository[entity.Rarity],
 	entries crud.Repository[entity.InventoryEntry],
@@ -190,9 +191,7 @@ func (s *cardAdminService) GetCard(ctx context.Context, req dto.CardLookup) (dto
 	if req.ExpansionSetID == uuid.Nil || req.LocalID == "" {
 		return dto.AdminCard{}, ungerr.NotFoundError(adminCardNotFoundMsg)
 	}
-	card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{
-		Model: entity.Card{ExpansionSetID: req.ExpansionSetID, LocalID: req.LocalID},
-	})
+	card, err := s.cards.FindForDisplay(ctx, req.ExpansionSetID, req.LocalID)
 	if err != nil {
 		return dto.AdminCard{}, err
 	}

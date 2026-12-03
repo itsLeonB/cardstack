@@ -133,6 +133,47 @@ func TestBinderPageDoesNotLoadSourceHTML(t *testing.T) {
 	}
 }
 
+func TestAdminCardDisplayDoesNotLoadSourceHTML(t *testing.T) {
+	testDB(t)
+	db, received := transferDB(t)
+	db = db.Begin()
+	require.NoError(t, db.Error)
+	t.Cleanup(func() { require.NoError(t, db.Rollback().Error) })
+	fixture := newCatalogFixture(t, db)
+	set := fixture.newExpansionSet(t, db, nil, nil)
+	card := fixture.newCard(t, db, set.ID, func(c *entity.Card) {
+		c.Raw = strings.Repeat("x", 20*1024)
+		c.ImageKey = "cards/admin.webp"
+		c.Illustrator = "Admin artist"
+		c.Tags = append(c.Tags, "ex")
+	})
+	otherSet := fixture.newExpansionSet(t, db, nil, nil)
+	fixture.newCard(t, db, otherSet.ID, nil)
+	repo := NewCardRepository(crud.NewRepository[entity.Card](db))
+	_, err := repo.FindForDisplay(t.Context(), set.ID, card.LocalID)
+	require.NoError(t, err)
+	received.Store(0)
+	result, err := repo.FindForDisplay(t.Context(), set.ID, card.LocalID)
+	require.NoError(t, err)
+	bytes := received.Load()
+	t.Logf("PostgreSQL received bytes=%d for one Admin Card with 20480 raw bytes", bytes)
+	assert.Positive(t, bytes)
+	assert.Less(t, bytes, int64(5000), "display must not transfer the Card source page")
+	assert.Empty(t, result.Raw)
+	assert.Equal(t, card.ID, result.ID)
+	assert.Equal(t, card.ExpansionSetID, result.ExpansionSetID)
+	assert.Equal(t, card.LocalID, result.LocalID)
+	assert.Equal(t, card.Name, result.Name)
+	assert.Equal(t, card.Category, result.Category)
+	assert.Equal(t, card.Tags, result.Tags)
+	assert.Equal(t, card.RarityID, result.RarityID)
+	assert.Equal(t, card.Illustrator, result.Illustrator)
+	assert.Equal(t, card.ImageKey, result.ImageKey)
+	missing, err := repo.FindForDisplay(t.Context(), set.ID, "missing")
+	require.NoError(t, err)
+	assert.True(t, missing.IsZero())
+}
+
 type transferCountingConn struct {
 	net.Conn
 	received *atomic.Int64
