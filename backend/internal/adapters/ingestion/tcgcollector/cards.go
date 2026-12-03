@@ -410,9 +410,7 @@ func (in *Ingester) setCards(
 
 	var existing []entity.Card
 	if matched {
-		existing, err = in.cards.FindAll(ctx, crud.Specification[entity.Card]{
-			Model: entity.Card{ExpansionSetID: set.ID},
-		})
+		existing, err = in.cards.ListIdentitiesInSet(ctx, set.ID, false)
 		if err != nil {
 			return SetCards{}, err
 		}

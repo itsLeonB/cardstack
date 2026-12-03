@@ -84,7 +84,7 @@ type Ingester struct {
 	series     crud.Repository[entity.Series]
 	sets       crud.Repository[entity.ExpansionSet]
 	rarities   crud.Repository[entity.Rarity]
-	cards      crud.Repository[entity.Card]
+	cards      repository.CardRepository
 	transactor crud.Transactor
 	client     *client
 	admission  repository.CatalogRunRepository
@@ -140,7 +140,7 @@ func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 		series:     crud.NewRepository[entity.Series](db),
 		sets:       crud.NewRepository[entity.ExpansionSet](db),
 		rarities:   crud.NewRepository[entity.Rarity](db),
-		cards:      crud.NewRepository[entity.Card](db),
+		cards:      repository.NewCardRepository(crud.NewRepository[entity.Card](db)),
 		client:     newClient(),
 		admission:  repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](db)),
 	}

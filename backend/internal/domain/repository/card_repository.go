@@ -7,12 +7,19 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
+	"gorm.io/gorm/clause"
 )
 
 // CardRepository is crud.Repository[entity.Card] plus the per-set aggregate
 // go-crud has no equivalent for.
 type CardRepository interface {
 	crud.Repository[entity.Card]
+	// ListIdentitiesInSet returns only ID, LocalID and CreatedBy; fetch the matched Card before updating it.
+	ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error)
+	// ListImageStatesInSet locks identity and image-source fields, without source pages.
+	ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error)
+	// FindForDisplay omits Raw; use FindFirst for read-modify-write operations.
+	FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error)
 	// CountsByExpansionSet returns the Card count and the count without a
 	// hosted image for each Expansion Set of the Game that has Cards. A set
 	// with no Cards is absent from the map.
@@ -35,6 +42,52 @@ type cardRepository struct {
 
 func NewCardRepository(base crud.Repository[entity.Card]) CardRepository {
 	return &cardRepository{Repository: base}
+}
+
+func (r *cardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error) {
+	if setID == uuid.Nil {
+		return nil, ungerr.ValidationError("Card identities require an Expansion Set")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query := db.Select("id", "local_id", "created_by").Where("expansion_set_id = ?", setID)
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var cards []entity.Card
+	if err := query.Find(&cards).Error; err != nil {
+		return nil, ungerr.Wrap(err, "reading Card identities")
+	}
+	return cards, nil
+}
+
+func (r *cardRepository) ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error) {
+	if setID == uuid.Nil {
+		return nil, ungerr.ValidationError("Card image states require an Expansion Set")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var cards []entity.Card
+	if err := db.Select("id", "local_id", "source_image_url", "updated_by").Where("expansion_set_id = ?", setID).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&cards).Error; err != nil {
+		return nil, ungerr.Wrap(err, "reading Card image states")
+	}
+	return cards, nil
+}
+
+func (r *cardRepository) FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return entity.Card{}, err
+	}
+	var card entity.Card
+	if err := db.Omit("Raw").Where("expansion_set_id = ? AND local_id = ?", setID, localID).Limit(1).Find(&card).Error; err != nil {
+		return entity.Card{}, ungerr.Wrap(err, "reading Card for display")
+	}
+	return card, nil
 }
 
 func (r *cardRepository) CountsByExpansionSet(ctx context.Context, gameID uuid.UUID) (map[uuid.UUID]CardCounts, error) {

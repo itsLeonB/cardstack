@@ -7,6 +7,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
+	"gorm.io/gorm"
 )
 
 // BinderSlotRepository reads a binder's occupied Slots. An empty Slot has no row.
@@ -75,7 +76,9 @@ func (r *binderSlotRepository) ListSlotsOnPage(ctx context.Context, leafID uuid.
 
 	// go-crud's Specification matches Model fields by equality only, so the
 	// visibility condition, an OR over a subquery, is written as raw GORM.
-	query := db.Preload("Card").Preload("Card.Rarity").Preload("Card.ExpansionSet").
+	query := db.Preload("Card", func(db *gorm.DB) *gorm.DB {
+		return db.Omit("Raw")
+	}).Preload("Card.Rarity").Preload("Card.ExpansionSet").
 		Where("leaf_id = ? AND side = ?", leafID, side)
 	if !includeUnpublished {
 		query = query.Where("card_id IS NULL OR card_id IN (?)", visibleCardIDs(db))

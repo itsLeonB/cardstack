@@ -356,6 +356,64 @@ func (_c *MockCardRepository_FindFirst_Call) RunAndReturn(run func(context.Conte
 	return _c
 }
 
+// FindForDisplay provides a mock function with given fields: ctx, setID, localID
+func (_m *MockCardRepository) FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error) {
+	ret := _m.Called(ctx, setID, localID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindForDisplay")
+	}
+
+	var r0 entity.Card
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) (entity.Card, error)); ok {
+		return rf(ctx, setID, localID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) entity.Card); ok {
+		r0 = rf(ctx, setID, localID)
+	} else {
+		r0 = ret.Get(0).(entity.Card)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, string) error); ok {
+		r1 = rf(ctx, setID, localID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_FindForDisplay_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindForDisplay'
+type MockCardRepository_FindForDisplay_Call struct {
+	*mock.Call
+}
+
+// FindForDisplay is a helper method to define mock.On call
+//   - ctx context.Context
+//   - setID uuid.UUID
+//   - localID string
+func (_e *MockCardRepository_Expecter) FindForDisplay(ctx interface{}, setID interface{}, localID interface{}) *MockCardRepository_FindForDisplay_Call {
+	return &MockCardRepository_FindForDisplay_Call{Call: _e.mock.On("FindForDisplay", ctx, setID, localID)}
+}
+
+func (_c *MockCardRepository_FindForDisplay_Call) Run(run func(ctx context.Context, setID uuid.UUID, localID string)) *MockCardRepository_FindForDisplay_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_FindForDisplay_Call) Return(_a0 entity.Card, _a1 error) *MockCardRepository_FindForDisplay_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_FindForDisplay_Call) RunAndReturn(run func(context.Context, uuid.UUID, string) (entity.Card, error)) *MockCardRepository_FindForDisplay_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetGormInstance provides a mock function with given fields: ctx
 func (_m *MockCardRepository) GetGormInstance(ctx context.Context) (*gorm.DB, error) {
 	ret := _m.Called(ctx)
@@ -526,6 +584,125 @@ func (_c *MockCardRepository_InsertMany_Call) Return(_a0 []entity.Card, _a1 erro
 }
 
 func (_c *MockCardRepository_InsertMany_Call) RunAndReturn(run func(context.Context, []entity.Card) ([]entity.Card, error)) *MockCardRepository_InsertMany_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListIdentitiesInSet provides a mock function with given fields: ctx, setID, lock
+func (_m *MockCardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error) {
+	ret := _m.Called(ctx, setID, lock)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListIdentitiesInSet")
+	}
+
+	var r0 []entity.Card
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, bool) ([]entity.Card, error)); ok {
+		return rf(ctx, setID, lock)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, bool) []entity.Card); ok {
+		r0 = rf(ctx, setID, lock)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.Card)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, bool) error); ok {
+		r1 = rf(ctx, setID, lock)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_ListIdentitiesInSet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListIdentitiesInSet'
+type MockCardRepository_ListIdentitiesInSet_Call struct {
+	*mock.Call
+}
+
+// ListIdentitiesInSet is a helper method to define mock.On call
+//   - ctx context.Context
+//   - setID uuid.UUID
+//   - lock bool
+func (_e *MockCardRepository_Expecter) ListIdentitiesInSet(ctx interface{}, setID interface{}, lock interface{}) *MockCardRepository_ListIdentitiesInSet_Call {
+	return &MockCardRepository_ListIdentitiesInSet_Call{Call: _e.mock.On("ListIdentitiesInSet", ctx, setID, lock)}
+}
+
+func (_c *MockCardRepository_ListIdentitiesInSet_Call) Run(run func(ctx context.Context, setID uuid.UUID, lock bool)) *MockCardRepository_ListIdentitiesInSet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(bool))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_ListIdentitiesInSet_Call) Return(_a0 []entity.Card, _a1 error) *MockCardRepository_ListIdentitiesInSet_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_ListIdentitiesInSet_Call) RunAndReturn(run func(context.Context, uuid.UUID, bool) ([]entity.Card, error)) *MockCardRepository_ListIdentitiesInSet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListImageStatesInSet provides a mock function with given fields: ctx, setID
+func (_m *MockCardRepository) ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error) {
+	ret := _m.Called(ctx, setID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListImageStatesInSet")
+	}
+
+	var r0 []entity.Card
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]entity.Card, error)); ok {
+		return rf(ctx, setID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) []entity.Card); ok {
+		r0 = rf(ctx, setID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.Card)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = rf(ctx, setID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_ListImageStatesInSet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListImageStatesInSet'
+type MockCardRepository_ListImageStatesInSet_Call struct {
+	*mock.Call
+}
+
+// ListImageStatesInSet is a helper method to define mock.On call
+//   - ctx context.Context
+//   - setID uuid.UUID
+func (_e *MockCardRepository_Expecter) ListImageStatesInSet(ctx interface{}, setID interface{}) *MockCardRepository_ListImageStatesInSet_Call {
+	return &MockCardRepository_ListImageStatesInSet_Call{Call: _e.mock.On("ListImageStatesInSet", ctx, setID)}
+}
+
+func (_c *MockCardRepository_ListImageStatesInSet_Call) Run(run func(ctx context.Context, setID uuid.UUID)) *MockCardRepository_ListImageStatesInSet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_ListImageStatesInSet_Call) Return(_a0 []entity.Card, _a1 error) *MockCardRepository_ListImageStatesInSet_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_ListImageStatesInSet_Call) RunAndReturn(run func(context.Context, uuid.UUID) ([]entity.Card, error)) *MockCardRepository_ListImageStatesInSet_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -78,7 +78,7 @@ func (in *Ingester) saveCard(ctx context.Context, card entity.Card) (entity.Card
 		if set.IsZero() {
 			return ungerr.NotFoundError("Asia set not found")
 		}
-		cards, err := in.cards.FindAll(ctx, crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: card.ExpansionSetID}, ForUpdate: true})
+		cards, err := in.cards.ListIdentitiesInSet(ctx, card.ExpansionSetID, true)
 		if err != nil {
 			return err
 		}
@@ -104,6 +104,10 @@ func (in *Ingester) saveCard(ctx context.Context, card entity.Card) (entity.Card
 		}
 		if saved.IsZero() {
 			saved, err = in.cards.Insert(ctx, card)
+			return err
+		}
+		saved, err = in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: saved.ID}}, ForUpdate: true})
+		if err != nil {
 			return err
 		}
 		saved.SourceImageURL = card.SourceImageURL

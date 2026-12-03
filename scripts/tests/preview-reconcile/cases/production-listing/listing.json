@@ -5,6 +5,8 @@
   "APP_EDGE_SECRET": "edge",
   "APP_ENV": "release",
   "APP_PORT": "8080",
+  "CATALOG_WORKER_TOKEN": null,
+  "CATALOG_WORKER_URL": "https://worker.cardstack.test",
   "CLERK_ISSUER": "https://prod.clerk.test",
   "CLERK_SECRET_KEY": "sk_live_prod",
   "DB_HOST": "prod-host.neon.test",
