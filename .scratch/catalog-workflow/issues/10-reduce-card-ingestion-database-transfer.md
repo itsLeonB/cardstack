@@ -1,6 +1,6 @@
-# 10: Stop full-column reads during card ingestion
+# 10: Investigate excess database transfer in app usage and ingestion
 
-**What to build:** Reduce Pokémon Asia ingestion’s database transfer without changing Card identity checks, source precedence or Admin edits.
+**What to build:** Measure whether normal app usage also fetches unused columns or repeats large reads. Fix confirmed waste, including the reproduced Pokémon Asia ingestion issue, without changing app behavior, Card identity checks, source precedence or Admin edits.
 
 **Blocked by:** None (can start immediately).
 
@@ -11,6 +11,8 @@
 - Each Card save loads every Card in its Expansion Set with all columns, including raw source HTML
 - The matching checks need identity fields, not every Card’s full source page
 - Repeating that full-column read for each Card multiplies database transfer by the Expansion Set’s Card count
+- Normal app usage remains untested; do not assume that its queries have the same defect
+- Investigate column selection and related-record loading in catalog browsing/search, Card details, Collections/binders, wishlists/decks, scanning and Admin actions
 - Direct versus pooled connections does not remove these result bytes; retain the worker’s direct/session connection for its execution lock
 
 ## Evidence
@@ -25,9 +27,11 @@
 
 ## Acceptance criteria
 
-- [ ] Read only the fields needed to identify conflicts across the Expansion Set; fetch full Card data only where needed
-- [ ] Preserve numeric identity matching, ambiguous-identity rejection, source precedence, Admin edits and image metadata
-- [ ] Add a retained regression check that fails on repeated transfer of unrelated Cards’ raw source pages
-- [ ] Measure database-to-client bytes before and after with the same representative fixture; show that unrelated raw-page sizes no longer multiply a single Card save’s transfer
-- [ ] Pass the affected ingestion and identity-policy tests against the shared local Postgres stack
+- [ ] Measure database-to-client bytes for representative normal app flows using realistic local catalog sizes; identify which returned columns and repeated reads contribute to transfer
+- [ ] Report each investigated flow as confirmed waste, justified data access or unverified; separate measured findings from estimates
+- [ ] Fix confirmed unused-column and repeated-read waste at its owning query; do not replace justified full-row reads with arbitrary projections
+- [ ] For ingestion, read only the fields needed to identify conflicts across the Expansion Set; fetch full Card data only where needed
+- [ ] Preserve app responses, pagination, authorization, numeric identity matching, ambiguous-identity rejection, source precedence, Admin edits and image metadata
+- [ ] Add regression checks at the affected query boundaries, including unrelated Cards’ raw source pages; measure before and after with the same fixtures
+- [ ] Pass the affected app-flow, ingestion and identity-policy tests against the shared local Postgres stack
 - [ ] Validate without live scraping, paid calls, production writes or a production catalog restart
