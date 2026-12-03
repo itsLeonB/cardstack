@@ -110,7 +110,7 @@ func (in *Ingester) cardTarget(ctx context.Context, setID uuid.UUID, listing car
 	if set.IsZero() {
 		return cardMatch{}, nil
 	}
-	cards, err := in.cards.FindAll(ctx, crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: setID}, ForUpdate: lock})
+	cards, err := in.cards.ListIdentitiesInSet(ctx, setID, lock)
 	if err != nil {
 		return cardMatch{}, err
 	}
@@ -142,7 +142,7 @@ func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionS
 	if len(listings) == 0 {
 		return nil
 	}
-	cards, err := in.cards.FindAll(ctx, crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: set.ID}, ForUpdate: true})
+	cards, err := in.cards.ListIdentitiesInSet(ctx, set.ID, true)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,14 @@ func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionS
 
 // The caller holds the Card lock; observations do not transfer metadata ownership or replace hosted images.
 func (in *Ingester) observeCardImage(ctx context.Context, card entity.Card, listing cardListing) (entity.Card, error) {
-	if card.IsZero() || listing.ImageURL == "" || listing.ImageURL == card.SourceImageURL {
+	if card.IsZero() {
+		return card, nil
+	}
+	card, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: card.ID}}, ForUpdate: true})
+	if err != nil {
+		return entity.Card{}, err
+	}
+	if listing.ImageURL == "" || listing.ImageURL == card.SourceImageURL {
 		return card, nil
 	}
 	if card.UpdatedBy != entity.SourceTCGCollector && !strings.HasPrefix(card.SourceImageURL, "https://static.tcgcollector.com/") {

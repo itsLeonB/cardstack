@@ -530,6 +530,66 @@ func (_c *MockCardRepository_InsertMany_Call) RunAndReturn(run func(context.Cont
 	return _c
 }
 
+// ListIdentitiesInSet provides a mock function with given fields: ctx, setID, lock
+func (_m *MockCardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error) {
+	ret := _m.Called(ctx, setID, lock)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListIdentitiesInSet")
+	}
+
+	var r0 []entity.Card
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, bool) ([]entity.Card, error)); ok {
+		return rf(ctx, setID, lock)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, bool) []entity.Card); ok {
+		r0 = rf(ctx, setID, lock)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.Card)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, bool) error); ok {
+		r1 = rf(ctx, setID, lock)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_ListIdentitiesInSet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListIdentitiesInSet'
+type MockCardRepository_ListIdentitiesInSet_Call struct {
+	*mock.Call
+}
+
+// ListIdentitiesInSet is a helper method to define mock.On call
+//   - ctx context.Context
+//   - setID uuid.UUID
+//   - lock bool
+func (_e *MockCardRepository_Expecter) ListIdentitiesInSet(ctx interface{}, setID interface{}, lock interface{}) *MockCardRepository_ListIdentitiesInSet_Call {
+	return &MockCardRepository_ListIdentitiesInSet_Call{Call: _e.mock.On("ListIdentitiesInSet", ctx, setID, lock)}
+}
+
+func (_c *MockCardRepository_ListIdentitiesInSet_Call) Run(run func(ctx context.Context, setID uuid.UUID, lock bool)) *MockCardRepository_ListIdentitiesInSet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(bool))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_ListIdentitiesInSet_Call) Return(_a0 []entity.Card, _a1 error) *MockCardRepository_ListIdentitiesInSet_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_ListIdentitiesInSet_Call) RunAndReturn(run func(context.Context, uuid.UUID, bool) ([]entity.Card, error)) *MockCardRepository_ListIdentitiesInSet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SaveMany provides a mock function with given fields: ctx, models
 func (_m *MockCardRepository) SaveMany(ctx context.Context, models []entity.Card) ([]entity.Card, error) {
 	ret := _m.Called(ctx, models)
