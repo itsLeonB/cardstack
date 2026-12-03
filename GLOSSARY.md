@@ -56,6 +56,10 @@ _Avoid_: treating Source priority as permission to overwrite Admin metadata, or 
 A **Source**'s description of a **Card**, with its own record identifier and displayed Card number. That number can differ from the Card's printed number, and several confirmed Card Source Records can describe one **Card**.
 _Avoid_: treating a Source's record identifier or displayed number as a universal Card identity.
 
+**Final Card**:
+A **Card** with a confirmed Pokémon Asia **Card Source Record** and a valid image supplied by Pokémon Asia. It needs no ingestion repair while both conditions hold; a Collector fallback image does not make it final.
+_Avoid_: using metadata ownership or an image URL alone as proof that a Card is final.
+
 **Card Match Review**:
 An **Admin** review of whether **Card Source Records** describe the same **Card**, retaining both confirmed matches and confirmed differences. An unresolved review holds suspect source records out of the catalog without blocking unrelated catalog work.
 _Avoid_: treating a pending review as another Card or as a failed catalog run.
