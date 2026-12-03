@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Diagnosis
 
@@ -27,11 +27,15 @@
 
 ## Acceptance criteria
 
-- [ ] Measure database-to-client bytes for representative normal app flows using realistic local catalog sizes; identify which returned columns and repeated reads contribute to transfer
-- [ ] Report each investigated flow as confirmed waste, justified data access or unverified; separate measured findings from estimates
-- [ ] Fix confirmed unused-column and repeated-read waste at its owning query; do not replace justified full-row reads with arbitrary projections
-- [ ] For ingestion, read only the fields needed to identify conflicts across the Expansion Set; fetch full Card data only where needed
-- [ ] Preserve app responses, pagination, authorization, numeric identity matching, ambiguous-identity rejection, source precedence, Admin edits and image metadata
-- [ ] Add regression checks at the affected query boundaries, including unrelated Cards’ raw source pages; measure before and after with the same fixtures
-- [ ] Pass the affected app-flow, ingestion and identity-policy tests against the shared local Postgres stack
-- [ ] Validate without live scraping, paid calls, production writes or a production catalog restart
+- [x] Measure database-to-client bytes for representative normal app flows using realistic local catalog sizes; identify which returned columns and repeated reads contribute to transfer
+- [x] Report each investigated flow as confirmed waste, justified data access or unverified; separate measured findings from estimates
+- [x] Fix confirmed unused-column and repeated-read waste at its owning query; do not replace justified full-row reads with arbitrary projections
+- [x] For ingestion, read only the fields needed to identify conflicts across the Expansion Set; fetch full Card data only where needed
+- [x] Preserve app responses, pagination, authorization, numeric identity matching, ambiguous-identity rejection, source precedence, Admin edits and image metadata
+- [x] Add regression checks at the affected query boundaries, including unrelated Cards’ raw source pages; measure before and after with the same fixtures
+- [x] Pass the affected app-flow, ingestion and identity-policy tests against the shared local Postgres stack
+- [x] Validate without live scraping, paid calls, production writes or a production catalog restart
+
+## Result
+
+Fixed the measured ingestion identity-read, binder preload and Admin display-read waste. All affected tests and the full backend race suite pass. An independent preservation review found no actionable defects. The [database-transfer findings](../database-transfer-findings.md) record before/after bytes, commands, limits and commits; the [app-flow findings](../app-transfer-findings.md) classify each investigated flow. Browser request sequences, full scan inference and separate Deck behavior remain unverified. Production stays unchanged.
