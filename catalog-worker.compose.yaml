@@ -34,8 +34,7 @@ services:
 
 volumes:
   cache:
-    external: true
-    name: ${CATALOG_WORKER_CACHE_VOLUME:?set CATALOG_WORKER_CACHE_VOLUME}
+    name: cardstack-catalog-cache
 
 networks:
   dokploy-network:

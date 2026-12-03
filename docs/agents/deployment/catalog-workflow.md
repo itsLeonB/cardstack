@@ -8,23 +8,12 @@
 - Disable automatic deployment during setup
 - Keep the API on Railway
 
-## 2. Create the cache volume
+## 2. Keep the Compose cache volume
 
-Run on the Dokploy host:
-
-```sh
-docker volume create cardstack-catalog-cache
-```
-
-Set in Dokploy’s **Environment** editor:
-
-```dotenv
-CATALOG_WORKER_CACHE_VOLUME=cardstack-catalog-cache
-```
-
+- Compose creates `cardstack-catalog-cache`; no host command or environment setting needed
 - Mount: `/home/nonroot/.cache/cardstack`
-- Required owner: UID `65532`; directory mode: `0700`
-- Keep the volume across deployments
+- New volume: ownership and mode `0700` from the image; writable by UID `65532`
+- Keep the volume across deployments; never run `docker compose down -v`
 
 ## 3. Set worker credentials
 
