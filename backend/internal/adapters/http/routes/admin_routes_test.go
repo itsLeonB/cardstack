@@ -71,6 +71,9 @@ func TestAdminRoutes_EveryAdminRouteAnswersAsItDoesToAGuest(t *testing.T) {
 		path   string
 	}{
 		{http.MethodGet, adminCheckPath},
+		{http.MethodGet, "/admin/catalog-runs"},
+		{http.MethodPost, "/admin/catalog-runs"},
+		{http.MethodPost, "/admin/catalog-runs/" + id + "/retry"},
 		{http.MethodPost, "/admin/expansion-sets"},
 		{http.MethodPut, "/admin/expansion-sets/" + id},
 		{http.MethodGet, "/admin/cards"},

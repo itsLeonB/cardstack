@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,13 +24,6 @@ const embeddingBatchSize = 500
 // catalogSource names the image that catalog embeddings come from.
 const catalogSource = "catalog"
 
-// staleEmbeddingBatchAge is how old a submitted batch may be before a check
-// that keeps failing marks it failed. Gemini expires a job still pending or
-// running after about 48 hours, and an old job's output may already be gone, so
-// a batch this old can no longer be read. Without this rule it would stay
-// submitted, and its cards pending, forever.
-const staleEmbeddingBatchAge = 72 * time.Hour
-
 // EmbeddingService submits the catalog's card images for batch embedding and
 // collects the batches that have finished.
 type EmbeddingService interface {
@@ -43,131 +37,90 @@ type embeddingService struct {
 	images    embedding.ImageFetcher
 	imageHost mapper.ImageHost
 	model     string
-	now       func() time.Time
 }
 
-func NewEmbeddingService(
-	repo repository.EmbeddingRepository,
-	embedder embedding.BatchEmbedder,
-	images embedding.ImageFetcher,
-	imageHost mapper.ImageHost,
-	model string,
-) EmbeddingService {
-	return newEmbeddingServiceAt(repo, embedder, images, imageHost, model, time.Now)
-}
-
-// newEmbeddingServiceAt is NewEmbeddingService with the clock injected, so the
-// batch age rule can be tested without sleeping.
-func newEmbeddingServiceAt(
-	repo repository.EmbeddingRepository,
-	embedder embedding.BatchEmbedder,
-	images embedding.ImageFetcher,
-	imageHost mapper.ImageHost,
-	model string,
-	now func() time.Time,
-) EmbeddingService {
-	return &embeddingService{
-		repo:      repo,
-		embedder:  embedder,
-		images:    images,
-		imageHost: imageHost,
-		model:     model,
-		now:       now,
-	}
+func NewEmbeddingService(repo repository.EmbeddingRepository, embedder embedding.BatchEmbedder, images embedding.ImageFetcher, imageHost mapper.ImageHost, model string) EmbeddingService {
+	return &embeddingService{repo: repo, embedder: embedder, images: images, imageHost: imageHost, model: model}
 }
 
 func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCatalogRequest) (dto.SubmitCatalogSummary, error) {
 	started := time.Now()
-
-	states, err := s.repo.CountEmbeddingStates(ctx, s.model, catalogSource, req.Set)
-	if err != nil {
-		return dto.SubmitCatalogSummary{}, err
-	}
-	pending, err := s.repo.ListPendingCards(ctx, s.model, catalogSource, req.Set)
-	if err != nil {
-		return dto.SubmitCatalogSummary{}, err
-	}
-
-	summary := dto.SubmitCatalogSummary{
-		Total:           states.Total,
-		NoImage:         states.NoImage,
-		AlreadyEmbedded: states.Embedded,
-		InFlight:        states.InFlight,
-	}
-	batches := (len(pending) + embeddingBatchSize - 1) / embeddingBatchSize
-	logger.Infof(
-		"submitting %d pending card(s) with %s in %d batch(es) of up to %d, skipping %d with no hosted image, %d already embedded and %d in an outstanding batch",
-		len(pending), s.model, batches, embeddingBatchSize, states.NoImage, states.Embedded, states.InFlight,
-	)
-
-	for start := 0; start < len(pending); start += embeddingBatchSize {
-		end := min(start+embeddingBatchSize, len(pending))
-		batch := batchProgress{
-			first:   start + 1,
-			total:   len(pending),
-			number:  start/embeddingBatchSize + 1,
-			batches: batches,
+	var summary dto.SubmitCatalogSummary
+	err := s.repo.WithSubmissionAdmission(ctx, func(ctx context.Context) error {
+		// Only an explicit command/Restart reaches this boundary. Unknown creates are never replayed in a loop.
+		if err := s.repo.ReleaseUnknownSubmissions(ctx); err != nil {
+			return err
 		}
-		if err := s.submitBatch(ctx, pending[start:end], batch, &summary); err != nil {
-			return s.finishSubmit(summary, started), err
-		}
-	}
-	return s.finishSubmit(summary, started), nil
-}
-
-// batchProgress places one batch in its run for the log lines: the position of
-// its first card out of total, and its number out of batches.
-type batchProgress struct {
-	first   int
-	total   int
-	number  int
-	batches int
-}
-
-// submitBatch prepares the images of cards and submits them as one job, then
-// records the job. A card whose image cannot be prepared, and a job the
-// provider refuses, count as failed and leave their cards pending. A job the
-// provider accepted but the database did not record is an error that stops the
-// run: its cards will be submitted again, which is rework rather than a duplicate.
-func (s *embeddingService) submitBatch(ctx context.Context, cards []entity.Card, batch batchProgress, summary *dto.SubmitCatalogSummary) error {
-	images := make([]embedding.Image, 0, len(cards))
-	cardIDs := make([]uuid.UUID, 0, len(cards))
-	for i, card := range cards {
-		if err := ctx.Err(); err != nil {
-			return ungerr.Wrap(err, "submitting interrupted")
-		}
-		position := fmt.Sprintf("[%d/%d]", batch.first+i, batch.total)
-		mimeType, data, err := s.images.Fetch(ctx, s.imageHost.URL(card.ImageKey))
+		states, err := s.repo.CountEmbeddingStates(ctx, s.model, catalogSource, req.Set)
 		if err != nil {
-			summary.Failed++
-			logger.Errorf("%s card %s failed: %v", position, card.ID, err)
-			continue
+			return err
 		}
-		images = append(images, embedding.Image{Key: card.ID.String(), MIMEType: mimeType, Data: data})
-		cardIDs = append(cardIDs, card.ID)
-		logger.Infof("%s card %s prepared", position, card.ID)
-	}
-	if len(images) == 0 {
+		summary.Total, summary.NoImage, summary.AlreadyEmbedded, summary.InFlight = states.Total, states.NoImage, states.Embedded, states.InFlight
+		pending, err := s.repo.ListPendingCards(ctx, s.model, catalogSource, req.Set)
+		if err != nil {
+			return err
+		}
+		for start := 0; start < len(pending); start += embeddingBatchSize {
+			cards := pending[start:min(start+embeddingBatchSize, len(pending))]
+			images := make([]embedding.Image, 0, len(cards))
+			prepared := make([]entity.Card, 0, len(cards))
+			record := entity.EmbeddingBatch{Model: s.model, Source: catalogSource, State: "uncertain", Correlation: "catalog-" + uuid.NewString(), ImageVersions: map[string]string{}, Manifest: map[string]entity.EmbeddingBatchImage{}}
+			for i, card := range cards {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				mime, data, err := s.images.Fetch(ctx, s.imageHost.URL(card.ImageKey))
+				if err != nil {
+					logger.Errorf("Card %s: preparing embedding image failed: %v", card.ID, err)
+					summary.Failed++
+					continue
+				}
+				images = append(images, embedding.Image{Key: card.ID.String(), MIMEType: mime, Data: data})
+				prepared = append(prepared, card)
+				record.ImageVersions[card.ID.String()] = card.ImageVersion
+				record.Manifest[card.ID.String()] = entity.EmbeddingBatchImage{Key: card.ImageKey, Version: card.ImageVersion, Owner: card.UpdatedBy, EditRevision: card.ImageEditRevision}
+				logger.Infof("[%d/%d] Card %s prepared for embedding", start+i+1, len(pending), card.ID)
+			}
+			if len(images) == 0 {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			input, err := s.embedder.Prepare(ctx, images)
+			if err != nil {
+				return err
+			}
+			record.InputName = input
+			claimed, err := s.repo.ClaimIntent(ctx, &record, prepared)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				return ungerr.Unknown("Embedding inputs changed during preparation. Restart to submit eligible current images; no provider job was created for this batch.")
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			job, err := s.embedder.Submit(ctx, embedding.Submission{Correlation: record.Correlation, InputName: input})
+			if err != nil || job == "" {
+				cause := err
+				if failure, ok := errors.AsType[*embedding.SubmissionError](err); ok && failure.Cause != nil {
+					cause = failure.Cause
+				}
+				logger.Errorf("embedding batch %s: creation failed or returned no job ID: %v", record.ID, cause)
+				return ungerr.Unknown("Embedding acceptance is unknown or rejected. Manual Restart may create another billable job; known jobs will be reused.")
+			}
+			record.JobName, record.State = job, entity.EmbeddingBatchSubmitted
+			if err := s.repo.SaveIntent(ctx, record); err != nil {
+				return err
+			}
+			summary.Submitted += len(images)
+			summary.Batches++
+		}
 		return nil
-	}
-
-	label := fmt.Sprintf("[%d/%d]", batch.number, batch.batches)
-	job, err := s.embedder.Submit(ctx, images)
-	if err != nil {
-		summary.Failed += len(images)
-		logger.Errorf("batch %s of %d card(s) failed to submit: %v", label, len(images), err)
-		return nil
-	}
-
-	record := &entity.EmbeddingBatch{JobName: job, Model: s.model, Source: catalogSource, State: entity.EmbeddingBatchSubmitted}
-	if err := s.repo.CreateBatch(ctx, record, cardIDs); err != nil {
-		logger.Errorf("batch %s: job %s was accepted by Gemini but not recorded, so it is orphaned and its %d card(s) will be submitted again: %v", label, job, len(images), err)
-		return err
-	}
-	summary.Batches++
-	summary.Submitted += len(images)
-	logger.Infof("batch %s submitted as %s with %d card(s)", label, job, len(images))
-	return nil
+	})
+	return s.finishSubmit(summary, started), err
 }
 
 func (s *embeddingService) finishSubmit(summary dto.SubmitCatalogSummary, started time.Time) dto.SubmitCatalogSummary {
@@ -182,98 +135,157 @@ func (s *embeddingService) finishSubmit(summary dto.SubmitCatalogSummary, starte
 
 func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatchesSummary, error) {
 	started := time.Now()
-
-	batches, err := s.repo.ListSubmittedBatches(ctx)
-	if err != nil {
-		return dto.CollectBatchesSummary{}, err
-	}
-	summary := dto.CollectBatchesSummary{Batches: len(batches)}
-	logger.Infof("collecting %d submitted batch(es)", len(batches))
-
-	for i, batch := range batches {
-		if err := ctx.Err(); err != nil {
-			return s.finishCollect(summary, started), ungerr.Wrap(err, "collecting interrupted")
+	var summary dto.CollectBatchesSummary
+	err := s.repo.WithSubmissionAdmission(ctx, func(ctx context.Context) error {
+		batches, err := s.repo.ListSubmittedBatches(ctx)
+		if err != nil {
+			return err
 		}
-		position := fmt.Sprintf("[%d/%d]", i+1, len(batches))
-		if err := s.collectBatch(ctx, batch, position, &summary); err != nil {
-			return s.finishCollect(summary, started), err
+		summary.Batches = len(batches)
+		for i, batch := range batches {
+			if err := ctx.Err(); err != nil {
+				return ungerr.Wrap(err, "collecting interrupted")
+			}
+			if batch.NextCheckAt != nil && batch.NextCheckAt.After(time.Now()) {
+				summary.Running++
+				wait := time.Until(*batch.NextCheckAt)
+				if summary.CheckAfter == 0 || wait < summary.CheckAfter {
+					summary.CheckAfter = wait
+				}
+				continue
+			}
+			if err := s.collectBatch(ctx, batch, fmt.Sprintf("[%d/%d]", i+1, len(batches)), &summary); err != nil {
+				return err
+			}
+			if summary.ProviderRetryAt != nil {
+				break
+			}
 		}
-	}
-	return s.finishCollect(summary, started), nil
+		return nil
+	})
+	return s.finishCollect(summary, started), err
 }
 
-// collectBatch asks the provider for one batch. A job that has finished is
-// stored (succeeded) or marked failed, and one still running is left submitted
-// for a later run. A check that errors is left submitted and counts as failed
-// so the run exits non-zero, unless the batch is older than
-// staleEmbeddingBatchAge: then it is marked failed, so a job that can never be
-// read stops holding its cards. Only database errors stop the run.
+// collectBatch retains known jobs until an explicit terminal provider outcome.
 func (s *embeddingService) collectBatch(ctx context.Context, batch entity.EmbeddingBatch, position string, summary *dto.CollectBatchesSummary) error {
+	// A committed receipt makes recovery independent of result-file retention.
+	if len(batch.Outcomes) > 0 {
+		return s.finishBatch(ctx, batch, summary)
+	}
 	outcome, err := s.embedder.Collect(ctx, batch.JobName)
 	if err != nil {
-		if batch.CreatedAt.Before(s.now().Add(-staleEmbeddingBatchAge)) {
-			summary.FailedBatches++
-			logger.Warnf("%s batch %s has not been readable for over %s, so it is marked failed and its cards are pending again: %v", position, batch.JobName, staleEmbeddingBatchAge, err)
-			return s.repo.SetBatchState(ctx, batch.ID, entity.EmbeddingBatchFailed)
+		batch.CollectionAttempts = min(batch.CollectionAttempts+1, 5)
+		batch.CollectionError = "Provider job could not be read. The known job still blocks another submission."
+		batch.NextCheckAt = nil
+		delay := time.Second << (batch.CollectionAttempts - 1)
+		permanent := false
+		rateLimited := false
+		if failure, ok := errors.AsType[*embedding.CollectionError](err); ok {
+			delay = max(delay, failure.RetryAfter)
+			permanent = failure.Permanent
+			rateLimited = failure.RateLimited
+			if rateLimited && failure.RetryAfter <= 0 {
+				delay = max(delay, time.Minute)
+			}
+		}
+		if rateLimited || (!permanent && batch.CollectionAttempts < 5) {
+			next := time.Now().Add(delay)
+			batch.NextCheckAt = &next
+		}
+		if rateLimited {
+			next := time.Now().Add(delay)
+			summary.ProviderRetryAt = &next
+		}
+		if summary.ProviderRetryAt != nil {
+			summary.Failed++
+			return s.repo.DeferCollections(ctx, batch, *summary.ProviderRetryAt)
 		}
 		summary.Failed++
-		logger.Errorf("%s batch %s could not be checked, left submitted: %v", position, batch.JobName, err)
-		return nil
+		logger.Errorf("%s embedding collection could not read the known job: %v", position, err)
+		return s.repo.SaveCollection(ctx, batch)
 	}
-
+	batch.CollectionError = ""
+	batch.NextCheckAt = nil
 	switch outcome.Status {
 	case embedding.JobRunning:
+		next := time.Now().Add(outcome.CheckAfter)
+		if outcome.CheckAfter <= 0 {
+			next = time.Now().Add(time.Minute)
+		}
+		batch.NextCheckAt = &next
 		summary.Running++
-		logger.Infof("%s batch %s still running", position, batch.JobName)
-		return nil
+		logger.Infof("%s embedding provider job is running", position)
+		return s.repo.SaveCollection(ctx, batch)
 	case embedding.JobFailed:
+		ids, err := s.repo.ListBatchCardIDs(ctx, batch.ID)
+		if err != nil {
+			return err
+		}
+		batch.Outcomes = make(map[string]string, len(ids))
+		for _, id := range ids {
+			batch.Outcomes[id.String()] = "failed"
+		}
+		batch.State = entity.EmbeddingBatchFailed
+		batch.CollectionError = "Provider job failed, was cancelled, or expired. A new run can submit eligible current images."
 		summary.FailedBatches++
-		logger.Warnf("%s batch %s failed (%s): its cards are pending again", position, batch.JobName, outcome.Reason)
-		return s.repo.SetBatchState(ctx, batch.ID, entity.EmbeddingBatchFailed)
-	default:
+		logger.Warnf("%s embedding provider job stopped without results", position)
+		return s.repo.SaveCollection(ctx, batch)
+	case embedding.JobSucceeded:
 		return s.storeBatch(ctx, batch, outcome, position, summary)
+	default:
+		return ungerr.Unknownf("invalid embedding job state %q", outcome.Status)
 	}
 }
 
-// storeBatch upserts the vectors of a succeeded job, then marks the batch
-// collected. A crash between the two repeats the upsert on the next run, which
-// replaces the same rows and so creates no duplicates.
+// Item receipts recover committed vectors even if the result file later disappears.
 func (s *embeddingService) storeBatch(ctx context.Context, batch entity.EmbeddingBatch, outcome embedding.Outcome, position string, summary *dto.CollectBatchesSummary) error {
 	cardIDs, err := s.repo.ListBatchCardIDs(ctx, batch.ID)
 	if err != nil {
 		return err
 	}
 	rows, unmatched := mapper.ToCardEmbeddings(outcome.Vectors, cardIDs, batch.Model, batch.Source)
-	for _, key := range unmatched {
-		summary.Failed++
-		logger.Errorf("%s batch %s has a result for %q, which is not a card of the batch: left out", position, batch.JobName, key)
-	}
-
-	reported := make(map[string]bool, len(outcome.Vectors)+len(outcome.Failures))
-	for key := range outcome.Vectors {
-		reported[key] = true
-	}
-	for key, reason := range outcome.Failures {
-		reported[key] = true
-		summary.Failed++
-		logger.Errorf("%s batch %s card %s did not embed, it is pending again: %s", position, batch.JobName, key, reason)
-	}
+	batch.Outcomes = make(map[string]string, len(cardIDs))
 	for _, id := range cardIDs {
-		if !reported[id.String()] {
-			summary.Failed++
-			logger.Errorf("%s batch %s card %s has no line in the result, it is pending again", position, batch.JobName, id)
+		state := "missing"
+		if _, ok := outcome.Failures[id.String()]; ok {
+			state = "failed"
 		}
+		batch.Outcomes[id.String()] = state
 	}
-
-	if err := s.repo.Upsert(ctx, rows); err != nil {
+	for i := range rows {
+		rows[i].ImageVersion = batch.ImageVersions[rows[i].CardID.String()]
+		batch.Outcomes[rows[i].CardID.String()] = "success"
+	}
+	if len(unmatched) > 0 {
+		batch.CollectionError = "Provider returned keys outside the saved manifest; those results were ignored."
+	}
+	if err := s.repo.StoreBatchResults(ctx, &batch, rows); err != nil {
 		return err
 	}
-	if err := s.repo.SetBatchState(ctx, batch.ID, entity.EmbeddingBatchCollected); err != nil {
+	logger.Infof("%s embedding results persisted", position)
+	return s.finishBatch(ctx, batch, summary)
+}
+
+func (s *embeddingService) finishBatch(ctx context.Context, batch entity.EmbeddingBatch, summary *dto.CollectBatchesSummary) error {
+	for _, state := range batch.Outcomes {
+		switch state {
+		case "success":
+			summary.Embedded++
+		case "failed", "missing":
+			summary.Failed++
+		}
+	}
+	if batch.CollectionError != "" {
+		summary.Failed++
+	}
+	batch.State = entity.EmbeddingBatchCollected
+	now := time.Now()
+	batch.CollectedAt = &now
+	batch.NextCheckAt = nil
+	if err := s.repo.SaveCollection(ctx, batch); err != nil {
 		return err
 	}
 	summary.Collected++
-	summary.Embedded += len(rows)
-	logger.Infof("%s batch %s collected: %d embedded", position, batch.JobName, len(rows))
 	return nil
 }
 

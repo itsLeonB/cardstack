@@ -1,6 +1,8 @@
 package entity
 
 import (
+	"time"
+
 	"github.com/google/uuid"
 	crud "github.com/itsLeonB/go-crud"
 	"gorm.io/datatypes"
@@ -36,13 +38,20 @@ type Card struct {
 	// SourceImageURL is the scraped third-party address, kept only so the image
 	// can be re-hosted; it is never served. ImageKey is the object-store key of
 	// the hosted copy, empty until hosted (docs/adr/0016).
-	SourceImageURL string            `gorm:"not null;default:''"`
-	ImageKey       string            `gorm:"not null;default:''"`
-	Attributes     datatypes.JSONMap `gorm:"not null"`
-	Raw            string            `gorm:"not null;default:''"`
+	SourceImageURL       string            `gorm:"not null;default:''"`
+	PendingImageVersion  string            `gorm:"not null;default:''"`
+	ImageEditRevision    int64             `gorm:"not null;default:0"`
+	UpstreamImageVersion string            `gorm:"not null;default:''"`
+	UpstreamImageURL     string            `gorm:"not null;default:''"`
+	ImageVersion         string            `gorm:"not null;default:''"`
+	ImageUploadPending   bool              `gorm:"not null;default:false"`
+	ImageUploadExpiresAt *time.Time        `gorm:"type:timestamptz"`
+	ImageKey             string            `gorm:"not null;default:''"`
+	Attributes           datatypes.JSONMap `gorm:"not null"`
+	Raw                  string            `gorm:"not null;default:''"`
 	// CreatedBy and UpdatedBy hold the Source that created the row and the one
-	// that last updated it. A writer changes a row only while it is UpdatedBy
-	// (docs/adr/0021).
+	// that last updated metadata. Asia may take over safely matched Collector
+	// metadata; Admin edits and image-version guards remain protected (docs/adr/0021).
 	CreatedBy string `gorm:"not null"`
 	UpdatedBy string `gorm:"not null"`
 

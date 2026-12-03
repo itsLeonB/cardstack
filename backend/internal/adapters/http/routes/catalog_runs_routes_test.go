@@ -1,0 +1,470 @@
+package routes
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/http/ratelimit"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
+	"github.com/itsLeonB/cardstack/backend/internal/core/config"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/mocks"
+	crud "github.com/itsLeonB/go-crud"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+// Each fixture has its own database on the shared compose Postgres; no live domain rows are touched.
+func catalogTestAPI(t *testing.T, worker ...config.CatalogWorker) testAPI {
+	t.Helper()
+	_, base := openTestDB(t)
+	name := "catalog_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	_, err := base.Exec(`CREATE DATABASE "` + name + `"`)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, err := base.Exec(`DROP DATABASE "` + name + `" WITH (FORCE)`); assert.NoError(t, err) })
+	t.Setenv("DB_NAME", name)
+	unreachable := config.Tier{PerMinute: 1_000_000, Burst: 1_000_000}
+	return newTestAPIWithPhotoBucket(t, ratelimit.NewLimits(config.RateLimit{User: unreachable, Search: unreachable, Facets: unreachable, Shared: unreachable}, time.Now), []string{adminEmail}, 0, true, false, worker...)
+}
+
+func startCatalogRun(t *testing.T, api testAPI, token, path string) dto.CatalogRunAdmission {
+	t.Helper()
+	res := api.Post(path, token)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	var out struct {
+		Data dto.CatalogRunAdmission `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &out))
+	return out.Data
+}
+
+func catalogView(t *testing.T, api testAPI, token string, id uuid.UUID) dto.CatalogRunView {
+	t.Helper()
+	path := "/admin/catalog-runs"
+	if id != uuid.Nil {
+		path += "?run=" + id.String()
+	}
+	res := api.Get(path, token)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	var out struct {
+		Data dto.CatalogRunView `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &out))
+	return out.Data
+}
+
+func seedCatalogCard(t *testing.T, api testAPI, c adminCatalog, localID, imageKey string) entity.Card {
+	t.Helper()
+	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: localID, Name: "Fixture " + localID, Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, SourceImageURL: "https://asia.pokemon-card.com/fixture/" + localID, ImageKey: imageKey}
+	require.NoError(t, api.db.Create(&card).Error)
+	return card
+}
+
+func TestCatalogHTTPBoundaryAndSavedStepRestart(t *testing.T) {
+	const secret = "private-worker-token"
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+	c := api.seedAdminCatalog(t)
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	entered, finish := make(chan struct{}), make(chan struct{})
+	var first, later atomic.Int32
+	var broken atomic.Bool
+	broken.Store(true)
+	ctx, cancel := context.WithCancel(t.Context())
+	worker := catalogrunner.NewWorker(ctx, runs, []catalogrunner.Step{
+		{Name: "ingest-asia", Run: func(ctx context.Context) error {
+			first.Add(1)
+			seedCatalogCard(t, api, c, "committed-before-failure", "")
+			close(entered)
+			select {
+			case <-finish:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}},
+		{Name: "host-images", Run: func(context.Context) error {
+			later.Add(1)
+			if broken.Load() {
+				return errors.New("private-provider-error")
+			}
+			return nil
+		}},
+	}, secret)
+	handler = worker.Handler()
+	defer func() { cancel(); worker.Wait() }()
+
+	// The public route still enforces Admin authentication before it can create work.
+	assert.Equal(t, http.StatusNotFound, api.Post("/admin/catalog-runs").Code)
+	var wg sync.WaitGroup
+	results := make(chan dto.CatalogRunAdmission, 8)
+	for range 8 {
+		wg.Go(func() { results <- startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs") })
+	}
+	wg.Wait()
+	close(results)
+	admitted := 0
+	var id uuid.UUID
+	for result := range results {
+		if result.Admitted {
+			admitted++
+		}
+		if id == uuid.Nil {
+			id = result.Run.ID
+		}
+		assert.Equal(t, id, result.Run.ID)
+	}
+	assert.Equal(t, 1, admitted)
+	<-entered
+	assert.Equal(t, int32(1), first.Load())
+	for _, authorization := range []string{"", "Bearer wrong"} {
+		request, err := http.NewRequest(http.MethodPost, server.URL+"/internal/catalog-runs/"+id.String()+"/start", nil)
+		require.NoError(t, err)
+		request.Header.Set("Authorization", authorization)
+		response, err := http.DefaultClient.Do(request)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusUnauthorized, response.StatusCode)
+		require.NoError(t, response.Body.Close())
+	}
+	for _, ticket := range []string{"", "not-a-uuid", uuid.Nil.String()} {
+		request, err := http.NewRequest(http.MethodPost, server.URL+"/internal/catalog-runs/"+id.String()+"/start", nil)
+		require.NoError(t, err)
+		request.Header.Set("Authorization", "Bearer "+secret)
+		request.Header.Set("Idempotency-Key", ticket)
+		response, err := http.DefaultClient.Do(request)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, response.StatusCode)
+		require.NoError(t, response.Body.Close())
+	}
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/internal/catalog-runs/not-a-uuid/start", nil)
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer "+secret)
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, response.StatusCode)
+	require.NoError(t, response.Body.Close())
+	// A second worker object shares the database lock, not just the local mutex.
+	other := catalogrunner.NewWorker(ctx, runs, nil, secret)
+	recorder := httptest.NewRecorder()
+	duplicate := httptest.NewRequest(http.MethodPost, "/internal/catalog-runs/"+id.String()+"/start", nil)
+	duplicate.Header.Set("Authorization", "Bearer "+secret)
+	duplicate.Header.Set("Idempotency-Key", uuid.NewString())
+	other.Handler().ServeHTTP(recorder, duplicate)
+	assert.Equal(t, http.StatusConflict, recorder.Code)
+
+	close(finish)
+	worker.Wait()
+	view := catalogView(t, api, c.bearerHeader, id)
+	require.NotNil(t, view.Selected)
+	assert.Equal(t, "failed", view.Selected.State)
+	assert.Equal(t, "host-images", view.Selected.Step)
+	assert.NotContains(t, view.Selected.Error, "private-provider-error")
+	assert.NotContains(t, api.Get("/admin/catalog-runs", c.bearerHeader).Body.String(), secret)
+	var count int64
+	require.NoError(t, api.db.Model(&entity.Card{}).Where("local_id = ?", "committed-before-failure").Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+	broken.Store(false)
+	restart := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs/"+id.String()+"/retry")
+	assert.True(t, restart.Admitted)
+	assert.Equal(t, id, restart.Run.ID)
+	worker.Wait()
+	assert.Equal(t, "success", catalogView(t, api, c.bearerHeader, id).Selected.State)
+	assert.Equal(t, int32(1), first.Load(), "Restart must not run the earlier successful step")
+	assert.Equal(t, int32(2), later.Load())
+	require.NoError(t, api.db.Model(&entity.CatalogRun{}).Count(&count).Error)
+	assert.Equal(t, int64(1), count, "Restart must reuse the same row")
+}
+
+func TestCatalogLostTriggerKeepsRestartableRow(t *testing.T) {
+	api := catalogTestAPI(t, config.CatalogWorker{URL: "http://127.0.0.1:1", Token: "private-worker-token"})
+	token := bearer(api.tokenFor(t, adminEmail))
+	run := startCatalogRun(t, api, token, "/admin/catalog-runs")
+	assert.False(t, run.Admitted)
+	assert.Equal(t, "pending", run.Run.State)
+	assert.Equal(t, "ingest-asia", run.Run.Step)
+	assert.Contains(t, run.Run.Error, "Restart")
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	_, err := runs.Update(t.Context(), entity.CatalogRun{BaseEntity: crud.BaseEntity{ID: run.Run.ID}, State: "active", Step: "host-images"})
+	require.NoError(t, err)
+	require.NoError(t, runs.DispatchFailed(t.Context(), dto.CatalogRunDispatch{ID: run.Run.ID, DispatchID: uuid.New()}))
+	view := catalogView(t, api, token, run.Run.ID)
+	assert.Equal(t, "active", view.Selected.State)
+	assert.Empty(t, view.Selected.Error, "an API timeout must not mark accepted work interrupted")
+}
+
+func TestCatalogDelayedStartsAndActiveRestart(t *testing.T) {
+	type delivery struct {
+		ticket      string
+		release     func()
+		acknowledge func()
+		status      chan int
+	}
+	incoming := make(chan delivery, 8)
+	var handler http.Handler
+	var deliveries atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		allow, ack := make(chan struct{}), make(chan struct{})
+		var once, ackOnce sync.Once
+		d := delivery{ticket: r.Header.Get("Idempotency-Key"), release: func() { once.Do(func() { close(allow) }) }, acknowledge: func() { ackOnce.Do(func() { close(ack) }) }, status: make(chan int, 1)}
+		n := deliveries.Add(1)
+		if n != 3 {
+			d.acknowledge()
+		}
+		incoming <- d
+		<-allow
+		recorded := httptest.NewRecorder()
+		handler.ServeHTTP(recorded, r)
+		d.status <- recorded.Code
+		<-ack
+		w.WriteHeader(recorded.Code)
+	}))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: "delay-fixture"})
+	token := bearer(api.tokenFor(t, adminEmail))
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	var attempts atomic.Int32
+	finish := make(chan struct{})
+	var finishOnce sync.Once
+	defer func() { finishOnce.Do(func() { close(finish) }) }()
+	worker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{
+		{Name: "ingest-asia", Run: func(context.Context) error { return nil }},
+		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
+			if attempts.Add(1) > 1 {
+				select {
+				case <-finish:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return errors.New("unknown acceptance")
+		}},
+	}, "delay-fixture")
+	handler = worker.Handler()
+	launch := func(path string) <-chan dto.CatalogRunAdmission {
+		result := make(chan dto.CatalogRunAdmission, 1)
+		go func() { result <- startCatalogRun(t, api, token, path) }()
+		return result
+	}
+	var received []delivery
+	defer func() {
+		for _, d := range received {
+			d.release()
+			d.acknowledge()
+		}
+	}()
+	defer func() { finishOnce.Do(func() { close(finish) }); worker.Wait() }()
+	receive := func() delivery { d := <-incoming; received = append(received, d); return d }
+	first := launch("/admin/catalog-runs")
+	a := receive()
+	second := launch("/admin/catalog-runs")
+	b := receive()
+	assert.Equal(t, a.ticket, b.ticket, "pending deliveries must share one admission")
+	a.release()
+	initial := <-first
+	require.True(t, initial.Admitted)
+	worker.Wait()
+	b.release()
+	assert.Equal(t, http.StatusConflict, <-b.status)
+	duplicate := <-second
+	assert.False(t, duplicate.Admitted)
+	assert.Equal(t, initial.Run.ID, duplicate.Run.ID)
+	assert.Equal(t, int32(1), attempts.Load(), "delayed Start cannot retry failure")
+	restart := launch("/admin/catalog-runs/" + initial.Run.ID.String() + "/retry")
+	c := receive()
+	staleRequest := httptest.NewRequest(http.MethodPost, "/internal/catalog-runs/"+initial.Run.ID.String()+"/start", nil)
+	staleRequest.Header.Set("Authorization", "Bearer delay-fixture")
+	staleRequest.Header.Set("Idempotency-Key", a.ticket)
+	staleResponse := httptest.NewRecorder()
+	handler.ServeHTTP(staleResponse, staleRequest)
+	assert.Equal(t, http.StatusConflict, staleResponse.Code, "an old marker cannot consume the pending Restart ticket")
+	delayed := launch("/admin/catalog-runs/" + initial.Run.ID.String() + "/retry")
+	d := receive()
+	assert.NotEqual(t, a.ticket, c.ticket)
+	assert.Equal(t, c.ticket, d.ticket)
+	c.release()
+	require.Equal(t, http.StatusAccepted, <-c.status)
+	live := catalogView(t, api, token, initial.Run.ID).Selected
+	require.Equal(t, "active", live.State)
+	require.Equal(t, "submit-embeddings", live.Step)
+	assert.False(t, startCatalogRun(t, api, token, "/admin/catalog-runs").Admitted)
+	assert.False(t, startCatalogRun(t, api, token, "/admin/catalog-runs/"+initial.Run.ID.String()+"/retry").Admitted)
+	assert.Equal(t, int32(4), deliveries.Load(), "live Start/Restart must not dispatch the future ticket")
+	// This is a real lost acknowledgement: the API's bounded client times out while work still owns the lock.
+	timedOut := <-restart
+	assert.False(t, timedOut.Admitted)
+	afterTimeout := catalogView(t, api, token, initial.Run.ID).Selected
+	assert.Equal(t, "active", afterTimeout.State)
+	assert.Equal(t, "submit-embeddings", afterTimeout.Step)
+	assert.Empty(t, afterTimeout.Error)
+	c.acknowledge()
+	finishOnce.Do(func() { close(finish) })
+	worker.Wait()
+	d.release()
+	assert.Equal(t, http.StatusConflict, <-d.status, "delayed request stays consumed after the restarted attempt fails")
+	assert.False(t, (<-delayed).Admitted)
+	assert.Equal(t, int32(2), attempts.Load())
+}
+
+func TestCatalogRunBlocksManualCommands(t *testing.T) {
+	api := catalogTestAPI(t)
+	token := bearer(api.tokenFor(t, adminEmail))
+	startCatalogRun(t, api, token, "/admin/catalog-runs")
+	ingester := pokemonasia.NewIngester(api.db, api.store)
+	_, err := ingester.HostMissingImages(t.Context(), "")
+	require.Error(t, err)
+	_, err = ingester.Run(t.Context(), "", "")
+	require.Error(t, err)
+	_, err = ingester.SyncExpansionSets(t.Context(), "", "")
+	require.Error(t, err)
+	_, err = ingester.CleanupStaleRarities(t.Context())
+	require.Error(t, err)
+	for _, apply := range []bool{false, true} {
+		_, err = tcgcollector.NewIngester(api.db, mocks.NewMockPageSource(t)).Run(t.Context(), tcgcollector.Options{Apply: apply})
+		require.Error(t, err)
+	}
+}
+
+func TestCatalogExecutionReleaseAndCheckpointOwnership(t *testing.T) {
+	api := catalogTestAPI(t)
+	pool, err := api.db.DB()
+	require.NoError(t, err)
+	before := pool.Stats().InUse
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	for range 3 {
+		ctx, release, err := runs.AcquireExecution(t.Context())
+		require.NoError(t, err)
+		assert.NoError(t, ctx.Err())
+		require.NoError(t, runs.WithManualHosting(ctx, func(nested context.Context) error {
+			assert.Same(t, ctx, nested)
+			return runs.WithManualHosting(nested, func(inner context.Context) error { return inner.Err() })
+		}))
+		assert.NoError(t, ctx.Err(), "normal nested work must keep ownership")
+		var pid int
+		require.NoError(t, api.db.Raw("SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.datname=current_database() AND l.locktype='advisory' AND l.classid=0 AND l.objid=78203021 AND l.granted").Scan(&pid).Error)
+		require.Positive(t, pid)
+		release()
+		var healthy bool
+		require.NoError(t, api.db.Raw("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=? AND datname=current_database())", pid).Scan(&healthy).Error)
+		assert.True(t, healthy, "normal watcher cancellation must leave the unlocked session reusable")
+		release()
+		assert.ErrorIs(t, ctx.Err(), context.Canceled)
+		assert.Equal(t, before, pool.Stats().InUse, "release must join the watcher and return its reserved connection")
+		called := false
+		assert.ErrorIs(t, runs.WithManualHosting(ctx, func(context.Context) error { called = true; return nil }), context.Canceled)
+		assert.False(t, called, "a released marker must never bypass admission")
+	}
+	parent, cancel := context.WithCancel(t.Context())
+	owned, release, err := runs.AcquireExecution(parent)
+	require.NoError(t, err)
+	cancel()
+	<-owned.Done()
+	release()
+	run, err := runs.Insert(t.Context(), entity.CatalogRun{State: "active", Step: "submit-embeddings"})
+	require.NoError(t, err)
+	token := bearer(api.tokenFor(t, adminEmail))
+	assert.False(t, startCatalogRun(t, api, token, "/admin/catalog-runs").Admitted)
+	legacy := startCatalogRun(t, api, token, "/admin/catalog-runs/"+run.ID.String()+"/retry")
+	assert.Equal(t, run.ID, legacy.Run.ID)
+	assert.Equal(t, "submit-embeddings", legacy.Run.Step)
+	require.NoError(t, api.db.First(&run, "id=?", run.ID).Error)
+	assert.NotEqual(t, uuid.Nil, run.DispatchID, "legacy rows require an explicit Restart to mint their first ticket")
+	run.State, run.SafeError = "active", ""
+	_, err = runs.Update(t.Context(), run)
+	require.NoError(t, err)
+	stale := run
+	run.DispatchID = uuid.New()
+	_, err = runs.Update(t.Context(), run)
+	require.NoError(t, err)
+	stale.State = "failed"
+	require.Error(t, runs.SaveCheckpoint(t.Context(), stale), "an old owner cannot replace a new execution checkpoint")
+	require.NoError(t, runs.SaveCheckpoint(t.Context(), run))
+	run.State = "pending"
+	_, err = runs.Update(t.Context(), run)
+	require.NoError(t, err)
+	require.Error(t, runs.SaveCheckpoint(t.Context(), run), "a pending explicit Restart also fences the former owner")
+	require.NoError(t, runs.DispatchFailed(t.Context(), dto.CatalogRunDispatch{ID: run.ID, DispatchID: stale.DispatchID}))
+	var saved entity.CatalogRun
+	require.NoError(t, api.db.First(&saved, "id=?", run.ID).Error)
+	assert.Empty(t, saved.SafeError, "a delayed old transport error cannot alter the pending Restart")
+	require.NoError(t, runs.DispatchFailed(t.Context(), dto.CatalogRunDispatch{ID: run.ID, DispatchID: run.DispatchID}))
+	require.NoError(t, api.db.First(&saved, "id=?", run.ID).Error)
+	assert.Contains(t, saved.SafeError, "Restart")
+}
+
+func TestCatalogWorkerCancellationNoBootResumeAndIdleSQL(t *testing.T) {
+	api := catalogTestAPI(t)
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	run, err := runs.Insert(t.Context(), entity.CatalogRun{State: "pending", Step: "ingest-asia", DispatchID: uuid.New()})
+	require.NoError(t, err)
+	var queries atomic.Int32
+	countSQL := func(*gorm.DB) { queries.Add(1) }
+	require.NoError(t, api.db.Callback().Query().Before("gorm:query").Register("count-catalog-idle", countSQL))
+	require.NoError(t, api.db.Callback().Raw().Before("gorm:raw").Register("count-catalog-idle", countSQL))
+	require.NoError(t, api.db.Callback().Row().Before("gorm:row").Register("count-catalog-idle", countSQL))
+	require.NoError(t, api.db.Callback().Create().Before("gorm:create").Register("count-catalog-idle", countSQL))
+	require.NoError(t, api.db.Callback().Update().Before("gorm:update").Register("count-catalog-idle", countSQL))
+	require.NoError(t, api.db.Callback().Delete().Before("gorm:delete").Register("count-catalog-idle", countSQL))
+	defer func() {
+		require.NoError(t, api.db.Callback().Query().Remove("count-catalog-idle"))
+		require.NoError(t, api.db.Callback().Raw().Remove("count-catalog-idle"))
+		require.NoError(t, api.db.Callback().Row().Remove("count-catalog-idle"))
+		require.NoError(t, api.db.Callback().Create().Remove("count-catalog-idle"))
+		require.NoError(t, api.db.Callback().Update().Remove("count-catalog-idle"))
+		require.NoError(t, api.db.Callback().Delete().Remove("count-catalog-idle"))
+	}()
+	entered := make(chan context.Context, 1)
+	process, cancel := context.WithCancel(t.Context())
+	worker := catalogrunner.NewWorker(process, runs, []catalogrunner.Step{{Name: "ingest-asia", Run: func(ctx context.Context) error { entered <- ctx; <-ctx.Done(); return ctx.Err() }}}, "secret")
+	handler := worker.Handler()
+	before := queries.Load()
+	time.Sleep(2 * time.Second)
+	health := httptest.NewRecorder()
+	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health", nil))
+	assert.Equal(t, http.StatusOK, health.Code)
+	assert.Equal(t, before, queries.Load(), "boot and idle health checks must not query saved work")
+	requestCtx, requestCancel := context.WithCancel(t.Context())
+	request := httptest.NewRequest(http.MethodPost, "/internal/catalog-runs/"+run.ID.String()+"/start", nil).WithContext(requestCtx)
+	request.Header.Set("Authorization", "Bearer secret")
+	request.Header.Set("Idempotency-Key", run.DispatchID.String())
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	assert.Equal(t, http.StatusAccepted, recorder.Code)
+	requestCancel()
+	executionCtx := <-entered
+	assert.NoError(t, executionCtx.Err(), "accepted work must outlive HTTP cancellation")
+	cancel()
+	worker.Wait()
+	var saved entity.CatalogRun
+	require.NoError(t, api.db.First(&saved, "id = ?", run.ID).Error)
+	assert.Equal(t, "failed", saved.State)
+	assert.Equal(t, "ingest-asia", saved.Step)
+	// A fresh handler remains idle even with a failed run. Only a new trigger restarts it.
+	var calls atomic.Int32
+	replacement := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{{Name: "ingest-asia", Run: func(context.Context) error { calls.Add(1); return nil }}}, "secret")
+	replacement.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/health", nil))
+	assert.Zero(t, calls.Load())
+	request = httptest.NewRequest(http.MethodPost, "/internal/catalog-runs/"+run.ID.String()+"/start", nil)
+	request.Header.Set("Authorization", "Bearer secret")
+	request.Header.Set("Idempotency-Key", run.DispatchID.String())
+	replayed := httptest.NewRecorder()
+	replacement.Handler().ServeHTTP(replayed, request)
+	replacement.Wait()
+	assert.Equal(t, http.StatusConflict, replayed.Code)
+	assert.Zero(t, calls.Load(), "a new process must not replay a consumed request")
+}

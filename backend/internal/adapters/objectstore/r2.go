@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
@@ -64,7 +65,7 @@ func (s *R2Store) Put(ctx context.Context, key, contentType string, body []byte)
 		CacheControl: aws.String(immutableCacheControl),
 	})
 	if err != nil {
-		return ungerr.Wrapf(err, "putting object %q", key)
+		return &corestore.ImageError{Message: "Image store upload failed.", Permanent: !retry.NewStandard().IsErrorRetryable(err), Cause: ungerr.Wrapf(err, "putting object %q", key)}
 	}
 	return nil
 }
@@ -143,7 +144,7 @@ func (s *R2Store) Delete(ctx context.Context, key string) error {
 func (s *R2Store) Get(ctx context.Context, key string) ([]byte, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
-		return nil, ungerr.Wrapf(err, "getting object %q", key)
+		return nil, &corestore.ImageError{Message: "Image store read failed.", Permanent: !retry.NewStandard().IsErrorRetryable(err), Cause: ungerr.Wrapf(err, "getting object %q", key)}
 	}
 	defer func() {
 		if err := out.Body.Close(); err != nil {
@@ -155,7 +156,7 @@ func (s *R2Store) Get(ctx context.Context, key string) ([]byte, error) {
 		return nil, ungerr.Wrapf(err, "reading object %q", key)
 	}
 	if len(body) > maxGetBytes {
-		return nil, ungerr.Unknownf("object %q is larger than %d bytes", key, maxGetBytes)
+		return nil, &corestore.ImageError{Message: fmt.Sprintf("object %q is larger than %d bytes", key, maxGetBytes), Permanent: true}
 	}
 	return body, nil
 }

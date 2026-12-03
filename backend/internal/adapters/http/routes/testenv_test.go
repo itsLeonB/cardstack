@@ -50,6 +50,7 @@ const (
 // internal/domain/repository/repository_test_helper_test.go for how to start a
 // matching Postgres 18 locally.
 type testAPI struct {
+	batch *mocks.MockBatchEmbedder
 	humatest.TestAPI
 	db  *gorm.DB
 	key *rsa.PrivateKey
@@ -120,7 +121,7 @@ func newTestAPIInPreview(t *testing.T) testAPI {
 	return newTestAPIWithPhotoBucket(t, ratelimit.NewLimits(config.RateLimit{User: unreachable, Search: unreachable, Facets: unreachable, Shared: unreachable}, time.Now), nil, 0, true, true)
 }
 
-func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmails []string, emptyThreshold float64, photoBucket, adoptByEmail bool) testAPI {
+func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmails []string, emptyThreshold float64, photoBucket, adoptByEmail bool, worker ...config.CatalogWorker) testAPI {
 	t.Helper()
 
 	db, sqlDB := openTestDB(t)
@@ -135,6 +136,7 @@ func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmail
 	ds := &provider.DataSources{Gorm: db, SQL: sqlDB}
 	images := mapper.NewImageHost(testImageBase)
 	embedder := mocks.NewMockImageEmbedder(t)
+	batches := mocks.NewMockBatchEmbedder(t)
 	// A model name of its own keeps this API's search to the embeddings its
 	// test stores, whatever other tests leave in the shared table.
 	settings := service.MatchSettings{Model: "test-" + uuid.NewString(), Threshold: 0.85, Margin: 0.03, EmptyThreshold: emptyThreshold, ReprintDelta: 0.05}
@@ -143,6 +145,10 @@ func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmail
 	var photoStore provider.ScanPhotoStore
 	if photoBucket {
 		photoStore = photos
+	}
+	var workerSettings config.CatalogWorker
+	if len(worker) > 0 {
+		workerSettings = worker[0]
 	}
 	binder := provider.ProvideBinderService(ds, images)
 	services := provider.ProvideServices(
@@ -163,12 +169,13 @@ func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmail
 		provider.ProvideScanReviewService(ds, photoStore, images, embedder, settings),
 		provider.ProvideWishlistService(ds, images),
 		provider.ProvideTradeService(ds, images),
+		provider.ProvideCatalogRunService(ds, workerSettings),
 	)
 
 	_, api := humatest.New(t, httpapi.NewConfig())
 	require.NoError(t, RegisterRoutes(api, services, limits, adminEmails))
 
-	return testAPI{TestAPI: api, db: db, key: key, embedder: embedder, model: settings.Model, store: store, photos: photos}
+	return testAPI{batch: batches, TestAPI: api, db: db, key: key, embedder: embedder, model: settings.Model, store: store, photos: photos}
 }
 
 func openTestDB(t *testing.T) (*gorm.DB, *sql.DB) {

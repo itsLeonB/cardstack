@@ -1,6 +1,8 @@
 package dto
 
-import "time"
+import (
+	"time"
+)
 
 // SubmitCatalogRequest scopes one submit run to the Expansion Set with Set as
 // its code, or to every card when Set is empty.
@@ -29,11 +31,13 @@ type SubmitCatalogSummary struct {
 // that did not embed and the batches whose check errored; either makes the
 // command exit non-zero.
 type CollectBatchesSummary struct {
-	Batches       int
-	Collected     int
-	Running       int
-	FailedBatches int
-	Embedded      int
-	Failed        int
-	Elapsed       time.Duration
+	CheckAfter      time.Duration
+	ProviderRetryAt *time.Time
+	Batches         int
+	Collected       int
+	Running         int
+	FailedBatches   int
+	Embedded        int
+	Failed          int
+	Elapsed         time.Duration
 }

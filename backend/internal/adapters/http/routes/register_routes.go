@@ -9,6 +9,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/http/ratelimit"
 	"github.com/itsLeonB/cardstack/backend/internal/endpoint"
 	"github.com/itsLeonB/cardstack/backend/internal/provider"
+	"github.com/itsLeonB/ungerr"
 )
 
 // RegisterRoutes mounts every Huma operation on api. It takes the already
@@ -91,6 +92,10 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 		endpoint.RegisterAll(api, handler.NewAdminSetHandler(services.AdminSets).Routes(), guestsAllowed, perUser, adminOnly)
 		endpoint.RegisterAll(api, handler.NewAdminCardsHandler(services.CardAdmin).Routes(), guestsAllowed, perUser, adminOnly)
 		endpoint.RegisterAll(api, handler.NewAdminReviewHandler(services.ScanReview).Routes(), guestsAllowed, perUser, adminOnly)
+		endpoint.RegisterAll(api, handler.NewCatalogRunsHandler(services.CatalogRuns).Routes(), guestsAllowed, perUser, adminOnly)
+		if err := markCatalogRunNullable(api); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -115,5 +120,21 @@ func markBinderNullable(api huma.API) error {
 		Description: binder.Description,
 	}
 
+	return nil
+}
+
+// Huma does not make an object $ref nullable when its Go pointer is nil.
+func markCatalogRunNullable(api huma.API) error {
+	view, ok := api.OpenAPI().Components.Schemas.Map()["CatalogRunView"]
+	if !ok {
+		return ungerr.Unknown("CatalogRunView schema is not registered")
+	}
+	for _, name := range []string{"active", "selected"} {
+		field, ok := view.Properties[name]
+		if !ok {
+			return ungerr.Unknown("CatalogRunView property is not registered")
+		}
+		view.Properties[name] = &huma.Schema{OneOf: []*huma.Schema{{Ref: field.Ref}, {Type: "null"}}}
+	}
 	return nil
 }

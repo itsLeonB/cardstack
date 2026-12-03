@@ -2,6 +2,7 @@ package pokemonasia
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,7 +11,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
+	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 )
@@ -32,10 +36,9 @@ var allowedImageTypes = map[string]bool{
 	"image/webp": true,
 }
 
-// cardImageKey and expansionSetImageKey are the object-store keys for a row's
-// hosted original. They derive from the row id alone, so a re-run finds the
-// same key, and cards and Expansion Sets never share a namespace (ADR-0016).
-func cardImageKey(id uuid.UUID) string { return "cards/" + id.String() }
+// Card source keys append the content hash to this prefix; set keys use the row ID.
+// Neither can share the writable staging key of an outstanding Admin upload.
+func cardImageKey(id uuid.UUID) string { return "cards/" + id.String() + "/source" }
 
 func expansionSetImageKey(id uuid.UUID) string { return "expansion-sets/" + id.String() }
 
@@ -59,7 +62,7 @@ func newImageClient(scheme, host string) *http.Client {
 	return &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > maxImageRedirects {
-				return fmt.Errorf("stopped after %d redirects", maxImageRedirects)
+				return &objectstore.ImageError{Message: fmt.Sprintf("stopped after %d redirects", maxImageRedirects), Permanent: true}
 			}
 			return checkImageURL(req.URL, scheme, host)
 		},
@@ -70,10 +73,10 @@ func newImageClient(scheme, host string) *http.Client {
 // over scheme (https in production).
 func checkImageURL(u *url.URL, scheme, host string) error {
 	if u.Scheme != scheme {
-		return fmt.Errorf("image address must use %s, got scheme %q", scheme, u.Scheme)
+		return &objectstore.ImageError{Message: fmt.Sprintf("image address must use %s, got scheme %q", scheme, u.Scheme), Permanent: true}
 	}
 	if u.User != nil || !strings.EqualFold(u.Host, host) {
-		return fmt.Errorf("image host %q is not the source host", u.Host)
+		return &objectstore.ImageError{Message: fmt.Sprintf("image host %q is not the source host", u.Host), Permanent: true}
 	}
 	return nil
 }
@@ -93,19 +96,6 @@ func (c *client) fetchTCGCollector(ctx context.Context, rawURL string) ([]byte, 
 	return c.fetchFrom(ctx, rawURL, logoScheme, logoHost, c.logoClient)
 }
 
-// cardImageFetcher returns how a card's image is downloaded, from the source
-// that last wrote its row. It is nil for a row no source may re-host (an Admin
-// edit keeps the image it was given), so the card is left alone.
-func (c *client) cardImageFetcher(updatedBy string) imageFetcher {
-	switch updatedBy {
-	case entity.SourcePokemonAsia:
-		return c.fetchImage
-	case entity.SourceTCGCollector:
-		return c.fetchTCGCollector
-	}
-	return nil
-}
-
 func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc *http.Client) ([]byte, string, error) {
 	base, err := url.Parse(c.baseURL)
 	if err != nil {
@@ -113,7 +103,7 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 	}
 	ref, err := url.Parse(rawURL)
 	if err != nil || rawURL == "" {
-		return nil, "", fmt.Errorf("invalid image address %q", rawURL)
+		return nil, "", &objectstore.ImageError{Message: "invalid image address", Permanent: true}
 	}
 	target := base.ResolveReference(ref)
 	if err := checkImageURL(target, scheme, host); err != nil {
@@ -141,10 +131,10 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("unexpected status %d for image", resp.StatusCode)
+		return nil, "", &objectstore.ImageError{Message: fmt.Sprintf("unexpected status %d for image", resp.StatusCode), Permanent: resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	if resp.ContentLength > maxImageBytes {
-		return nil, "", fmt.Errorf("image is %d bytes, over the %d byte limit", resp.ContentLength, maxImageBytes)
+		return nil, "", &objectstore.ImageError{Message: "image exceeds the size limit", Permanent: true}
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
@@ -152,21 +142,27 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 		return nil, "", fmt.Errorf("reading image body: %w", err)
 	}
 	if len(body) > maxImageBytes {
-		return nil, "", fmt.Errorf("image is over the %d byte limit", maxImageBytes)
+		return nil, "", &objectstore.ImageError{Message: "image exceeds the size limit", Permanent: true}
 	}
 
 	contentType := http.DetectContentType(body)
 	if !allowedImageTypes[contentType] {
-		return nil, "", fmt.Errorf("content is %q, not a supported image", contentType)
+		return nil, "", &objectstore.ImageError{Message: "content is not a supported image", Permanent: true}
 	}
 	return body, contentType, nil
 }
 
 // hostImage copies the image at sourceURL into the object store under key.
 func (in *Ingester) hostImage(ctx context.Context, fetch imageFetcher, key, sourceURL string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	body, contentType, err := fetch(ctx, sourceURL)
 	if err != nil {
 		return fmt.Errorf("downloading %s: %w", sourceURL, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := in.store.Put(ctx, key, contentType, body); err != nil {
 		return fmt.Errorf("uploading %s: %w", key, err)
@@ -179,29 +175,89 @@ func (in *Ingester) hostImage(ctx context.Context, fetch imageFetcher, key, sour
 // address, or hosting is off. A failure is recorded and swallowed: the key
 // stays empty so the API serves no image and a later run retries.
 func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansionCode, siteCardID string) {
-	fetch := in.client.cardImageFetcher(card.UpdatedBy)
-	if in.store == nil || fetch == nil || card.ImageKey != "" || card.SourceImageURL == "" {
+	if in.store == nil {
 		return
 	}
-	key := cardImageKey(card.ID)
-	in.hostAndSave(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID}, "card image", key, card.SourceImageURL, fetch, func() error {
-		card.ImageKey = key
-		_, err := in.cards.Update(ctx, card)
-		return err
-	})
+	row, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: card.ID}}})
+	if err == nil && !row.IsZero() && row.ImageKey == "" && row.UpdatedBy != entity.SourceAdmin {
+		_, err = service.NewCardImageService(in.transactor, in.cards, in).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID})
+	}
+	if err != nil {
+		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID, Stage: "hosting card image", Err: err})
+	}
 }
 
-// hostSetCover is hostCardImage for an Expansion Set's cover.
-func (in *Ingester) hostSetCover(ctx context.Context, set entity.ExpansionSet, expansionCode string) {
-	if in.store == nil || !ownedByAsia(set.UpdatedBy) || set.ImageKey != "" || set.SourceImageURL == "" {
-		return
+// FetchCardImage shares source validation with manual and durable hosting.
+func (in *Ingester) FetchCardImage(ctx context.Context, card entity.Card) (dto.SourceCardImage, error) {
+	if in.store == nil {
+		return dto.SourceCardImage{}, ungerr.Unknownf("image store is not configured")
+	}
+	// The upstream address, not Admin metadata ownership, selects its allow-listed host.
+	fetch := in.client.fetchImage
+	if u, err := url.Parse(card.SourceImageURL); err == nil && strings.EqualFold(u.Host, logoHost) {
+		fetch = in.client.fetchTCGCollector
+	}
+	body, contentType, err := fetch(ctx, card.SourceImageURL)
+	if err != nil {
+		return dto.SourceCardImage{}, err
+	}
+	version := fmt.Sprintf("%x", sha256.Sum256(body))
+	return dto.SourceCardImage{Body: body, ContentType: contentType, Version: version, Key: cardImageKey(card.ID) + "/" + version}, nil
+}
+
+func (in *Ingester) StoreCardImage(ctx context.Context, image dto.SourceCardImage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := in.store.Put(ctx, image.Key, image.ContentType, image.Body); err != nil {
+		return err
+	}
+	in.imagesHosted.Add(1)
+	return nil
+}
+
+// HostExpansionSetCover uses the source image safety and key rules shared with manual hosting.
+// The caller owns the row lock and saves only derived image fields.
+func (in *Ingester) HostExpansionSetCover(ctx context.Context, set entity.ExpansionSet) (string, error) {
+	if set.ImageKey != "" {
+		return set.ImageKey, nil
+	}
+	if !ownedByAsia(set.UpdatedBy) || set.SourceImageURL == "" {
+		return "", nil
+	}
+	if in.store == nil {
+		return "", ungerr.Unknownf("image store is not configured")
 	}
 	key := expansionSetImageKey(set.ID)
-	in.hostAndSave(ctx, IngestFailure{ExpansionCode: expansionCode}, "expansion set cover", key, set.SourceImageURL, in.client.fetchImage, func() error {
-		set.ImageKey = key
-		_, err := in.sets.Update(ctx, set)
+	if err := in.hostImage(ctx, in.client.fetchImage, key, set.SourceImageURL); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+func (in *Ingester) hostSetCover(ctx context.Context, set entity.ExpansionSet, expansionCode string) {
+	if in.store == nil {
+		return
+	}
+	err := in.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+		row, err := in.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: set.ID}}, ForUpdate: true})
+		if err != nil {
+			return err
+		}
+		if row.IsZero() || !ownedByAsia(row.UpdatedBy) || row.ImageKey != "" || row.SourceImageURL == "" {
+			return nil
+		}
+		key, err := in.HostExpansionSetCover(ctx, row)
+		if err != nil {
+			return err
+		}
+		row.ImageKey = key
+		_, err = in.sets.Update(ctx, row)
 		return err
 	})
+	if err != nil {
+		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, Stage: "hosting expansion set cover", Err: err})
+	}
 }
 
 // hostSetLogo hosts a set's logo under its own key, once. The save reloads the row, because

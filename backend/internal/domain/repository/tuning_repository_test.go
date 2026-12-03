@@ -16,6 +16,7 @@ import (
 // insertTuningEmbedding stores v as cardID's embedding of model.
 func insertTuningEmbedding(t *testing.T, db *gorm.DB, cardID uuid.UUID, model string, v []float32) {
 	t.Helper()
+	require.NoError(t, db.Model(&entity.Card{}).Where("id = ? AND image_key = ''", cardID).Update("image_key", "cards/fixture/"+cardID.String()).Error)
 	require.NoError(t, db.Create(&entity.CardEmbedding{CardID: cardID, Model: model, Source: "catalog", Embedding: pgvector.NewVector(v)}).Error)
 }
 

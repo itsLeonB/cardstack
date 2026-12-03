@@ -1,11 +1,14 @@
-package main
+package imagetool
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/ungerr"
@@ -17,19 +20,19 @@ const coverSize = "128"
 
 const vipsTimeout = time.Minute
 
-// requireVips returns an error naming the fix when the vips binary is not on
+// RequireVips returns an error naming the fix when the vips binary is not on
 // PATH. lookPath is exec.LookPath in production.
-func requireVips(lookPath func(string) (string, error)) error {
+func RequireVips(lookPath func(string) (string, error)) error {
 	if _, err := lookPath("vips"); err != nil {
 		return ungerr.Wrap(err, "vips is not installed or not on PATH; install libvips (e.g. `apt install libvips-tools` or `brew install vips`) and re-run")
 	}
 	return nil
 }
 
-// vipsResize shrinks original into a WebP whose longest side is at most
+// Resize shrinks original into a WebP whose longest side is at most
 // coverSize, keeping alpha (no flatten), the same saver scripts/build-series-logos.sh
 // uses. `--size down` never enlarges a smaller original.
-func vipsResize(ctx context.Context, original []byte) ([]byte, error) {
+func Resize(ctx context.Context, original []byte) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "presize-images-")
 	if err != nil {
 		return nil, ungerr.Wrap(err, "creating temp dir")
@@ -51,7 +54,11 @@ func vipsResize(ctx context.Context, original []byte) ([]byte, error) {
 	// longest side the binding one, for portrait and landscape alike.
 	cmd := exec.CommandContext(ctx, "vips", "thumbnail", in, out+"[Q=90]", coverSize, "--height", coverSize, "--size", "down")
 	if combined, err := cmd.CombinedOutput(); err != nil {
-		return nil, ungerr.Wrapf(err, "vips thumbnail: %s", combined)
+		cause := ungerr.Wrapf(err, "vips thumbnail: %s", combined)
+		if exit, rejected := errors.AsType[*exec.ExitError](err); rejected && exit.ExitCode() == 1 && ctx.Err() == nil {
+			return nil, &objectstore.ImageError{Message: "Cover pre-sizing rejected the original image.", Permanent: true, Cause: cause}
+		}
+		return nil, cause
 	}
 
 	cover, err := os.ReadFile(out)

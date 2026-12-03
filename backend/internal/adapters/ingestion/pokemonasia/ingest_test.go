@@ -135,7 +135,7 @@ func TestIngester_UpsertExpansionSet_IdempotentAndPopulatesReleaseDate(t *testin
 	second, err := in.upsertExpansionSet(ctx, game.ID, locale.ID, series.ID, listing)
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, second.ID, "must update the existing row, not create a duplicate")
-	assert.Equal(t, "Updated Name", second.Name)
+	assert.Equal(t, "Original Name", second.Name)
 	assert.Equal(t, "https://example.test/b.png", second.SourceImageURL)
 
 	rows, err := in.sets.FindAll(ctx, crud.Specification[entity.ExpansionSet]{
@@ -145,8 +145,8 @@ func TestIngester_UpsertExpansionSet_IdempotentAndPopulatesReleaseDate(t *testin
 	assert.Len(t, rows, 1)
 }
 
-func TestIngester_UpsertExpansionSet_KeepsSetAnotherSourceLastUpdated(t *testing.T) {
-	for _, source := range []string{entity.SourceAdmin, "tcgcollector"} {
+func TestIngester_UpsertExpansionSet_KeepsAdminMetadata(t *testing.T) {
+	for _, source := range []string{entity.SourceAdmin} {
 		t.Run(source, func(t *testing.T) {
 			in := testIngester(t)
 			ctx := context.Background()
@@ -179,14 +179,14 @@ func TestIngester_UpsertExpansionSet_KeepsSetAnotherSourceLastUpdated(t *testing
 			assert.Equal(t, "Hand Name", stored.Name)
 			assert.Equal(t, handSeries.ID, *stored.SeriesID)
 			assert.True(t, stored.ReleaseDate.Equal(handDate))
-			assert.Empty(t, stored.SourceImageURL)
+			assert.Equal(t, "https://example.test/site.png", stored.SourceImageURL)
 			assert.Equal(t, source, stored.UpdatedBy, "ingestion never changes the updater")
 		})
 	}
 }
 
-func TestIngester_UpsertCard_KeepsCardAnotherSourceLastUpdatedButUpdatesSiblings(t *testing.T) {
-	for _, source := range []string{entity.SourceAdmin, "tcgcollector"} {
+func TestIngester_UpsertCard_KeepsAdminAndAsiaMetadata(t *testing.T) {
+	for _, source := range []string{entity.SourceAdmin} {
 		t.Run(source, func(t *testing.T) {
 			in := testIngester(t)
 			ctx := context.Background()
@@ -221,7 +221,7 @@ func TestIngester_UpsertCard_KeepsCardAnotherSourceLastUpdatedButUpdatesSiblings
 			siblingAgain, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling v2", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")))
 			require.NoError(t, err)
 			assert.Equal(t, sibling.ID, siblingAgain.ID)
-			assert.Equal(t, "Sibling v2", siblingAgain.Name)
+			assert.Equal(t, "Sibling", siblingAgain.Name)
 			created, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "003", Name: "New", Category: categoryTrainer}, set.ID, rarityID, "img3", []byte("raw")))
 			require.NoError(t, err)
 			assert.Equal(t, "New", created.Name)
@@ -230,7 +230,7 @@ func TestIngester_UpsertCard_KeepsCardAnotherSourceLastUpdatedButUpdatesSiblings
 			require.NoError(t, err)
 			assert.Equal(t, "Hand", stored.Name)
 			assert.Equal(t, rarityID, stored.RarityID)
-			assert.Empty(t, stored.SourceImageURL)
+			assert.Equal(t, "site-img", stored.SourceImageURL)
 			assert.Equal(t, "cards/hand", stored.ImageKey)
 			assert.Equal(t, source, stored.UpdatedBy, "ingestion never changes the updater")
 		})
@@ -303,7 +303,7 @@ func TestIngester_Rarity_UniqueConstraint(t *testing.T) {
 	assert.Error(t, err, "duplicate (game_id, code) must be rejected by the unique index")
 }
 
-func TestIngester_UpsertCard_IdempotentAndUpdates(t *testing.T) {
+func TestIngester_UpsertCard_KeepsAsiaMetadata(t *testing.T) {
 	in := testIngester(t)
 	ctx := context.Background()
 
@@ -333,7 +333,7 @@ func TestIngester_UpsertCard_IdempotentAndUpdates(t *testing.T) {
 	second, err := in.upsertCard(ctx, updated)
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, second.ID, "must update the existing row, not create a duplicate")
-	assert.Equal(t, "Second", second.Name)
+	assert.Equal(t, "First", second.Name)
 	assert.Equal(t, "img2", second.SourceImageURL)
 
 	rows, err := in.cards.FindAll(ctx, crud.Specification[entity.Card]{
@@ -374,6 +374,8 @@ func TestIngester_Card_UniqueConstraint(t *testing.T) {
 // -> card detail, with bounded concurrency) against a fake server, and
 // confirms a second run is idempotent (no duplicate rows).
 func TestIngester_Run_EndToEnd(t *testing.T) {
+	var failDetail atomic.Bool
+	failDetail.Store(true)
 	setCode := "MA" + uniqueCode(t)[:8]
 	seriesName := "Evolusi Mega"
 	cardDetailID := "16488"
@@ -416,6 +418,10 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 			w.Write([]byte(`<html><body><ul class="list"></ul></body></html>`)) //nolint:errcheck
 
 		case "/card-search/detail/" + cardDetailID + "/":
+			if failDetail.Load() {
+				http.NotFound(w, r)
+				return
+			}
 			w.Write([]byte(pokemonDetailFixture)) //nolint:errcheck
 
 		default:
@@ -440,6 +446,12 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 
 	summary, err := in.Run(context.Background(), "", "")
 	require.NoError(t, err)
+	require.NotEmpty(t, summary.Failures)
+	failDetail.Store(false)
+
+	summary, err = in.Run(context.Background(), "", "")
+	require.NoError(t, err)
+	assert.Empty(t, summary.Failures)
 	assert.Equal(t, 1, summary.Sets)
 	assert.Equal(t, 1, summary.Cards)
 	assert.Equal(t, 1, summary.Rarities)
@@ -741,52 +753,6 @@ func TestIngester_IngestSet_CardNotFoundUnderAnyRarity_LogsAndContinues(t *testi
 // corrected re-run following ticket 11's fix would) updates the existing
 // Card row's rarity reference in place, rather than creating a duplicate
 // Card or Rarity row.
-func TestIngester_IngestCard_CorrectsRarityReferenceOnRerun(t *testing.T) {
-	in := testIngester(t)
-	ctx := context.Background()
-
-	game, err := in.upsertGame(ctx)
-	require.NoError(t, err)
-	in.gameID = game.ID
-	locale, err := in.upsertLocale(ctx, "id")
-	require.NoError(t, err)
-	series, err := in.upsertSeries(ctx, game.ID, "Test Series "+uniqueCode(t))
-	require.NoError(t, err)
-	set, err := in.upsertExpansionSet(ctx, game.ID, locale.ID, series.ID, expansionListing{
-		Code: uniqueCode(t), Name: "Set", ReleaseDate: mustParseDate(t, "01-01-2026"),
-	})
-	require.NoError(t, err)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(pokemonDetailFixture)) //nolint:errcheck
-	}))
-	t.Cleanup(server.Close)
-	in.client.baseURL = server.URL
-
-	staleCode := "I" // what the pre-fix bug would have wrongly resolved (the Regulation Mark)
-	correctedCode := "SAR" + uniqueCode(t)[:6]
-
-	require.NoError(t, in.ingestCard(ctx, set.ID, set.Code, "16488", staleCode))
-	first, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{
-		Model: entity.Card{ExpansionSetID: set.ID, LocalID: "001"},
-	})
-	require.NoError(t, err)
-	require.False(t, first.IsZero())
-
-	require.NoError(t, in.ingestCard(ctx, set.ID, set.Code, "16488", correctedCode))
-	second, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{
-		Model: entity.Card{ExpansionSetID: set.ID, LocalID: "001"},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, first.ID, second.ID, "must update the existing Card row, not create a duplicate")
-	assert.NotEqual(t, first.RarityID, second.RarityID, "rarity reference must be corrected to the newly resolved code")
-
-	rarityRows, err := in.rarities.FindAll(ctx, crud.Specification[entity.Rarity]{
-		Model: entity.Rarity{GameID: game.ID, Code: correctedCode},
-	})
-	require.NoError(t, err)
-	assert.Len(t, rarityRows, 1, "must not create a duplicate Rarity row")
-}
 
 // TestStaleRegulationMarkCodes_IsRegulationMarkLetterRange pins
 // CleanupStaleRarities' real candidate set to exactly the observed
@@ -929,7 +895,7 @@ func TestIngester_SyncExpansionSets_ListingOnly(t *testing.T) {
 	in.client.limiter = rate.NewLimiter(rate.Inf, 0)
 	in.client.baseURL = server.URL
 
-	// Run twice: first creates the set (not in the DB yet), second updates it.
+	// Run twice: the second run observes the cover without rewriting metadata.
 	for range 2 {
 		summary, err := in.SyncExpansionSets(context.Background(), "", "")
 		require.NoError(t, err)

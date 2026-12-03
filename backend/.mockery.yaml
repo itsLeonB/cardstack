@@ -21,6 +21,7 @@ packages:
       BinderSlotRepository:
       CardRepository:
       CatalogRepository:
+      CatalogRunRepository:
       CollectionRepository:
       EmbeddingRepository:
       ExpansionSetRepository:
@@ -36,6 +37,9 @@ packages:
       BinderPageService:
       BinderSlotService:
       CardLookup:
+      CardImageHost:
+      SetCoverHost:
+      AssetImageService:
       CatalogService:
       CollectionService:
       InventoryService:

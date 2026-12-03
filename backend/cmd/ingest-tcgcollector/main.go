@@ -4,9 +4,9 @@
 // to the listed sets, and fills empty set logos; nothing else is written. It
 // prints its report to stdout, logs go to
 // stderr. Manually triggered only. Without -dir it starts a visible Chrome
-// itself and fetches through it, so solve TCG Collector's challenge in that
-// window once; later runs reuse the profile and read fetched pages from the
-// page cache. With -dir it reads pages saved by hand instead
+// itself and fetches through it. A genuine challenge stops capture; the command
+// never waits for a person or evades it. Later runs reuse the profile and page
+// cache. With -dir it reads pages saved by hand instead
 // (`make ingest-tcgcollector ARGS="-dir ./saved"`).
 package main
 

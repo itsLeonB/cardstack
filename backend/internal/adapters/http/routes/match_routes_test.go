@@ -47,6 +47,7 @@ func similarTo(similarity float64) []float32 {
 // storeEmbedding stores a catalog embedding of card for model.
 func (a testAPI) storeEmbedding(t *testing.T, card uuid.UUID, model string, vector []float32) {
 	t.Helper()
+	require.NoError(t, a.db.Model(&entity.Card{}).Where("id = ? AND image_key = ''", card).Update("image_key", "cards/fixture/"+card.String()).Error)
 	row := entity.CardEmbedding{CardID: card, Model: model, Source: "catalog", Embedding: pgvector.NewVector(vector)}
 	require.NoError(t, a.db.Create(&row).Error)
 }

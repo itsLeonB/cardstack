@@ -1,6 +1,8 @@
 # Card and Expansion Set images are rehosted on R2 and transformed at read time
 
-Partly superseded by ADR-0017: Expansion Set covers (and Series logos) are pre-sized at host time. Cards are unchanged.
+Partly superseded by ADR-0017: Expansion Set covers and Series logos are pre-sized at host time; Cards still use read-time transformations. The approved [catalog workflow](../../.scratch/catalog-workflow/spec.md) replaces the row-only Card key policy below with immutable `cards/<id>/source/<sha256>` and `cards/<id>/admin/<sha256>` keys. A stable `cards/<id>` key serves only as Admin upload staging; confirmation reads bounded full bytes and copies them to the hashed key, so a later upload cannot mutate a confirmed photo. Existing hosted keys remain valid. Source observations and hosted versions stay separate, and locked freshness checks preserve later Admin edits. This records the local implementation, not production approval.
+
+## Original decision
 
 The ingester used to store the third-party image address verbatim, and every tile hot-linked a full-size PNG from that host. We now copy each original, unmodified, into our own R2 bucket during ingestion and serve it from a Cloudflare-proxied subdomain, where Cloudflare Image Transformations resize it and pick a modern format at read time. Keys are deterministic from the row identifier, so re-running the ingester is the backfill and skips what is already hosted. The row stores a hosted-image key and keeps the scraped source address in its own column; the API builds its image address from a configured base address plus the key and returns an empty address when there is no key.
 

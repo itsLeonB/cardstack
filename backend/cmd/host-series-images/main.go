@@ -15,6 +15,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/provider"
 	crud "github.com/itsLeonB/go-crud"
 	_ "github.com/joho/godotenv/autoload"
@@ -39,7 +40,17 @@ func main() {
 	}
 	defer cleanup()
 
-	sum, err := hostLogos(context.Background(), *dir, crud.NewRepository[entity.Series](providers.Gorm), objectstore.NewR2Store(config.Global.R2))
+	ctx := context.Background()
+	var sum summary
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](providers.Gorm))
+	err = runs.WithManualHosting(ctx, func(ctx context.Context) error {
+		var err error
+		sum, err = hostLogos(ctx, *dir, crud.NewRepository[entity.Series](providers.Gorm), objectstore.NewR2Store(config.Global.R2))
+		return err
+	})
+	if err != nil {
+		logger.Error(err)
+	}
 	logger.Infof("matched %d series row(s), uploaded %d logo(s)", sum.Matched, sum.Uploaded)
 	if err != nil {
 		// Non-zero exit tells an operator a re-run is needed.

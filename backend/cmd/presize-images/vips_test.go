@@ -14,9 +14,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/imagetool"
+
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,10 +38,10 @@ func TestRun_MissingVipsExitsNonZeroAndTouchesNothing(t *testing.T) {
 }
 
 func TestRequireVips_NamesTheFix(t *testing.T) {
-	err := requireVips(func(string) (string, error) { return "", errors.New("not found") })
+	err := imagetool.RequireVips(func(string) (string, error) { return "", errors.New("not found") })
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "vips is not installed")
-	assert.NoError(t, requireVips(func(string) (string, error) { return "/usr/bin/vips", nil }))
+	assert.NoError(t, imagetool.RequireVips(func(string) (string, error) { return "/usr/bin/vips", nil }))
 }
 
 func TestRun_FailedRowExitsNonZero(t *testing.T) {
@@ -48,7 +51,11 @@ func TestRun_FailedRowExitsNonZero(t *testing.T) {
 	store := mocks.NewMockObjectStore(t)
 	store.EXPECT().Get(context.Background(), set.ImageKey).Return(nil, errors.New("r2 down"))
 	cleaned := false
-	open := func() (deps, func(), error) { return deps{sets: sets, store: store}, func() { cleaned = true }, nil }
+	runs := mocks.NewMockCatalogRunRepository(t)
+	runs.EXPECT().WithManualHosting(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, host func(context.Context) error) error { return host(ctx) })
+	open := func() (deps, func(), error) {
+		return deps{sets: sets, store: store, runs: runs}, func() { cleaned = true }, nil
+	}
 	found := func(string) (string, error) { return "/usr/bin/vips", nil }
 
 	assert.NotZero(t, run(context.Background(), "", found, fakeResize, open))
@@ -82,7 +89,7 @@ func vipsHeader(t *testing.T, field, file string) int {
 // installed): portrait and landscape both end with a 128px longest side, as
 // WebP, with alpha kept.
 func TestVipsResize_LongestSideIs128(t *testing.T) {
-	if err := requireVips(exec.LookPath); err != nil {
+	if err := imagetool.RequireVips(exec.LookPath); err != nil {
 		t.Skip("vips not installed")
 	}
 	if _, err := exec.LookPath("vipsheader"); err != nil {
@@ -95,10 +102,11 @@ func TestVipsResize_LongestSideIs128(t *testing.T) {
 	}{
 		{"portrait", 400, 600, 85, 128},
 		{"landscape", 600, 400, 128, 85},
+		{"small stays small", 48, 24, 48, 24},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cover, err := vipsResize(context.Background(), pngWithAlpha(t, tt.w, tt.h))
+			cover, err := imagetool.Resize(context.Background(), pngWithAlpha(t, tt.w, tt.h))
 			require.NoError(t, err)
 			require.True(t, bytes.HasPrefix(cover, []byte("RIFF")) && bytes.Equal(cover[8:12], []byte("WEBP")), "output is WebP")
 

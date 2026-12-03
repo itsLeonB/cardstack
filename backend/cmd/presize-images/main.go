@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/imagetool"
+
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -33,12 +35,13 @@ func main() {
 
 	logger.Init("PresizeImages")
 
-	os.Exit(run(context.Background(), *set, exec.LookPath, vipsResize, openDeps))
+	os.Exit(run(context.Background(), *set, exec.LookPath, imagetool.Resize, openDeps))
 }
 
 // deps is what the run needs from the outside world, built only after vips is
 // known to be present.
 type deps struct {
+	runs  repository.CatalogRunRepository
 	sets  repository.ExpansionSetRepository
 	store corestore.ObjectStore
 }
@@ -57,6 +60,7 @@ func openDeps() (deps, func(), error) {
 		return deps{}, nil, err
 	}
 	return deps{
+		runs:  repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](providers.Gorm)),
 		sets:  repository.NewExpansionSetRepository(crud.NewRepository[entity.ExpansionSet](providers.Gorm)),
 		store: objectstore.NewR2Store(config.Global.R2),
 	}, cleanup, nil
@@ -65,7 +69,7 @@ func openDeps() (deps, func(), error) {
 // run returns the process exit code. It checks for vips first, before the
 // configuration, the database or the bucket is touched.
 func run(ctx context.Context, setCode string, lookPath func(string) (string, error), resize resizeFunc, open func() (deps, func(), error)) int {
-	if err := requireVips(lookPath); err != nil {
+	if err := imagetool.RequireVips(lookPath); err != nil {
 		logger.Error(err)
 		return 1
 	}
@@ -77,7 +81,15 @@ func run(ctx context.Context, setCode string, lookPath func(string) (string, err
 	}
 	defer cleanup()
 
-	sum, err := presizeCovers(ctx, d.sets, d.store, resize, setCode)
+	var sum summary
+	err = d.runs.WithManualHosting(ctx, func(ctx context.Context) error {
+		var err error
+		sum, err = presizeCovers(ctx, d.sets, d.store, resize, setCode)
+		return err
+	})
+	if err != nil {
+		logger.Error(err)
+	}
 	logger.Infof("%d set(s) needed a cover: %d sized, %d failed", sum.Selected, sum.Resized, sum.Failed)
 	if err != nil {
 		// Non-zero exit tells an operator a re-run is needed.

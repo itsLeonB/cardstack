@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	corestore "github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
@@ -16,8 +16,6 @@ import (
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 )
-
-const logoContentType = "image/webp"
 
 // summary counts what one run did. Matched counts Series rows whose code has a
 // logo file, whether or not the row needed an update.
@@ -29,10 +27,7 @@ type summary struct {
 // logoKey names a logo's object `series/<code>.<hash8>.webp`. The hash is the
 // first 8 hex characters of the content's SHA-256, so a re-cropped file gets a
 // new key and the one-year immutable cache stays safe (docs/adr/0017).
-func logoKey(code string, content []byte) string {
-	sum := sha256.Sum256(content)
-	return fmt.Sprintf("series/%s.%s.webp", code, hex.EncodeToString(sum[:4]))
-}
+func logoKey(code string, content []byte) string { return service.SeriesLogoKey(code, content) }
 
 // hostLogos uploads every <code>.webp in dir and stores its key on the Series
 // rows with that code. A row already holding the file's key is left alone, so a
@@ -93,7 +88,7 @@ func hostLogo(ctx context.Context, file, code string, series crud.Repository[ent
 		return len(rows), false, nil
 	}
 
-	if err := store.Put(ctx, key, logoContentType, content); err != nil {
+	if _, err := service.NewAssetImageService(store, nil).HostSeries(ctx, dto.SeriesImageRequest{Code: code, Content: content}); err != nil {
 		logger.Errorf("series %q: uploading %s failed", code, key)
 		return len(rows), false, err
 	}

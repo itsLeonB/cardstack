@@ -1,8 +1,18 @@
 # Recoverable catalog workflow
 
-Status: ready-for-agent
+**Historical design.** [Approved small-runner scope](simplified-runner.md) supersedes this document's DBOS, per-item workflow progress, automatic recovery, durable waits and uncertainty-review requirements. Retain the domain requirements below, not the old orchestration. The [current runbook](../../docs/agents/deployment/catalog-workflow.md) describes the replacement and its verification state. Obsolete evaluation code and evidence reports were removed; old commands and results below are historical, not current proof.
 
-The user confirmed the feature design and the DBOS Go OSS validation plan. This spec records that agreement; it does not approve product implementation or final engine adoption. The validation gate below must pass before adoption.
+Status: resolved (original design checkpoint; replacement pending)
+
+Local implementation, all nine tickets, final Standards/Spec fixes and task cleanup are complete on `feat/catalog-workflow`. Delivery and verification (report removed). Production deployment is not authorized or proved; the accepted limits below remain.
+
+The user confirmed the feature design and the DBOS Go OSS validation plan, then explicitly authorized implementation despite the two findings below. Browser cookie persistence and exact saved-wait deadline recovery remain recorded limits, not blockers to implementation. This approval does not waive durable workflow progress, paid-submission guards, other validation checks, or authorize live deployment, scraping, or paid calls.
+
+## Accepted validation limits
+
+- The isolated Chrome cookie test failed. This does not prove that required Collector state is lost and must not block product implementation. Keep the browser profile requirement, but do not claim cookie persistence has passed.
+- The existing wait test proves recovery near a wait, not that restart preserves the original deadline. This test gap must not block product implementation; retain it as an explicit verification limit.
+- These two accepted limits override the stop-before-adoption rule only for those findings. Continue the remaining local checks and the ticket graph. Source: the user instructed, “i dont think those 2 points should block implementation, continue”.
 
 ## Problem Statement
 

@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/gorm"
 )
@@ -25,7 +27,7 @@ const hostMissingWhere = "image_key = '' AND source_image_url <> ''"
 // row keeps an empty key, is recorded in Summary.Failures, and does not abort
 // the run, so re-running retries it. A non-empty setFilter limits the run to
 // the Expansion Set with that site code. It needs an object store.
-func (in *Ingester) HostMissingImages(ctx context.Context, setFilter string) (Summary, error) {
+func (in *Ingester) hostMissingImages(ctx context.Context, setFilter string) (Summary, error) {
 	if in.store == nil {
 		return Summary{}, errors.New("an object store is required to host images (set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)")
 	}
@@ -80,6 +82,21 @@ func (in *Ingester) HostMissingImages(ctx context.Context, setFilter string) (Su
 	in.failuresMu.Unlock()
 	logger.Infof("hosting finished: %d image(s) hosted, %d failure(s)", summary.ImagesHosted, len(summary.Failures))
 	return summary, ctx.Err()
+}
+
+func (in *Ingester) HostMissingImages(ctx context.Context, setFilter string) (Summary, error) {
+	db, err := in.cards.GetGormInstance(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](db))
+	var summary Summary
+	err = runs.WithManualHosting(ctx, func(ctx context.Context) error {
+		var err error
+		summary, err = in.hostMissingImages(ctx, setFilter)
+		return err
+	})
+	return summary, err
 }
 
 // listSets returns every Expansion Set (or just the one with setFilter's code).

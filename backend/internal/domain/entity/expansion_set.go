@@ -26,8 +26,8 @@ type ExpansionSet struct {
 	SourceImageURL string `gorm:"not null;default:''"`
 	ImageKey       string `gorm:"not null;default:''"`
 	// CoverKey is the object-store key of the cover pre-sized to 128px from
-	// the ImageKey original (docs/adr/0017); "" until cmd/presize-images has
-	// run. The API serves LogoKey when set, otherwise this.
+	// the ImageKey original (docs/adr/0017); "" until manual or catalog asset
+	// pre-sizing finishes. The API serves LogoKey when set, otherwise this.
 	CoverKey string `gorm:"not null;default:''"`
 	// CreatedBy and UpdatedBy mean the same as on Card.
 	CreatedBy string `gorm:"not null"`

@@ -1,4 +1,4 @@
-Status: the `curated` boolean is superseded by `created_by` and `updated_by` in [ADR-0021](0021-catalog-rows-record-who-created-and-last-updated-them.md), and the admin area inside the user app by the Admin app in [ADR-0024](0024-the-admin-is-its-own-app-and-its-routes-accept-only-its-origin.md); the rest stands.
+Status: the `curated` boolean is superseded by `created_by` and `updated_by` in [ADR-0021](0021-catalog-rows-record-who-created-and-last-updated-them.md), and the admin area inside the user app by the Admin app in [ADR-0024](0024-the-admin-is-its-own-app-and-its-routes-accept-only-its-origin.md); the upload-confirmation policy now follows [ADR-0016](0016-card-images-are-rehosted-on-r2-and-transformed-at-read-time.md): bounded full-content reads, signature checks and immutable hashed copies replace the first-bytes-only check and row-only confirmed key below. Other decisions stand; the original text remains historical.
 
 # Catalog content with no upstream source is curated by hand through an in-app admin, and curated rows beat ingestion
 

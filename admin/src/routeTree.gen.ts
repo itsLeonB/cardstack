@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AdminRouteImport } from './routes/_admin'
 import { Route as AdminIndexRouteImport } from './routes/_admin/index'
 import { Route as AdminCardsRouteImport } from './routes/_admin/cards'
+import { Route as AdminCatalogWorkflowRouteImport } from './routes/_admin/catalog-workflow'
 import { Route as AdminExpansionSetsRouteImport } from './routes/_admin/expansion-sets'
 import { Route as AdminReviewsRouteImport } from './routes/_admin/reviews'
 
@@ -29,6 +30,11 @@ const AdminCardsRoute = AdminCardsRouteImport.update({
   path: '/cards',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminCatalogWorkflowRoute = AdminCatalogWorkflowRouteImport.update({
+  id: '/catalog-workflow',
+  path: '/catalog-workflow',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminExpansionSetsRoute = AdminExpansionSetsRouteImport.update({
   id: '/expansion-sets',
   path: '/expansion-sets',
@@ -43,11 +49,13 @@ const AdminReviewsRoute = AdminReviewsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AdminIndexRoute
   '/cards': typeof AdminCardsRoute
+  '/catalog-workflow': typeof AdminCatalogWorkflowRoute
   '/expansion-sets': typeof AdminExpansionSetsRoute
   '/reviews': typeof AdminReviewsRoute
 }
 export interface FileRoutesByTo {
   '/cards': typeof AdminCardsRoute
+  '/catalog-workflow': typeof AdminCatalogWorkflowRoute
   '/expansion-sets': typeof AdminExpansionSetsRoute
   '/reviews': typeof AdminReviewsRoute
   '/': typeof AdminIndexRoute
@@ -56,19 +64,22 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_admin': typeof AdminRouteWithChildren
   '/_admin/cards': typeof AdminCardsRoute
+  '/_admin/catalog-workflow': typeof AdminCatalogWorkflowRoute
   '/_admin/expansion-sets': typeof AdminExpansionSetsRoute
   '/_admin/reviews': typeof AdminReviewsRoute
   '/_admin/': typeof AdminIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/cards' | '/expansion-sets' | '/reviews'
+  fullPaths:
+    '/' | '/cards' | '/catalog-workflow' | '/expansion-sets' | '/reviews'
   fileRoutesByTo: FileRoutesByTo
-  to: '/cards' | '/expansion-sets' | '/reviews' | '/'
+  to: '/cards' | '/catalog-workflow' | '/expansion-sets' | '/reviews' | '/'
   id:
     | '__root__'
     | '/_admin'
     | '/_admin/cards'
+    | '/_admin/catalog-workflow'
     | '/_admin/expansion-sets'
     | '/_admin/reviews'
     | '/_admin/'
@@ -101,6 +112,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCardsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/catalog-workflow': {
+      id: '/_admin/catalog-workflow'
+      path: '/catalog-workflow'
+      fullPath: '/catalog-workflow'
+      preLoaderRoute: typeof AdminCatalogWorkflowRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/expansion-sets': {
       id: '/_admin/expansion-sets'
       path: '/expansion-sets'
@@ -120,6 +138,7 @@ declare module '@tanstack/react-router' {
 
 interface AdminRouteChildren {
   AdminCardsRoute: typeof AdminCardsRoute
+  AdminCatalogWorkflowRoute: typeof AdminCatalogWorkflowRoute
   AdminExpansionSetsRoute: typeof AdminExpansionSetsRoute
   AdminReviewsRoute: typeof AdminReviewsRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -127,6 +146,7 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminCardsRoute: AdminCardsRoute,
+  AdminCatalogWorkflowRoute: AdminCatalogWorkflowRoute,
   AdminExpansionSetsRoute: AdminExpansionSetsRoute,
   AdminReviewsRoute: AdminReviewsRoute,
   AdminIndexRoute: AdminIndexRoute,

@@ -9,6 +9,7 @@ Where cardstack runs, which env vars each deploy needs, and how to find out why 
 | Frontend, the user app (`frontend/`) | Vercel |
 | Admin app (`admin/`) | Vercel, its own project on a sibling subdomain of the user app's domain (ADR-0024) |
 | Backend API (`backend/`) | Railway, single `api` service in the `cardstack` project |
+| Catalog workflow worker | Separate platform, not yet configured; `backend/catalog-worker.Dockerfile` |
 | Database | Neon, `production` branch |
 
 Get the live origins from the Vercel and Railway dashboards or CLIs, not from this doc. The production domain stays out of the repository: the Admin app's hostname is chosen at deploy time and written here as `<admin-origin>`.
@@ -44,9 +45,13 @@ The app answers every response with `X-Robots-Tag: noindex` (`admin/vercel.json`
 - `docs/agents/deployment/scan-photos.md`: scan feedback records nothing, `POST /scan/photo-uploads` or `POST /scan/feedback` answers 503, `SCAN_PHOTO_R2_*`, the private scan-photo bucket, its credential and its CORS rule.
 - `docs/agents/deployment/api-protection.md`: the API answers 403 or 429, `APP_EDGE_SECRET`, the Cloudflare rule, `RATE_LIMIT_*`.
 
+## Catalog workflow worker
+
+For catalog Start/Restart, `CATALOG_WORKER_URL`/`CATALOG_WORKER_TOKEN`, worker HTTP access, direct/session connections or browser/profile shutdown, read `docs/agents/deployment/catalog-workflow.md`. It describes the approved small runner, pending core confirmation and runtime proof. The worker host is unchosen and must not be Railway; the API keeps its original Railway configuration. Process restart does not guarantee command continuation. Earlier sandbox/profile evidence is historical; production host/security support remains unproved. No deployment is authorized.
+
 ## Catalog admin rollout order
 
-Apply the migrations with `make job` against the production database first, then deploy the API, then the frontend. The migration `20261017000001` replaces `curated` on `cards` and `expansion_sets` with `created_by` and `updated_by` (it backfills every row to `pokemon-asia`, and rows that were curated to `admin`), and the API and the ingesters read those columns, so run an ingester only after the migration. An ingester changes a row only while `updated_by` is its own Source (ADR-0021). `make ingest-tcgcollector` is manual only and never runs on Railway: it is a dry run unless `ARGS="-apply"` is passed, and it creates new Expansion Sets unpublished (publish by SQL, see its report).
+Apply the migrations with `make job` against the production database first, then deploy the API, then the frontend. The migration `20261017000001` replaces `curated` on `cards` and `expansion_sets` with `created_by` and `updated_by` (it backfills every row to `pokemon-asia`, and rows that were curated to `admin`), and the API and the ingesters read those columns, so run an ingester only after the migration. Asia may take over safely matched Collector metadata in place; ingesters preserve Admin edits, record identity, Published and useful Collector logos (ADR-0021). `make ingest-tcgcollector` is manual only and never runs on Railway: it is a dry run unless `ARGS="-apply"` is passed, and it creates new Expansion Sets unpublished (publish by SQL, see its report).
 
 ## Admin app cutover order
 
@@ -87,7 +92,7 @@ The API deploys once per push. Railway deploys it when the push changes `backend
 
 The workflow configures the environment completely and ends without waiting for Railway: Railway's Wait for CI holds the API's first deployment until every workflow on the commit has finished, so waiting would deadlock, and the deployment the workflow triggers itself is held the same way, which is why no step polls it. An environment the workflow never configured (a cancelled, superseded or skipped run) still carries production's variables, including `APP_ENV`, which the boot guard refuses (next paragraph). The PR comment lists the Neon branch, the API address and the frontend address as soon as provisioning finishes, says when the API deploys, reports an exhausted retry budget, and is updated in place on later pushes.
 
-The boot guard is in `config.Load()` (`backend/internal/core/config/config.go`), which the API and the pre-deploy `/migrate` job both call, so an unprovisioned environment can run neither. When Railway reports `RAILWAY_ENVIRONMENT_NAME` other than `production` and `APP_ENV` is not `preview`, `Load` fails with an error naming both values. Production, local development and CI pass (production by its name, the others because Railway sets no name). If a PR environment's deploy fails with that error, provisioning never finished for it: check the Preview environments workflow run for the commit and push again (or rerun it). Do not set `APP_ENV=preview` by hand, because the environment would then use production's database and secrets.
+The API and `/migrate` boot guard is in `config.Load()` (`backend/internal/core/config/config.go`), so an unprovisioned environment can run neither. When Railway reports `RAILWAY_ENVIRONMENT_NAME` other than `production` and `APP_ENV` is not `preview`, `Load` fails with an error naming both values. Production, local development and CI pass (production by its name, the others because Railway sets no name). If a PR environment's deploy fails with that error, provisioning never finished for it: check the Preview environments workflow run for the commit and push again (or rerun it). Do not set `APP_ENV=preview` by hand, because the environment would then use production's database and secrets.
 
 Provisioning skips fork and Dependabot PRs because they get no repo secrets. Provisioning runs for one PR queue instead of cancelling each other, and closing a PR cancels any in-flight run so cleanup is not held up. GitHub keeps one pending run per concurrency group, so when several pushes land while a run is in flight the intermediate ones are skipped and only the latest push is guaranteed to provision.
 

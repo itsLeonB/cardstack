@@ -67,7 +67,7 @@ func (r *tuningRepository) HasEmbeddings(ctx context.Context, model string) (boo
 	}
 
 	var exists bool
-	err = db.Raw("SELECT EXISTS (SELECT 1 FROM card_embeddings WHERE model = ? AND source = 'catalog')", model).
+	err = db.Raw("SELECT EXISTS (SELECT 1 FROM card_embeddings ce JOIN cards ON cards.id = ce.card_id WHERE ce.model = ? AND ce.source = 'catalog' AND "+currentCatalogImage("cards", "ce")+")", model).
 		Scan(&exists).
 		Error
 	if err != nil {
@@ -87,6 +87,7 @@ func (r *tuningRepository) NameGroups(ctx context.Context, model string) ([]Name
 		Select(normalizedName("cards.name")+" AS name, COUNT(DISTINCT cards.id) AS size").
 		Joins("JOIN expansion_sets ON expansion_sets.id = cards.expansion_set_id AND expansion_sets.published = true").
 		Joins("JOIN card_embeddings ce ON ce.card_id = cards.id AND ce.model = ? AND ce.source = 'catalog'", model).
+		Where(currentCatalogImage("cards", "ce")).
 		Group(normalizedName("cards.name")).
 		Having("COUNT(DISTINCT cards.id) >= 2").
 		Order("size DESC, name ASC").
@@ -109,7 +110,7 @@ func (r *tuningRepository) GroupCards(ctx context.Context, model, name string) (
 		Select("cards.id AS id, expansion_sets.code AS set_code, cards.local_id AS local_id").
 		Joins("JOIN expansion_sets ON expansion_sets.id = cards.expansion_set_id AND expansion_sets.published = true").
 		Where(normalizedName("cards.name")+" = ?", name).
-		Where("EXISTS (SELECT 1 FROM card_embeddings ce WHERE ce.card_id = cards.id AND ce.model = ? AND ce.source = 'catalog')", model).
+		Where("EXISTS (SELECT 1 FROM card_embeddings ce WHERE ce.card_id = cards.id AND ce.model = ? AND ce.source = 'catalog' AND "+currentCatalogImage("cards", "ce")+")", model).
 		Order("expansion_sets.code, cards.local_id, cards.id").
 		Scan(&cards).
 		Error
@@ -131,6 +132,10 @@ func (r *tuningRepository) PairDistances(ctx context.Context, model string, card
 	err = db.Table("card_embeddings AS ea").
 		Select("ea.card_id AS a, eb.card_id AS b, MIN(ea.embedding <=> eb.embedding) AS distance").
 		Joins("JOIN card_embeddings eb ON eb.model = ea.model AND eb.source = 'catalog' AND eb.card_id > ea.card_id").
+		Joins("JOIN cards ca ON ca.id = ea.card_id").
+		Joins("JOIN cards cb ON cb.id = eb.card_id").
+		Where(currentCatalogImage("ca", "ea")).
+		Where(currentCatalogImage("cb", "eb")).
 		Where("ea.model = ? AND ea.source = 'catalog' AND ea.card_id IN ? AND eb.card_id IN ?", model, cardIDs, cardIDs).
 		Group("ea.card_id, eb.card_id").
 		Scan(&pairs).

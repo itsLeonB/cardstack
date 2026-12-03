@@ -35,6 +35,7 @@ type Ingester struct {
 	rarities   crud.Repository[entity.Rarity]
 	pages      PageSource
 	gameSlug   string
+	admission  repository.CatalogRunRepository
 }
 
 func NewIngester(db *gorm.DB, pages PageSource) *Ingester {
@@ -48,6 +49,7 @@ func NewIngester(db *gorm.DB, pages PageSource) *Ingester {
 		transactor: crud.NewTransactor(db),
 		pages:      pages,
 		gameSlug:   gameSlug,
+		admission:  repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](db)),
 	}
 }
 
@@ -111,6 +113,12 @@ type UnpublishedSet struct {
 // With opts.Apply it writes the missing sets and logos first, so the
 // unpublished list it reports includes the sets it just created.
 func (in *Ingester) Run(ctx context.Context, opts Options) (Report, error) {
+	var report Report
+	err := in.admission.WithManualHosting(ctx, func(ctx context.Context) error { var err error; report, err = in.run(ctx, opts); return err })
+	return report, err
+}
+
+func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 	if opts.Refresh {
 		ctx = withRefresh(ctx)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
@@ -78,13 +79,15 @@ func (f IngestFailure) Error() string {
 // through provider/repository_provider.go, since nothing else needs these
 // repositories yet (mirrors ticket 03's tcgdex ingester).
 type Ingester struct {
-	games    crud.Repository[entity.Game]
-	locales  crud.Repository[entity.Locale]
-	series   crud.Repository[entity.Series]
-	sets     crud.Repository[entity.ExpansionSet]
-	rarities crud.Repository[entity.Rarity]
-	cards    crud.Repository[entity.Card]
-	client   *client
+	games      crud.Repository[entity.Game]
+	locales    crud.Repository[entity.Locale]
+	series     crud.Repository[entity.Series]
+	sets       crud.Repository[entity.ExpansionSet]
+	rarities   crud.Repository[entity.Rarity]
+	cards      crud.Repository[entity.Card]
+	transactor crud.Transactor
+	client     *client
+	admission  repository.CatalogRunRepository
 
 	// store receives hosted images (ADR-0016). Nil means image hosting is off.
 	store        objectstore.ObjectStore
@@ -130,14 +133,16 @@ type rarityCacheKey struct {
 // image key.
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 	return &Ingester{
-		store:    store,
-		games:    crud.NewRepository[entity.Game](db),
-		locales:  crud.NewRepository[entity.Locale](db),
-		series:   crud.NewRepository[entity.Series](db),
-		sets:     crud.NewRepository[entity.ExpansionSet](db),
-		rarities: crud.NewRepository[entity.Rarity](db),
-		cards:    crud.NewRepository[entity.Card](db),
-		client:   newClient(),
+		store:      store,
+		transactor: crud.NewTransactor(db),
+		games:      crud.NewRepository[entity.Game](db),
+		locales:    crud.NewRepository[entity.Locale](db),
+		series:     crud.NewRepository[entity.Series](db),
+		sets:       crud.NewRepository[entity.ExpansionSet](db),
+		rarities:   crud.NewRepository[entity.Rarity](db),
+		cards:      crud.NewRepository[entity.Card](db),
+		client:     newClient(),
+		admission:  repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](db)),
 	}
 }
 
@@ -153,16 +158,31 @@ func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 // Re-running with the same arguments is idempotent: existing rows are
 // updated in place rather than duplicated.
 func (in *Ingester) Run(ctx context.Context, seriesFilter, setFilter string) (Summary, error) {
-	return in.run(ctx, seriesFilter, setFilter, true)
+	var summary Summary
+	err := in.admission.WithManualHosting(ctx, func(ctx context.Context) error {
+		var err error
+		summary, err = in.run(ctx, seriesFilter, setFilter, true)
+		return err
+	})
+	return summary, err
 }
 
 // SyncExpansionSets is Run with card crawling disabled, so it can backfill
 // listing-derived Expansion Set fields without re-crawling every card.
 func (in *Ingester) SyncExpansionSets(ctx context.Context, seriesFilter, setFilter string) (Summary, error) {
-	return in.run(ctx, seriesFilter, setFilter, false)
+	var summary Summary
+	err := in.admission.WithManualHosting(ctx, func(ctx context.Context) error {
+		var err error
+		summary, err = in.run(ctx, seriesFilter, setFilter, false)
+		return err
+	})
+	return summary, err
 }
 
 func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, crawlCards bool) (Summary, error) {
+	in.failuresMu.Lock()
+	in.failures = nil
+	in.failuresMu.Unlock()
 	logger.Infof("starting ingestion (series filter: %q, set filter: %q, crawl cards: %t)", seriesFilter, setFilter, crawlCards)
 	if in.store == nil {
 		logger.Warn("R2 is not configured (set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET): skipping image hosting, catalog images will be empty")
@@ -527,73 +547,19 @@ func (in *Ingester) upsertSeries(ctx context.Context, gameID uuid.UUID, name str
 	return existing, nil
 }
 
-func (in *Ingester) upsertExpansionSet(
-	ctx context.Context, gameID, localeID, seriesID uuid.UUID, listing expansionListing,
-) (entity.ExpansionSet, error) {
-	existing, err := in.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{
-		Model: entity.ExpansionSet{GameID: gameID, Code: listing.Code},
-	})
-	if err != nil {
-		return entity.ExpansionSet{}, err
-	}
-
-	releaseDate := listing.ReleaseDate
-	if existing.IsZero() {
-		return in.sets.Insert(ctx, entity.ExpansionSet{
-			GameID:         gameID,
-			Code:           listing.Code,
-			Name:           listing.Name,
-			LocaleID:       localeID,
-			SeriesID:       &seriesID,
-			ReleaseDate:    &releaseDate,
-			SourceImageURL: listing.ImageURL,
-			CreatedBy:      entity.SourcePokemonAsia,
-			UpdatedBy:      entity.SourcePokemonAsia,
-		})
-	}
-
-	if !ownedByAsia(existing.UpdatedBy) {
-		return existing, nil // docs/adr/0021
-	}
-
-	existing.Name = listing.Name
-	existing.LocaleID = localeID
-	existing.SeriesID = &seriesID
-	existing.ReleaseDate = &releaseDate
-	existing.SourceImageURL = listing.ImageURL
-	return in.sets.Update(ctx, existing)
+func (in *Ingester) upsertExpansionSet(ctx context.Context, gameID, localeID, seriesID uuid.UUID, listing expansionListing) (entity.ExpansionSet, error) {
+	saved, _, err := in.saveExpansionSet(ctx, gameID, localeID, seriesID, listing)
+	return saved, err
 }
 
-// ownedByAsia reports whether this ingester last wrote the row. Only such a row
-// is overwritten or re-hosted from the Asia site: an Admin edit and a row that
-// TCG Collector wrote are left as they are.
+// ownedByAsia selects Asia cover hosting, not metadata takeover permission.
 func ownedByAsia(updatedBy string) bool {
 	return updatedBy == entity.SourcePokemonAsia
 }
 
 func (in *Ingester) upsertCard(ctx context.Context, card entity.Card) (entity.Card, error) {
-	existing, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{
-		Model: entity.Card{ExpansionSetID: card.ExpansionSetID, LocalID: card.LocalID},
-	})
-	if err != nil {
-		return entity.Card{}, err
-	}
-	if existing.IsZero() {
-		return in.cards.Insert(ctx, card)
-	}
-	if !ownedByAsia(existing.UpdatedBy) {
-		return existing, nil // docs/adr/0021
-	}
-
-	existing.Name = card.Name
-	existing.Category = card.Category
-	existing.Illustrator = card.Illustrator
-	existing.Tags = card.Tags
-	existing.RarityID = card.RarityID
-	existing.SourceImageURL = card.SourceImageURL
-	existing.Attributes = card.Attributes
-	existing.Raw = card.Raw
-	return in.cards.Update(ctx, existing)
+	saved, _, err := in.saveCard(ctx, card)
+	return saved, err
 }
 
 // resolveRarityID find-or-creates a Rarity row for the given code and
@@ -663,7 +629,13 @@ type CleanupResult struct {
 // set(s) reference it hasn't fully run yet, and deleting it now would
 // dangle those Cards' rarity_id.
 func (in *Ingester) CleanupStaleRarities(ctx context.Context) ([]CleanupResult, error) {
-	return in.cleanupRaritiesByCode(ctx, staleRegulationMarkCodes)
+	var results []CleanupResult
+	err := in.admission.WithManualHosting(ctx, func(ctx context.Context) error {
+		var err error
+		results, err = in.cleanupRaritiesByCode(ctx, staleRegulationMarkCodes)
+		return err
+	})
+	return results, err
 }
 
 // cleanupRaritiesByCode implements CleanupStaleRarities against an
