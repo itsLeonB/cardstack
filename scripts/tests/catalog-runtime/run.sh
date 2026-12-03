@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local-only proof. Requires approval for container seccomp=unconfined; never uses live providers.
+# Local-only proof with the worker seccomp profile; never uses live providers.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 IMAGE=${1:?usage: run.sh WORKER_IMAGE catalog09_unique_name API_IMAGE}
@@ -44,7 +44,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U cardstack -d postgres -c
 docker run --rm --network none --mount "type=volume,src=$VOLUME,dst=/home/nonroot/.cache/cardstack" --entrypoint sh "$IMAGE" -ec 'test "$(id -u):$(id -g)" = 65532:1000; test "$(stat -c "%u:%g %a" /home/nonroot/.cache/cardstack)" = "65532:65532 700"; printf catalog09-retained > /home/nonroot/.cache/cardstack/catalog09-marker'
 launch() {
   local c=$1
-  docker run -d --name "$c" --label task=catalog09 --network "$NETWORK" --shm-size=256m --security-opt seccomp=unconfined --restart always --mount "type=volume,src=$VOLUME,dst=/home/nonroot/.cache/cardstack" "${DB_ARGS[@]}" -e APP_PORT=8080 -e "CATALOG_WORKER_TOKEN=$TOKEN" -e R2_ACCOUNT_ID=fixture -e R2_ACCESS_KEY_ID=fixture -e R2_SECRET_ACCESS_KEY=fixture -e R2_BUCKET=fixture -e GEMINI_API_KEY=fixture -e EMBEDDING_MODEL=fixture-model -e IMAGE_BASE_URL=https://fixture.invalid "$IMAGE"
+  docker run -d --name "$c" --label task=catalog09 --network "$NETWORK" --shm-size=256m --security-opt "seccomp=$PWD/backend/infra/catalog-worker/seccomp.json" --restart always --mount "type=volume,src=$VOLUME,dst=/home/nonroot/.cache/cardstack" "${DB_ARGS[@]}" -e APP_PORT=8080 -e "CATALOG_WORKER_TOKEN=$TOKEN" -e R2_ACCOUNT_ID=fixture -e R2_ACCESS_KEY_ID=fixture -e R2_SECRET_ACCESS_KEY=fixture -e R2_BUCKET=fixture -e GEMINI_API_KEY=fixture -e EMBEDDING_MODEL=fixture-model -e IMAGE_BASE_URL=https://fixture.invalid "$IMAGE"
   containers+=("$c")
   docker inspect "$c" --format 'image={{.Image}} hostname={{.Config.Hostname}} user={{.Config.User}} entrypoint={{json .Config.Entrypoint}} security={{json .HostConfig.SecurityOpt}} apparmor={{.AppArmorProfile}} privileged={{.HostConfig.Privileged}} capadd={{json .HostConfig.CapAdd}}'
 }
@@ -75,6 +75,11 @@ ready() {
     vips thumbnail /tmp/catalog09.v /tmp/catalog09.webp[Q=90] 128 --height 128 --size down
     test "$(vipsheader -f width /tmp/catalog09.webp)" = 64
     test "$(vipsheader -f height /tmp/catalog09.webp)" = 128
+    container_filters=$(grep "^Seccomp_filters:" /proc/1/status | tr -cd "0-9")
+    if test -z "$container_filters"; then
+      echo "UNVERIFIED: kernel does not expose Seccomp_filters" >&2
+      exit 1
+    fi
     renderers=0
     for p in /proc/[0-9]*; do
       test -r "$p/comm" || continue
@@ -83,6 +88,12 @@ ready() {
       case "$cmd" in *--no-sandbox*|*--disable-setuid-sandbox*|*--disable-namespace-sandbox*|*--disable-seccomp-filter-sandbox*) exit 1;; esac
       case "$cmd" in *--type=renderer*)
         grep -Eq "^Seccomp:[[:space:]]+2$" "$p/status"
+        renderer_filters=$(grep "^Seccomp_filters:" "$p/status" | tr -cd "0-9")
+        if test -z "$renderer_filters"; then
+          echo "UNVERIFIED: renderer does not expose Seccomp_filters" >&2
+          exit 1
+        fi
+        test "$renderer_filters" -gt "$container_filters"
         grep -Eq "^NoNewPrivs:[[:space:]]+1$" "$p/status"
         test "$(readlink "$p/ns/pid")" != "$(readlink /proc/1/ns/pid)"
         renderers=$((renderers+1));;
@@ -90,7 +101,7 @@ ready() {
     done
     test "$renderers" -gt 0
   '
-  echo "PASS: $c HTTP ready; marker/ownership/vips/sandbox renderer Seccomp2/NoNewPrivs1/separate PID namespace"
+  echo "PASS: $c HTTP ready; marker/ownership/vips/sandbox renderer extra seccomp filter/NoNewPrivs1/separate PID namespace"
 }
 signal_worker() {
   local status=0
