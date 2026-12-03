@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local-only proof. Requires approval for container seccomp=unconfined; never uses live providers.
+# Local-only proof with the worker seccomp profile; never uses live providers.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 IMAGE=${1:?usage: run.sh WORKER_IMAGE catalog09_unique_name API_IMAGE}
@@ -44,7 +44,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U cardstack -d postgres -c
 docker run --rm --network none --mount "type=volume,src=$VOLUME,dst=/home/nonroot/.cache/cardstack" --entrypoint sh "$IMAGE" -ec 'test "$(id -u):$(id -g)" = 65532:1000; test "$(stat -c "%u:%g %a" /home/nonroot/.cache/cardstack)" = "65532:65532 700"; printf catalog09-retained > /home/nonroot/.cache/cardstack/catalog09-marker'
 launch() {
   local c=$1
-  docker run -d --name "$c" --label task=catalog09 --network "$NETWORK" --shm-size=256m --security-opt seccomp=unconfined --restart always --mount "type=volume,src=$VOLUME,dst=/home/nonroot/.cache/cardstack" "${DB_ARGS[@]}" -e APP_PORT=8080 -e "CATALOG_WORKER_TOKEN=$TOKEN" -e R2_ACCOUNT_ID=fixture -e R2_ACCESS_KEY_ID=fixture -e R2_SECRET_ACCESS_KEY=fixture -e R2_BUCKET=fixture -e GEMINI_API_KEY=fixture -e EMBEDDING_MODEL=fixture-model -e IMAGE_BASE_URL=https://fixture.invalid "$IMAGE"
+  docker run -d --name "$c" --label task=catalog09 --network "$NETWORK" --shm-size=256m --security-opt "seccomp=$PWD/backend/infra/catalog-worker/seccomp.json" --restart always --mount "type=volume,src=$VOLUME,dst=/home/nonroot/.cache/cardstack" "${DB_ARGS[@]}" -e APP_PORT=8080 -e "CATALOG_WORKER_TOKEN=$TOKEN" -e R2_ACCOUNT_ID=fixture -e R2_ACCESS_KEY_ID=fixture -e R2_SECRET_ACCESS_KEY=fixture -e R2_BUCKET=fixture -e GEMINI_API_KEY=fixture -e EMBEDDING_MODEL=fixture-model -e IMAGE_BASE_URL=https://fixture.invalid "$IMAGE"
   containers+=("$c")
   docker inspect "$c" --format 'image={{.Image}} hostname={{.Config.Hostname}} user={{.Config.User}} entrypoint={{json .Config.Entrypoint}} security={{json .HostConfig.SecurityOpt}} apparmor={{.AppArmorProfile}} privileged={{.HostConfig.Privileged}} capadd={{json .HostConfig.CapAdd}}'
 }

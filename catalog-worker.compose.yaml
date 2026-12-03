@@ -1,0 +1,42 @@
+# Dokploy: use Docker Compose, not Docker Stack (Swarm).
+services:
+  catalog-worker:
+    build:
+      context: backend
+      dockerfile: catalog-worker.Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 256m
+    security_opt:
+      - seccomp=./backend/infra/catalog-worker/seccomp.json
+    environment:
+      APP_ENV: production
+      APP_PORT: "8080"
+      DB_HOST: ${DB_HOST:?set DB_HOST}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USER:?set DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      DB_NAME: ${DB_NAME:?set DB_NAME}
+      PGSSLMODE: verify-full
+      CATALOG_WORKER_TOKEN: ${CATALOG_WORKER_TOKEN:?set CATALOG_WORKER_TOKEN}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?set R2_ACCOUNT_ID}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?set R2_ACCESS_KEY_ID}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?set R2_SECRET_ACCESS_KEY}
+      R2_BUCKET: ${R2_BUCKET:?set R2_BUCKET}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      IMAGE_BASE_URL: ${IMAGE_BASE_URL:?set IMAGE_BASE_URL}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?set GEMINI_API_KEY}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-2}
+    volumes:
+      - cache:/home/nonroot/.cache/cardstack
+    networks:
+      - dokploy-network
+
+volumes:
+  cache:
+    external: true
+    name: ${CATALOG_WORKER_CACHE_VOLUME:?set CATALOG_WORKER_CACHE_VOLUME}
+
+networks:
+  dokploy-network:
+    external: true
