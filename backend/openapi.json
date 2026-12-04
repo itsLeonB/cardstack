@@ -587,6 +587,64 @@
         ],
         "type": "object"
       },
+      "CardDuplicateCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "cardId": {
+            "type": "string"
+          },
+          "comparedImageVersion": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "imageVersion": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "similarity": {
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "sourceRecordId": {
+            "type": "string"
+          },
+          "upstreamId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "upstreamId",
+          "number",
+          "name",
+          "imageUrl",
+          "referenceUrl",
+          "reason",
+          "imageVersion",
+          "comparedImageVersion",
+          "method"
+        ],
+        "type": "object"
+      },
       "CardFilterParams": {
         "additionalProperties": false,
         "properties": {
@@ -711,6 +769,15 @@
           "acceptedNumber": {
             "type": "string"
           },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CardDuplicateCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "cardId": {
             "type": "string"
           },
@@ -733,6 +800,9 @@
             "type": "string"
           },
           "imageUrl": {
+            "type": "string"
+          },
+          "name": {
             "type": "string"
           },
           "number": {
@@ -765,6 +835,8 @@
           "source",
           "upstreamId",
           "expansionSetId",
+          "name",
+          "candidates",
           "number",
           "referenceUrl",
           "acceptedNumber",

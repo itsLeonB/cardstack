@@ -34,12 +34,14 @@ import type {
   EnvelopeCatalogRunAdmission,
   EnvelopeCatalogRunView,
   EnvelopeExpansionSetSummary,
+  EnvelopeListCardSourceRecord,
   EnvelopeReviewPhoto,
   EnvelopeReviewUpload,
   EnvelopeWithMetaListReviewItemPaginationMeta,
   ErrorModel,
   GetAdminCardParams,
   GetCatalogRunParams,
+  ListAdminCardSourceRecordsParams,
   ListReviewQueueParams,
   UpdateCardInputBody,
   UpdateExpansionSetInputBody
@@ -73,6 +75,137 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type listAdminCardSourceRecordsResponse200 = {
+  data: EnvelopeListCardSourceRecord
+  status: 200
+}
+
+export type listAdminCardSourceRecordsResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type listAdminCardSourceRecordsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type listAdminCardSourceRecordsResponseSuccess = (listAdminCardSourceRecordsResponse200) & {
+  headers: Headers;
+};
+export type listAdminCardSourceRecordsResponseError = (listAdminCardSourceRecordsResponse503 | listAdminCardSourceRecordsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listAdminCardSourceRecordsResponse = (listAdminCardSourceRecordsResponseSuccess | listAdminCardSourceRecordsResponseError)
+
+export const getListAdminCardSourceRecordsUrl = (params: ListAdminCardSourceRecordsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-source-records?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-source-records`
+}
+
+/**
+ * @summary List linked and unresolved source identity evidence in an Expansion Set
+ */
+export const listAdminCardSourceRecords = async (params: ListAdminCardSourceRecordsParams, options?: Parameters<typeof customFetch>[1]): Promise<listAdminCardSourceRecordsResponse> => {
+
+  return customFetch<listAdminCardSourceRecordsResponse>(getListAdminCardSourceRecordsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminCardSourceRecordsQueryKey = (params?: ListAdminCardSourceRecordsParams,) => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-source-records`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAdminCardSourceRecordsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminCardSourceRecordsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminCardSourceRecords>>> = ({ signal }) => listAdminCardSourceRecords(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAdminCardSourceRecordsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminCardSourceRecords>>>
+export type ListAdminCardSourceRecordsQueryError = ErrorModel
+
+
+export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
+ params: ListAdminCardSourceRecordsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminCardSourceRecords>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminCardSourceRecords>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
+ params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminCardSourceRecords>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminCardSourceRecords>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
+ params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List linked and unresolved source identity evidence in an Expansion Set
+ */
+
+export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
+ params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAdminCardSourceRecordsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type getAdminCardResponse200 = {
   data: EnvelopeAdminCard

@@ -1,6 +1,9 @@
 package mapper
 
 import (
+	"net/url"
+	"strings"
+
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 )
@@ -8,5 +11,32 @@ import (
 func ToCardSourceRecord(record entity.CardSourceRecord) dto.CardSourceRecord {
 	selected := record.Card != nil && record.HostedImageKey != "" && record.Card.ImageKey == record.HostedImageKey && record.Card.ImageVersion == record.HostedImageVersion
 	final := record.RoutineWork() == "final"
-	return dto.CardSourceRecord{ImageURL: record.ImageURL, ImageState: record.ImageState, ValidatedImageVersion: record.ValidatedImageVersion, HostedImageVersion: record.HostedImageVersion, HostedImageKey: record.HostedImageKey, Selected: selected, Final: final, Work: record.RoutineWork(), ID: record.ID, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, ReferenceURL: record.ReferenceURL, CardID: record.CardID, AcceptedNumber: record.AcceptedNumber, AcceptedExpansionSetID: record.AcceptedExpansionSetID, Reason: record.HoldReason()}
+	candidates := make([]entity.CardDuplicateCandidate, len(record.Candidates))
+	copy(candidates, record.Candidates)
+	for i := range candidates {
+		candidates[i].ImageURL = CardSourceURL(candidates[i].ImageURL, candidates[i].Source, true)
+		candidates[i].ReferenceURL = CardSourceURL(candidates[i].ReferenceURL, candidates[i].Source, false)
+	}
+	return dto.CardSourceRecord{Name: record.Name, Candidates: candidates, ImageURL: CardSourceURL(record.ImageURL, record.Source, true), ImageState: record.ImageState, ValidatedImageVersion: record.ValidatedImageVersion, HostedImageVersion: record.HostedImageVersion, HostedImageKey: record.HostedImageKey, Selected: selected, Final: final, Work: record.RoutineWork(), ID: record.ID, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, ReferenceURL: CardSourceURL(record.ReferenceURL, record.Source, false), CardID: record.CardID, AcceptedNumber: record.AcceptedNumber, AcceptedExpansionSetID: record.AcceptedExpansionSetID, Reason: record.HoldReason()}
+}
+
+// CardSourceURL allows only the source hosts used by ingestion, without credentials.
+func CardSourceURL(raw, source string, image bool) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" {
+		return ""
+	}
+	host := "asia.pokemon-card.com"
+	if source == entity.SourceTCGCollector {
+		host = "www.tcgcollector.com"
+		if image {
+			host = "static.tcgcollector.com"
+		}
+	} else if source != entity.SourcePokemonAsia {
+		return ""
+	}
+	if !strings.EqualFold(u.Host, host) {
+		return ""
+	}
+	return u.String()
 }

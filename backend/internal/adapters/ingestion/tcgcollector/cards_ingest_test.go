@@ -211,6 +211,8 @@ func TestIngester_Apply_AddsIntoAPublishedSetWithItsOwnNumberWidth(t *testing.T)
 	locale := seedLocale(t, db)
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "1", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -320,6 +322,8 @@ func TestIngester_Apply_RerunAddsTheBasicEnergyAndVictorySymbolOfASetItCreated(t
 	set := seedTCGCollectorSet(t, db, game.ID, locale.ID, "SM-P")
 	// The first run wrote Oddish and then stopped, so the set is only partly filled.
 	seedCard(t, db, game.ID, set.ID, "001", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -348,6 +352,8 @@ func TestIngester_Apply_RerunOfAPublishedSetTheRunCreatedReportsItPublished(t *t
 	set := seedTCGCollectorSet(t, db, game.ID, locale.ID, "SM-P")
 	require.NoError(t, db.Model(&set).Update("published", true).Error)
 	seedCard(t, db, game.ID, set.ID, "001", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -608,6 +614,8 @@ func TestIngester_Apply_PadsANumericCardToTheSetsWidthAndStoresATextIDWhole(t *t
 	locale := seedLocale(t, db)
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "100", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -637,6 +645,8 @@ func TestIngester_Apply_AddsATextIDWhoseCaseDiffersFromAHeldOne(t *testing.T) {
 	locale := seedLocale(t, db)
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "r/rgb", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)

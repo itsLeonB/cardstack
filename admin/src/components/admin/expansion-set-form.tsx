@@ -20,6 +20,8 @@ import {
 } from "@/generated/endpoints/catalog/catalog"
 import type { ExpansionSetSummary } from "@/generated/models"
 
+import { CardMatchReviews } from "@/components/admin/card-match-reviews"
+
 // Mirrors the API's `code` pattern, so a bad code is caught before sending.
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 
@@ -214,6 +216,11 @@ export function ExpansionSetForm() {
           </Button>
         </Field>
       </FieldGroup>
+      {existing ? (
+        <div className="mt-8">
+          <CardMatchReviews setId={existing} />
+        </div>
+      ) : null}
     </form>
   )
 }

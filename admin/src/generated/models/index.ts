@@ -8,9 +8,11 @@
 
 export * from './adminCard.ts';
 export * from './approveReviewInputBody.ts';
+export * from './cardDuplicateCandidate.ts';
 export * from './cardImageUpload.ts';
 export * from './cardImageUploadInputBody.ts';
 export * from './cardImageUploadInputBodyContentType.ts';
+export * from './cardSourceRecord.ts';
 export * from './cardSummary.ts';
 export * from './catalogRun.ts';
 export * from './catalogRunAdmission.ts';
@@ -24,6 +26,7 @@ export * from './envelopeCardImageUpload.ts';
 export * from './envelopeCatalogRunAdmission.ts';
 export * from './envelopeCatalogRunView.ts';
 export * from './envelopeExpansionSetSummary.ts';
+export * from './envelopeListCardSourceRecord.ts';
 export * from './envelopeListRaritySummary.ts';
 export * from './envelopeReviewPhoto.ts';
 export * from './envelopeReviewUpload.ts';
@@ -34,6 +37,7 @@ export * from './errorModel.ts';
 export * from './expansionSetSummary.ts';
 export * from './getAdminCardParams.ts';
 export * from './getCatalogRunParams.ts';
+export * from './listAdminCardSourceRecordsParams.ts';
 export * from './listReviewQueueParams.ts';
 export * from './paginationMeta.ts';
 export * from './raritySummary.ts';

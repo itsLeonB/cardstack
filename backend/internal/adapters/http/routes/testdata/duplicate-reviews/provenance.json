@@ -1,0 +1,239 @@
+{
+  "confirmedBy": "Operator supplied S10b/S8a pairs; promo rank and M-P footer checked on public Asia images",
+  "candidateThreshold": 0.92,
+  "localMethod": "rgb-12x18-v1",
+  "duplicateSimilarityRange": [
+    0.997289,
+    0.998452
+  ],
+  "fixtures": [
+    {
+      "file": "grass-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a598-7fcb-82b4-e3a1a324dd2e",
+      "set": "S10b",
+      "sha256": "d22e1d3dd7abb5ef34f5bdcdbfd3b7323144b1deb19fa0e192282e26202dfbcd"
+    },
+    {
+      "file": "grass-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-29f1-7541-9e1c-970f5b29e4d7",
+      "set": "S10b",
+      "sha256": "8a1c2a2d95840c895ceda1d6ce9b2589cb63836a69580bf750ccd23786a947c4"
+    },
+    {
+      "file": "fire-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a5b3-7891-8ac8-09aee566395c",
+      "set": "S10b",
+      "sha256": "67c20decce1915ee58a42c153a573a289dd5a263836a44497e2e8a60f91c1d4f"
+    },
+    {
+      "file": "fire-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-28bc-7839-a13e-f9d7ed1c8692",
+      "set": "S10b",
+      "sha256": "9236d2afb15e3e9b0d5fc0ff2972f00f4b6ca682bfbb485a987dc9de96021d13"
+    },
+    {
+      "file": "water-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a5c9-7c48-82f1-c06e1054e382",
+      "set": "S10b",
+      "sha256": "4935f4901b10696200d546f4d52b87015407ce95ce12b8b9e981f37cf3331549"
+    },
+    {
+      "file": "water-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-3189-736b-8fff-7ad20f03385a",
+      "set": "S10b",
+      "sha256": "1afb4e951890c99a054199082950b9b00a2532a6e9cb3a768486c81b93a3f57b"
+    },
+    {
+      "file": "lightning-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a5e6-77b8-b06b-8c9ae1242f79",
+      "set": "S10b",
+      "sha256": "29f9a9f2cb4c8f5028a6524b02f350c527463764ffaad0c32e7f33886b457f4c"
+    },
+    {
+      "file": "lightning-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-2bf0-791a-a998-6b3cfb263b0d",
+      "set": "S10b",
+      "sha256": "bb388c8d622a7d8e36dbd50bd92c9f522a6cb5343cfc34fcd428d2b7ebfe5157"
+    },
+    {
+      "file": "psychic-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a60e-74f4-9782-287c47556d5e",
+      "set": "S10b",
+      "sha256": "262a95477cf6dd98a4b72928cdea121640d1c1cd649ffe38716b44c97bcc2240"
+    },
+    {
+      "file": "psychic-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-3005-7ff8-9236-399e80ec6092",
+      "set": "S10b",
+      "sha256": "43b19fdd639701ca3abcc5f59bc0964cb203e29e2764e174ff1a3378cc6def30"
+    },
+    {
+      "file": "fighting-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a628-745d-991a-517f00ee536c",
+      "set": "S10b",
+      "sha256": "41f7d2705d1835dd9f87b4b88445fa93db69b017f9a8843ed4630c7aa00e3a93"
+    },
+    {
+      "file": "fighting-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-2601-7bf3-b9dc-7932ea66ce38",
+      "set": "S10b",
+      "sha256": "5d731e84a599dab82ff20f98fcaa5157f01e8fe550179749d1e2ea309b946553"
+    },
+    {
+      "file": "darkness-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a66e-7b87-965c-1bfb721e5192",
+      "set": "S10b",
+      "sha256": "5ff06f4e784cbcce71de672778cc0e13a8b67db23030a36f3589cb4048c46e1a"
+    },
+    {
+      "file": "darkness-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-23f1-7959-b432-0d2b0869ccc9",
+      "set": "S10b",
+      "sha256": "86f4afd73c4e862c6bf21ec3b66bbc5dc4e2bdb92189e7e7c4ccd9bc8ba9265c"
+    },
+    {
+      "file": "metal-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-a71d-72e4-b187-4e17cd5610f1",
+      "set": "S10b",
+      "sha256": "8629c6c435d14293abaf11443887ab17d748abceaf7a0ae3e2c54bec0721356a"
+    },
+    {
+      "file": "metal-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e72f-2de6-76de-b365-bce145acbbdd",
+      "set": "S10b",
+      "sha256": "56d9c8e6a498827b24d03ff85e4131e8eb4d31b0cc580dceb125d6d9840afc53"
+    },
+    {
+      "file": "s8a-grass-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f4d7-77f5-8ba5-c8ec798ba1b1",
+      "set": "S8a",
+      "sha256": "bcebae2b09a4835e4006dc2f8357dea675cbae1f7d43c6b1429d8199a7ae308c"
+    },
+    {
+      "file": "s8a-grass-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-7ff0-786e-af80-9344f87450d6",
+      "set": "S8a",
+      "sha256": "ec1369f3c828d2f3f0015b59d3b6d53c6ccb7bd0a1f21668efc2fd38edcd7297"
+    },
+    {
+      "file": "s8a-fire-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f4f0-7b6b-a417-b2948efb8284",
+      "set": "S8a",
+      "sha256": "f757ef395e2ca6ee7178205da5dac49cb28c103256dd25b3363b61a0738905fb"
+    },
+    {
+      "file": "s8a-fire-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-7dfe-714d-b6a8-fe50e6027d7a",
+      "set": "S8a",
+      "sha256": "c9d48b8a7e444642428c02b547fafd527d7dc39763d4735cc639294503b729bb"
+    },
+    {
+      "file": "s8a-water-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f510-77f5-afdd-580e4637d21d",
+      "set": "S8a",
+      "sha256": "0a195105bc64d92bffb03e0094c46ff447b0efbd1388768220f6f58133c4be56"
+    },
+    {
+      "file": "s8a-water-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-87d5-736a-a8c3-f41ba1280a7c",
+      "set": "S8a",
+      "sha256": "c3e8902744a6a48ce4197ec2d00bbe812b7894c8a6a1dfb3139a02fd4c78bac9"
+    },
+    {
+      "file": "s8a-lightning-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f541-7e6c-8561-827a0d02e5b8",
+      "set": "S8a",
+      "sha256": "1dc47ac2362ba06a5c40bab8d489840f42edf21d449ac198e3e35952a5d9612e"
+    },
+    {
+      "file": "s8a-lightning-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-81d8-7e40-a64e-b30aceaf8ea2",
+      "set": "S8a",
+      "sha256": "df2ec934bb70d5f5cd17d035c81f4008d461cc0754e76e65d8aac81e1eb7351d"
+    },
+    {
+      "file": "s8a-psychic-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f55f-7d9d-829d-600d3607f148",
+      "set": "S8a",
+      "sha256": "7d90b04c30b0b5dbeda9cbb6c918af6b425bd11981912c550cea3c864554fe14"
+    },
+    {
+      "file": "s8a-psychic-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-85ef-7054-a56d-5357bde67332",
+      "set": "S8a",
+      "sha256": "f0bdd98bffce03fbb2d211dcc7bf47ee1eb0430d98ca523660ca7c701b92d29a"
+    },
+    {
+      "file": "s8a-fighting-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f577-7fa2-b936-26167ff87375",
+      "set": "S8a",
+      "sha256": "24cd71f51a3695c9411cb180d2a6ec5fcfad5c2f9afb715115774cf82b74421a"
+    },
+    {
+      "file": "s8a-fighting-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-7c63-7c0c-a1f2-d03b3c297046",
+      "set": "S8a",
+      "sha256": "9c32921ca25852345a0b479eeefe15fd2502a087c0a598e204fad59a628d412b"
+    },
+    {
+      "file": "s8a-darkness-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f58d-735d-9189-1615d9d6f797",
+      "set": "S8a",
+      "sha256": "2af0a6acce045603a059329f6af851dc4f10d074ccf0a78c10d7d94a27d86853"
+    },
+    {
+      "file": "s8a-darkness-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-79f0-7bb8-a690-00b4e6d4d566",
+      "set": "S8a",
+      "sha256": "8cd9131e87295fa8c9beb94fcfa1922c069a7a4f3b6afa239ba63034ba6e6f20"
+    },
+    {
+      "file": "s8a-metal-collector.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a158f4-f5a2-7fee-926c-3a738e41de12",
+      "set": "S8a",
+      "sha256": "528353fad636e708be7e25d09578527d4693a9b9cc1565b48ac2e052b744d356"
+    },
+    {
+      "file": "s8a-metal-asia.png",
+      "url": "https://cdn.cardstack.my.id/cdn-cgi/image/width=240,format=auto,onerror=redirect/cards/01a0e737-83de-70b8-b8f2-a70db26465e2",
+      "set": "S8a",
+      "sha256": "a25b39a026e152b0cc9e112d40ad1d0519967f0b30477e90a6964845a8780302"
+    },
+    {
+      "file": "promo-19848.png",
+      "url": "https://asia.pokemon-card.com/id/card-img/id00019848.png",
+      "detailUrl": "https://asia.pokemon-card.com/id/card-search/detail/19848/",
+      "set": "M-P",
+      "design": "Champion",
+      "sha256": "8c07a6b798f1a3dc2f9d4455f269683b67dc9d6fa007a9667a8f6a7c1433077a"
+    },
+    {
+      "file": "promo-19849.png",
+      "url": "https://asia.pokemon-card.com/id/card-img/id00019849.png",
+      "detailUrl": "https://asia.pokemon-card.com/id/card-search/detail/19849/",
+      "set": "M-P",
+      "design": "Finalist",
+      "sha256": "44f94fab6933397c5dd366c057a687a2a3930047c1a634ac3dffc33ceb7363fe"
+    },
+    {
+      "file": "promo-19850.png",
+      "url": "https://asia.pokemon-card.com/id/card-img/id00019850.png",
+      "detailUrl": "https://asia.pokemon-card.com/id/card-search/detail/19850/",
+      "set": "M-P",
+      "design": "Top 4",
+      "sha256": "6dd632a1194f1b06071739dc37590d800ad2d5e2fe2623647f5577cd120da610"
+    }
+  ],
+  "distinctPromoSimilarities": [
+    {
+      "first": "19848",
+      "second": "19849",
+      "similarity": 0.915504
+    },
+    {
+      "first": "19848",
+      "second": "19850",
+      "similarity": 0.936084
+    }
+  ]
+}

@@ -196,16 +196,19 @@ func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansi
 	}
 }
 
-// FetchCardImage shares source validation with manual and durable hosting.
+// NewCardImageReader uses the same host allowlists and placeholder checks as hosting.
+func NewCardImageReader() service.CardImageReader { return newClient() }
+
 func (in *Ingester) FetchCardImage(ctx context.Context, card entity.Card) (dto.SourceCardImage, error) {
-	if in.store == nil {
-		return dto.SourceCardImage{}, ungerr.Unknownf("image store is not configured")
-	}
+	return in.client.FetchCardImage(ctx, card)
+}
+
+func (c *client) FetchCardImage(ctx context.Context, card entity.Card) (dto.SourceCardImage, error) {
 	// The upstream address, not Admin metadata ownership, selects its allow-listed host.
-	fetch := in.client.fetchImage
+	fetch := c.fetchImage
 	source := entity.SourcePokemonAsia
 	if u, err := url.Parse(card.SourceImageURL); err == nil && strings.EqualFold(u.Host, logoHost) {
-		fetch = in.client.fetchTCGCollector
+		fetch = c.fetchTCGCollector
 		source = entity.SourceTCGCollector
 	}
 	body, contentType, err := fetch(ctx, card.SourceImageURL)

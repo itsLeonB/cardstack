@@ -4,6 +4,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	crud "github.com/itsLeonB/go-crud"
+	"gorm.io/datatypes"
 )
 
 // CardSourceRecord keeps accepted identity intact when a later observation needs review.
@@ -12,6 +13,10 @@ type CardSourceRecord struct {
 	Source                 string
 	UpstreamID             string
 	ExpansionSetID         uuid.UUID
+	Name                   string
+	Candidates             datatypes.JSONSlice[CardDuplicateCandidate]
+	LocalImageVersion      string
+	LocalImageEvidence     datatypes.JSONSlice[float32]
 	Number                 string
 	ReferenceURL           string
 	CardID                 *uuid.UUID
@@ -26,9 +31,26 @@ type CardSourceRecord struct {
 	Card                   *Card `gorm:"foreignKey:CardID"`
 }
 
+// CardDuplicateCandidate stores review evidence, not an approved identity link.
+type CardDuplicateCandidate struct {
+	CardID               *uuid.UUID `json:"cardId,omitempty"`
+	SourceRecordID       *uuid.UUID `json:"sourceRecordId,omitempty"`
+	Source               string     `json:"source"`
+	UpstreamID           string     `json:"upstreamId"`
+	Number               string     `json:"number"`
+	Name                 string     `json:"name"`
+	ImageURL             string     `json:"imageUrl"`
+	ReferenceURL         string     `json:"referenceUrl"`
+	Reason               string     `json:"reason"`
+	Similarity           *float64   `json:"similarity,omitempty"`
+	ImageVersion         string     `json:"imageVersion"`
+	ComparedImageVersion string     `json:"comparedImageVersion"`
+	Method               string     `json:"method"`
+}
+
 // RoutineWork trusts saved image receipts only for a confirmed, unchanged identity.
 func (record CardSourceRecord) RoutineWork() string {
-	if reason := record.HoldReason(); reason != "" && reason != "metadata-unavailable" {
+	if reason := record.HoldReason(); reason != "" && reason != "metadata-unavailable" && reason != "comparison-image-unavailable" && reason != "comparison-image-failed" {
 		return "review"
 	}
 	confirmed := record.CardID != nil && record.Card != nil && record.Card.ID == *record.CardID && record.AcceptedExpansionSetID != nil && *record.AcceptedExpansionSetID == record.ExpansionSetID && record.Card.ExpansionSetID == record.ExpansionSetID && catalogidentity.CardNumberKey(record.Number) == catalogidentity.CardNumberKey(record.AcceptedNumber) && record.AcceptedNumber != ""

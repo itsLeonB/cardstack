@@ -18,6 +18,12 @@ type IngestCardRequest struct {
 	Observation CardSourceObservation
 }
 
+type CardDuplicateCheck struct {
+	Card   entity.Card
+	Record entity.CardSourceRecord
+	Cards  []entity.Card
+}
+
 type ObserveCollectorRequest struct {
 	ExpansionSetID uuid.UUID
 	Cards          []IngestCardRequest
@@ -34,22 +40,24 @@ type CardSourceListRequest struct {
 }
 
 type CardSourceRecord struct {
-	ID                     uuid.UUID  `json:"id"`
-	Source                 string     `json:"source"`
-	UpstreamID             string     `json:"upstreamId"`
-	ExpansionSetID         uuid.UUID  `json:"expansionSetId"`
-	Number                 string     `json:"number"`
-	ReferenceURL           string     `json:"referenceUrl"`
-	CardID                 *uuid.UUID `json:"cardId,omitempty"`
-	AcceptedNumber         string     `json:"acceptedNumber"`
-	AcceptedExpansionSetID *uuid.UUID `json:"acceptedExpansionSetId,omitempty"`
-	Reason                 string     `json:"reason"`
-	ImageURL               string     `json:"imageUrl"`
-	ImageState             string     `json:"imageState"`
-	ValidatedImageVersion  string     `json:"validatedImageVersion"`
-	HostedImageVersion     string     `json:"hostedImageVersion"`
-	HostedImageKey         string     `json:"hostedImageKey"`
-	Selected               bool       `json:"selected"`
-	Final                  bool       `json:"final"`
-	Work                   string     `json:"work"`
+	ID                     uuid.UUID                       `json:"id"`
+	Source                 string                          `json:"source"`
+	UpstreamID             string                          `json:"upstreamId"`
+	ExpansionSetID         uuid.UUID                       `json:"expansionSetId"`
+	Name                   string                          `json:"name"`
+	Candidates             []entity.CardDuplicateCandidate `json:"candidates"`
+	Number                 string                          `json:"number"`
+	ReferenceURL           string                          `json:"referenceUrl"`
+	CardID                 *uuid.UUID                      `json:"cardId,omitempty"`
+	AcceptedNumber         string                          `json:"acceptedNumber"`
+	AcceptedExpansionSetID *uuid.UUID                      `json:"acceptedExpansionSetId,omitempty"`
+	Reason                 string                          `json:"reason"`
+	ImageURL               string                          `json:"imageUrl"`
+	ImageState             string                          `json:"imageState"`
+	ValidatedImageVersion  string                          `json:"validatedImageVersion"`
+	HostedImageVersion     string                          `json:"hostedImageVersion"`
+	HostedImageKey         string                          `json:"hostedImageKey"`
+	Selected               bool                            `json:"selected"`
+	Final                  bool                            `json:"final"`
+	Work                   string                          `json:"work"`
 }

@@ -127,7 +127,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	// Legacy keys are not receipts. Retryable records and review-only records can have no Card.
 	legacy := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Legacy", Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, ImageKey: "legacy-key", Raw: "legacy raw"}
 	require.NoError(t, api.db.Create(&legacy).Error)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
 	for _, item := range []struct {
 		id, number string
 		review     bool
@@ -158,7 +158,12 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	}
 	assert.Equal(t, "legacy raw", api.cardRow(t, legacy.ID).Raw)
 
-	collector, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "005", Name: "Collector", Category: "Pokémon", SourceImageURL: "https://static.tcgcollector.com/fixture/collector-image-v1"}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100", ReferenceURL: "https://www.tcgcollector.com/cards/1/fixture"}})
+	// Hosting starts with a confirmed link; duplicate-review tests own new cross-source admission.
+	confirmed := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "005", Name: "Collector", Category: "Pokémon", SourceImageURL: "https://static.tcgcollector.com/fixture/collector-image-v1", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector}
+	require.NoError(t, api.db.Create(&confirmed).Error)
+	confirmedSource := entity.CardSourceRecord{ExpansionSetID: set.ID, Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100", CardID: &confirmed.ID, AcceptedExpansionSetID: &set.ID, AcceptedNumber: "005/100"}
+	require.NoError(t, api.db.Create(&confirmedSource).Error)
+	collector, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: confirmed, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100", ReferenceURL: "https://www.tcgcollector.com/cards/1/fixture"}})
 	require.NoError(t, err)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(assert.AnError).Once()
 	imageService := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))

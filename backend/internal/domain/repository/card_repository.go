@@ -53,7 +53,7 @@ func (r *cardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	query := db.Select("id", "local_id", "created_by").Where("expansion_set_id = ?", setID)
+	query := db.Select("id", "expansion_set_id", "local_id", "name", "created_by", "source_image_url", "image_version", "image_key").Where("expansion_set_id = ?", setID)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}

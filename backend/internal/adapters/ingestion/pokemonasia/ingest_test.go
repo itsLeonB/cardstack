@@ -209,7 +209,7 @@ func TestIngester_UpsertCard_KeepsAdminAndAsiaMetadata(t *testing.T) {
 			require.NoError(t, err)
 
 			hand := mapCard(cardDetail{LocalID: "001", Name: "Hand", Category: categoryTrainer}, set.ID, rarityID, "", nil)
-			hand.CreatedBy, hand.UpdatedBy = source, source
+			hand.CreatedBy, hand.UpdatedBy = entity.SourcePokemonAsia, source
 			hand.ImageKey = "cards/hand"
 			owned, err := in.cards.Insert(ctx, hand)
 			require.NoError(t, err)

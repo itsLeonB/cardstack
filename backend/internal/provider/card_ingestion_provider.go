@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
@@ -8,5 +9,5 @@ import (
 )
 
 func ProvideCardIngestionService(ds *DataSources) service.CardIngestionService {
-	return service.NewCardIngestionService(crud.NewTransactor(ds.Gorm), crud.NewRepository[entity.ExpansionSet](ds.Gorm), repository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](ds.Gorm)))
+	return service.NewCardIngestionService(crud.NewTransactor(ds.Gorm), crud.NewRepository[entity.ExpansionSet](ds.Gorm), repository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](ds.Gorm)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](ds.Gorm))
 }

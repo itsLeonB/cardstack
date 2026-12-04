@@ -17,6 +17,11 @@ type CardImageHost interface {
 	StoreCardImage(context.Context, dto.SourceCardImage) error
 }
 
+// CardImageReader validates source images without hosting them.
+type CardImageReader interface {
+	FetchCardImage(context.Context, entity.Card) (dto.SourceCardImage, error)
+}
+
 type CatalogImageService struct {
 	tx      crud.Transactor
 	cards   repository.CardRepository

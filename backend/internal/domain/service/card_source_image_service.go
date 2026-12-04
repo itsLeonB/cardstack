@@ -116,6 +116,11 @@ func (s *cardImageService) saveSourceImage(ctx context.Context, req dto.CardSour
 			if baseline == "" && current.UpstreamImageURL == record.ImageURL {
 				baseline = current.UpstreamImageVersion
 			}
+			local, err := localImageEvidence(image.Body)
+			if err != nil {
+				return err
+			}
+			currentSource.LocalImageVersion, currentSource.LocalImageEvidence = localEvidenceModel+":"+image.Version, local
 			currentSource.ValidatedImageVersion = image.Version
 			if currentSource.HostedImageVersion == image.Version && currentSource.HostedImageKey != "" {
 				currentSource.ImageState = "hosted"

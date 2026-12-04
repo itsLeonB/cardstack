@@ -1,0 +1,161 @@
+import { useQuery } from "@tanstack/react-query"
+import { Button } from "@/components/ui/button"
+import { listAdminCardSourceRecords } from "@/generated/endpoints/admin/admin"
+import type {
+  CardSourceRecord,
+  CardDuplicateCandidate,
+} from "@/generated/models"
+
+function sourceName(source: string) {
+  if (source === "pokemon-asia") return "Asia"
+  if (source === "tcgcollector") return "Collector"
+  return source
+}
+
+function httpsURL(value?: string) {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function Evidence({
+  evidence,
+}: {
+  evidence: CardSourceRecord | CardDuplicateCandidate
+}) {
+  const label = `${sourceName(evidence.source)} ${evidence.number}: ${evidence.name}`
+  const image = httpsURL(evidence.imageUrl)
+  const reference = httpsURL(evidence.referenceUrl)
+  const sourceHost =
+    evidence.source === "pokemon-asia"
+      ? "asia.pokemon-card.com"
+      : evidence.source === "tcgcollector"
+        ? "www.tcgcollector.com"
+        : ""
+  return (
+    <figure className="flex min-w-0 flex-col gap-2">
+      <figcaption className="font-medium">{label}</figcaption>
+      {image ? (
+        <img
+          src={image.href}
+          alt={label}
+          width={240}
+          height={336}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="max-w-full object-contain"
+        />
+      ) : (
+        <p>Image unavailable.</p>
+      )}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dt>Source ID</dt>
+        <dd className="break-all">{evidence.upstreamId}</dd>
+        <dt>Printed number</dt>
+        <dd>{evidence.number}</dd>
+        <dt>Reason</dt>
+        <dd className="break-words">{evidence.reason}</dd>
+      </dl>
+      {reference?.hostname === sourceHost ? (
+        <a
+          href={reference.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-foreground underline"
+        >
+          Source page: {sourceName(evidence.source)} {evidence.upstreamId}
+        </a>
+      ) : null}
+    </figure>
+  )
+}
+
+export function CardMatchReviews({ setId }: { setId: string }) {
+  const query = useQuery({
+    queryKey: ["card-source-records", setId],
+    queryFn: async ({ signal }) => {
+      const response = await listAdminCardSourceRecords(
+        { expansionSetId: setId },
+        { signal }
+      )
+      if (response.status !== 200)
+        throw new Error("Could not load Card Match Reviews.")
+      return response.data.data
+    },
+  })
+  const pending =
+    query.data?.filter((record) => record.reason || !record.cardId) ?? []
+  const reviewCount = pending.filter(
+    (record) => record.work === "review"
+  ).length
+
+  return (
+    <section aria-label="Card Match Reviews" className="flex flex-col gap-4">
+      <h3 className="text-lg font-medium">Card Match Reviews</h3>
+      <p>
+        Read-only evidence for this Expansion Set. Held records do not create
+        Cards or stop unrelated work. Review decisions and merges are not
+        available here.
+      </p>
+      {query.isPending ? (
+        <p role="status">Loading Card Match Reviews...</p>
+      ) : query.isError ? (
+        <p role="alert">Could not load Card Match Reviews.</p>
+      ) : (
+        <>
+          <p role="status">
+            {pending.length} pending records: {reviewCount} for review,{" "}
+            {pending.length - reviewCount} awaiting retry.
+          </p>
+          {pending.length === 0 ? (
+            <p>No pending source records in this set.</p>
+          ) : (
+            <ul className="flex flex-col gap-6">
+              {pending.map((record) => (
+                <li
+                  key={record.id}
+                  className="flex flex-col gap-4 rounded-lg border p-4"
+                >
+                  <p className="font-medium">
+                    {record.work === "review"
+                      ? "Awaiting Admin review"
+                      : "Awaiting comparison or metadata retry"}
+                  </p>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <Evidence evidence={record} />
+                    <div className="flex flex-col gap-4">
+                      {record.candidates?.length ? (
+                        record.candidates.map((candidate, index) => (
+                          <Evidence
+                            key={`${candidate.source}-${candidate.upstreamId}-${index}`}
+                            evidence={candidate}
+                          />
+                        ))
+                      ) : (
+                        <p>No likely candidate evidence is available yet.</p>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={query.isFetching}
+        onClick={() => void query.refetch()}
+      >
+        {query.isError ? "Retry reviews" : "Refresh reviews"}
+      </Button>
+    </section>
+  )
+}
