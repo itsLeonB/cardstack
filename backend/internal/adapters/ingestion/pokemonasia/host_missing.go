@@ -17,16 +17,11 @@ import (
 // hostMissingBatchSize bounds how many card rows are held in memory at once.
 const hostMissingBatchSize = 200
 
-// hostMissingWhere selects rows that have a source address but no hosted key.
-const hostMissingWhere = "image_key = '' AND source_image_url <> ''"
+// Include linked Cards with a working fallback so the preferred source can replace it safely.
+const hostMissingWhere = "((image_key = '' AND source_image_url <> '') OR EXISTS (SELECT 1 FROM card_source_records s WHERE s.card_id = cards.id AND s.reason = ''))"
 
-// HostMissingImages copies the image of every Expansion Set and card that has
-// a source address but no hosted key into the object store, without crawling
-// the source site. It is the backfill for rows ingested before hosting existed,
-// and it shares the ingester's download rules and failure handling: a failed
-// row keeps an empty key, is recorded in Summary.Failures, and does not abort
-// the run, so re-running retries it. A non-empty setFilter limits the run to
-// the Expansion Set with that site code. It needs an object store.
+// hostMissingImages hosts missing assets and repairs linked Card images without crawling source pages.
+// Failed rows keep their working images and remain retryable. setFilter limits the run to one set code.
 func (in *Ingester) hostMissingImages(ctx context.Context, setFilter string) (Summary, error) {
 	if in.store == nil {
 		return Summary{}, errors.New("an object store is required to host images (set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)")
@@ -154,7 +149,7 @@ func (in *Ingester) hostMissingCards(ctx context.Context, setIDs []uuid.UUID, se
 			return nil
 		}
 		for _, card := range batch {
-			in.hostCardImage(ctx, card, setCodes[card.ExpansionSetID], card.LocalID)
+			in.hostCardImage(ctx, card, setCodes[card.ExpansionSetID], card.LocalID, "")
 		}
 		cursor = batch[len(batch)-1].ID
 		done += len(batch)

@@ -30,7 +30,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 		return nil, err
 	}
 	embeddings := service.NewEmbeddingService(repository.NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db)), embedder, embeddingadapter.NewHTTPImageFetcher(), mapper.NewImageHost(config.Global.BaseURL), config.Global.Model)
-	images := service.NewCatalogImageService(crud.NewTransactor(db), crud.NewRepository[entity.Card](db), source)
+	images := service.NewCatalogImageService(crud.NewTransactor(db), crud.NewRepository[entity.Card](db), source, crud.NewRepository[entity.CardSourceRecord](db))
 	assets := service.NewCatalogAssetService(crud.NewTransactor(db), crud.NewRepository[entity.Series](db), crud.NewRepository[entity.ExpansionSet](db), service.NewAssetImageService(store, imagetool.Resize), source)
 	return []Step{
 		{Name: "ingest-asia", Run: func(ctx context.Context) error {

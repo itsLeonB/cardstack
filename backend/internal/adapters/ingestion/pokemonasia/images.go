@@ -131,7 +131,11 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", &objectstore.ImageError{Message: fmt.Sprintf("unexpected status %d for image", resp.StatusCode), Permanent: resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
+		state := ""
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+			state = "missing"
+		}
+		return nil, "", &objectstore.ImageError{State: state, Message: fmt.Sprintf("unexpected status %d for image", resp.StatusCode), Permanent: resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	if resp.ContentLength > maxImageBytes {
 		return nil, "", &objectstore.ImageError{Message: "image exceeds the size limit", Permanent: true}
@@ -147,7 +151,7 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 
 	contentType := http.DetectContentType(body)
 	if !allowedImageTypes[contentType] {
-		return nil, "", &objectstore.ImageError{Message: "content is not a supported image", Permanent: true}
+		return nil, "", &objectstore.ImageError{Message: "content is not a supported image", Permanent: true, State: "invalid"}
 	}
 	return body, contentType, nil
 }
@@ -171,16 +175,20 @@ func (in *Ingester) hostImage(ctx context.Context, fetch imageFetcher, key, sour
 	return nil
 }
 
-// hostCardImage hosts card's image unless it is already hosted, has no source
-// address, or hosting is off. A failure is recorded and swallowed: the key
-// stays empty so the API serves no image and a later run retries.
-func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansionCode, siteCardID string) {
+// A source filter keeps manual ingestion source-limited; catalog hosting can use all confirmed links.
+// Failures preserve the working image and remain in the ingestion summary.
+func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansionCode, siteCardID, source string) {
 	if in.store == nil {
 		return
 	}
+	db, err := in.cards.GetGormInstance(ctx)
+	if err != nil {
+		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID, Stage: "hosting card image", Err: err})
+		return
+	}
 	row, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: card.ID}}})
-	if err == nil && !row.IsZero() && row.ImageKey == "" && row.UpdatedBy != entity.SourceAdmin {
-		_, err = service.NewCardImageService(in.transactor, in.cards, in).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID})
+	if err == nil && !row.IsZero() && row.UpdatedBy != entity.SourceAdmin {
+		_, err = service.NewCardImageService(in.transactor, in.cards, in, crud.NewRepository[entity.CardSourceRecord](db)).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID, Source: source})
 	}
 	if err != nil {
 		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID, Stage: "hosting card image", Err: err})
@@ -194,15 +202,20 @@ func (in *Ingester) FetchCardImage(ctx context.Context, card entity.Card) (dto.S
 	}
 	// The upstream address, not Admin metadata ownership, selects its allow-listed host.
 	fetch := in.client.fetchImage
+	source := entity.SourcePokemonAsia
 	if u, err := url.Parse(card.SourceImageURL); err == nil && strings.EqualFold(u.Host, logoHost) {
 		fetch = in.client.fetchTCGCollector
+		source = entity.SourceTCGCollector
 	}
 	body, contentType, err := fetch(ctx, card.SourceImageURL)
 	if err != nil {
 		return dto.SourceCardImage{}, err
 	}
+	if err := validateCardImage(body, card.SourceImageURL); err != nil {
+		return dto.SourceCardImage{}, err
+	}
 	version := fmt.Sprintf("%x", sha256.Sum256(body))
-	return dto.SourceCardImage{Body: body, ContentType: contentType, Version: version, Key: cardImageKey(card.ID) + "/" + version}, nil
+	return dto.SourceCardImage{Source: source, Body: body, ContentType: contentType, Version: version, Key: cardImageKey(card.ID) + "/" + version}, nil
 }
 
 func (in *Ingester) StoreCardImage(ctx context.Context, image dto.SourceCardImage) error {

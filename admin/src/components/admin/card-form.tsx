@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { CardImageReadiness } from "@/components/admin/card-image-readiness"
 import {
   SELECT_CLASS,
   flattenSets,
@@ -115,6 +116,7 @@ interface Saved {
  * confirmed image stays out of the catalog until one is uploaded.
  */
 export function CardForm() {
+  const queryClient = useQueryClient()
   const series = useQuery(getListCatalogSeriesQueryOptions())
   const rarities = useQuery(getListCatalogRaritiesQueryOptions())
 
@@ -325,6 +327,9 @@ export function CardForm() {
 
     upload.mutate(file, {
       onSuccess: () => {
+        void queryClient.invalidateQueries({
+          queryKey: ["card-source-records", setId],
+        })
         setUploaded(`${setCode} ${number}`)
         picked.current++
         setFile(null)
@@ -446,6 +451,8 @@ export function CardForm() {
           </Field>
         </FieldGroup>
       </form>
+
+      {existing && <CardImageReadiness setId={setId} cardId={existing.id} />}
 
       <form onSubmit={handleUpload} noValidate aria-label="Card image">
         <FieldGroup>

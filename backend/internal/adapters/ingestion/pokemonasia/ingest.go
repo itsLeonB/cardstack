@@ -529,7 +529,7 @@ func (in *Ingester) ingestCard(ctx context.Context, expansionCode string, item d
 		return err
 	}
 	if !saved.IsZero() {
-		in.hostCardImage(ctx, saved, expansionCode, item.Observation.UpstreamID)
+		in.hostCardImage(ctx, saved, expansionCode, item.Observation.UpstreamID, entity.SourcePokemonAsia)
 	}
 	return nil
 }

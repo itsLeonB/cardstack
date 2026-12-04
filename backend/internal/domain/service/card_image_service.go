@@ -15,13 +15,14 @@ type CardImageService interface {
 	Refresh(context.Context, dto.CardImageRefresh) (dto.CardImageResult, error)
 }
 type cardImageService struct {
-	tx    crud.Transactor
-	cards crud.Repository[entity.Card]
-	host  CardImageHost
+	tx      crud.Transactor
+	cards   crud.Repository[entity.Card]
+	host    CardImageHost
+	sources crud.Repository[entity.CardSourceRecord]
 }
 
-func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost) CardImageService {
-	return &cardImageService{tx, cards, host}
+func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost, sources crud.Repository[entity.CardSourceRecord]) CardImageService {
+	return &cardImageService{tx, cards, host, sources}
 }
 func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh) (dto.CardImageResult, error) {
 	if req.CardID == uuid.Nil {
@@ -60,12 +61,22 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		}
 	}
 	out := dto.CardImageResult{State: "skipped", Warning: "Upstream content is unchanged.", ImageVersion: card.ImageVersion, UpstreamVersion: card.UpstreamImageVersion}
-	if card.IsZero() || card.SourceImageURL == "" {
+	if card.IsZero() {
 		out.Warning = "Card or upstream image is no longer available."
 		return out, nil
 	}
 	if card.ImageUploadPending {
 		out.State, out.Warning = "warning", "Admin image upload is pending; the current image was preserved."
+		return out, nil
+	}
+	records, err := s.sources.FindAll(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{CardID: &card.ID}})
+	if err != nil {
+		return out, err
+	}
+	if len(records) > 0 {
+		return s.refreshSources(ctx, card, records, req.Source)
+	}
+	if card.SourceImageURL == "" {
 		return out, nil
 	}
 	image, err := s.host.FetchCardImage(ctx, card)

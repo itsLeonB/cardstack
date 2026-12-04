@@ -717,7 +717,22 @@
           "expansionSetId": {
             "type": "string"
           },
+          "final": {
+            "type": "boolean"
+          },
+          "hostedImageKey": {
+            "type": "string"
+          },
+          "hostedImageVersion": {
+            "type": "string"
+          },
           "id": {
+            "type": "string"
+          },
+          "imageState": {
+            "type": "string"
+          },
+          "imageUrl": {
             "type": "string"
           },
           "number": {
@@ -729,10 +744,16 @@
           "referenceUrl": {
             "type": "string"
           },
+          "selected": {
+            "type": "boolean"
+          },
           "source": {
             "type": "string"
           },
           "upstreamId": {
+            "type": "string"
+          },
+          "validatedImageVersion": {
             "type": "string"
           }
         },
@@ -744,7 +765,14 @@
           "number",
           "referenceUrl",
           "acceptedNumber",
-          "reason"
+          "reason",
+          "imageUrl",
+          "imageState",
+          "validatedImageVersion",
+          "hostedImageVersion",
+          "hostedImageKey",
+          "selected",
+          "final"
         ],
         "type": "object"
       },

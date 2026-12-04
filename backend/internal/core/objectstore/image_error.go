@@ -6,6 +6,7 @@ import "time"
 // Message is safe to show; do not put addresses or response bodies in it.
 type ImageError struct {
 	Message    string
+	State      string
 	Permanent  bool
 	RetryAfter time.Duration
 	Cause      error

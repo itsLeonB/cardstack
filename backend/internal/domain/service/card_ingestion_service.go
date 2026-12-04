@@ -55,6 +55,9 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 			record.Source, record.UpstreamID = observation.Source, observation.UpstreamID
 		}
 		record.ExpansionSetID, record.Number, record.ReferenceURL = set.ID, observation.Number, observation.ReferenceURL
+		if record.ImageURL != card.SourceImageURL {
+			record.ImageURL, record.ImageState, record.ValidatedImageVersion = card.SourceImageURL, "unknown", ""
+		}
 		var target entity.Card
 		reason := record.HoldReason()
 		if record.CardID != nil {
@@ -222,7 +225,7 @@ func (s *cardIngestionService) ObserveCollector(ctx context.Context, req dto.Obs
 		if err != nil {
 			return err
 		}
-		records, err := s.sources.FindAll(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{Source: entity.SourceTCGCollector, ExpansionSetID: set.ID}})
+		records, err := s.sources.ListCollectorObservations(ctx, set.ID)
 		if err != nil {
 			return err
 		}
@@ -239,7 +242,7 @@ func (s *cardIngestionService) ObserveCollector(ctx context.Context, req dto.Obs
 				return ungerr.ValidationError("Collector observation has another Source")
 			}
 			record, known := bySource[item.Observation.UpstreamID]
-			unchanged := known && record.Number == item.Observation.Number && record.ReferenceURL == item.Observation.ReferenceURL
+			unchanged := known && record.Number == item.Observation.Number && record.ReferenceURL == item.Observation.ReferenceURL && record.ImageURL == item.Card.SourceImageURL
 			if unchanged && record.Reason != "" {
 				continue
 			}

@@ -44,4 +44,11 @@ type CardSourceRecord struct {
 	AcceptedNumber         string     `json:"acceptedNumber"`
 	AcceptedExpansionSetID *uuid.UUID `json:"acceptedExpansionSetId,omitempty"`
 	Reason                 string     `json:"reason"`
+	ImageURL               string     `json:"imageUrl"`
+	ImageState             string     `json:"imageState"`
+	ValidatedImageVersion  string     `json:"validatedImageVersion"`
+	HostedImageVersion     string     `json:"hostedImageVersion"`
+	HostedImageKey         string     `json:"hostedImageKey"`
+	Selected               bool       `json:"selected"`
+	Final                  bool       `json:"final"`
 }

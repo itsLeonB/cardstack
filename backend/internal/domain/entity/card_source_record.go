@@ -17,6 +17,12 @@ type CardSourceRecord struct {
 	AcceptedNumber         string
 	AcceptedExpansionSetID *uuid.UUID
 	Reason                 string
+	ImageURL               string
+	ImageState             string `gorm:"default:unknown"`
+	ValidatedImageVersion  string
+	HostedImageVersion     string
+	HostedImageKey         string
+	Card                   *Card `gorm:"foreignKey:CardID"`
 }
 
 func (record CardSourceRecord) HoldReason() string {

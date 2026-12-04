@@ -85,6 +85,7 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
           },
         })
       }
+      if (path === "/admin/card-source-records") return json(200, { data: [] })
       if (path === "/catalog/rarities") {
         return json(200, {
           data: [{ id: "r-2", code: "RR", name: "Double Rare" }],
