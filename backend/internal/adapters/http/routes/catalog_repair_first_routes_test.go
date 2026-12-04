@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -35,6 +36,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 		{name: "working Collector fallback", workingImage: true},
 		{name: "missing Collector image"},
 		{name: "partial discovery keeps repairs", workingImage: true, failedDetail: true},
+		{name: "Asia outage keeps completed Collector image repair", mode: "fallback-outage"},
 		{name: "retains Collector fallback when Asia is absent", workingImage: true, mode: "fallback"},
 		{name: "missing image tries Asia then Collector", mode: "fallback"},
 		{name: "Asia without image falls back to Collector", workingImage: true, mode: "asia-missing"},
@@ -100,6 +102,10 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				switch {
 				case strings.HasPrefix(r.URL.Path, "/fixture/"):
 					if r.URL.Path == "/fixture/asia-102" {
+						if tc.mode == "fallback-outage" {
+							w.WriteHeader(http.StatusServiceUnavailable)
+							return
+						}
 						if tc.mode == "fallback" || tc.mode == "asia-missing" {
 							w.WriteHeader(http.StatusNotFound)
 							return
@@ -132,7 +138,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				case strings.Contains(r.URL.Path, "/list/") && r.URL.Query().Get("pageNo") == "1":
 					first := collectorFixture(t, "catalog-asia-list.html")
 					response = first + strings.ReplaceAll(first, "/101/", "/102/")
-					if !tc.workingImage {
+					if !tc.workingImage && tc.mode != "fallback-outage" {
 						response += strings.ReplaceAll(first, "/101/", "/104/")
 					}
 					if tc.failedDetail {
@@ -173,7 +179,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 
 				if strings.Contains(url, "/sets/1/fixture") {
 					listing := collectorFixtureList(t, []string{"002/100"}, "v1")
-					if !tc.workingImage && tc.mode != "fallback" {
+					if !tc.workingImage && tc.mode != "fallback" && tc.mode != "fallback-outage" {
 						listing = strings.ReplaceAll(listing, "https://static.tcgcollector.com/fixture/collector-image-v1", "")
 					}
 					return []byte(listing), nil
@@ -202,7 +208,11 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				require.True(t, run.Admitted)
 				lastID = run.Run.ID
 				worker.Wait()
-				if tc.failedDetail {
+				if tc.failedDetail || tc.mode == "fallback-outage" {
+					if tc.mode == "fallback-outage" {
+						assert.Equal(t, 1, catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.Outcomes.ImageRepairs)
+						assert.NotEmpty(t, api.cardRow(t, card.ID).ImageKey, "successful fallback must persist despite the Asia error")
+					}
 					require.Equal(t, "failed", catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.State)
 					assert.Equal(t, entity.SourcePokemonAsia, api.cardRow(t, card.ID).UpdatedBy, "one failed detail must not discard safe repairs")
 					evidence := sourceEvidence(t, api, c.bearerHeader, set.ID)
@@ -347,6 +357,9 @@ func TestCatalogManualSourceRunsKeepTheirScope(t *testing.T) {
 			require.NoError(t, api.db.Create(&set).Error)
 			require.NoError(t, api.db.Model(&set).Update("published", false).Error)
 			card := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Admin Card", Category: "Pokémon", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceAdmin, ImageKey: "working-collector", SourceImageURL: "https://static.tcgcollector.com/fixture/collector-image-v1"}
+			if source == entity.SourcePokemonAsia {
+				card.UpdatedBy = entity.SourcePokemonAsia
+			}
 			require.NoError(t, api.db.Create(&card).Error)
 			for _, record := range []entity.CardSourceRecord{
 				{Source: entity.SourcePokemonAsia, UpstreamID: "101", ImageURL: "https://asia.pokemon-card.com/fixture/asia-101"},
@@ -356,18 +369,20 @@ func TestCatalogManualSourceRunsKeepTheirScope(t *testing.T) {
 				record.AcceptedExpansionSetID, record.AcceptedNumber = &set.ID, record.Number
 				require.NoError(t, api.db.Create(&record).Error)
 			}
-			requests := 0
+			var requests, details, imageRequests atomic.Int32
 			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, entity.SourcePokemonAsia, source, "Collector-only runs must not invoke Asia")
 				assert.Equal(t, "asia.pokemon-card.com", r.Host, "Asia-only runs must not use Collector image fallback")
-				requests++
+				requests.Add(1)
 				if strings.HasPrefix(r.URL.Path, "/fixture/") {
+					imageRequests.Add(1)
 					w.WriteHeader(http.StatusNotFound)
 					return
 				}
 				body := ""
 				switch {
 				case strings.Contains(r.URL.Path, "/detail/"):
+					details.Add(1)
 					body = collectorFixture(t, "catalog-asia-card.html")
 				case r.URL.Query().Get("pageNo") == "1" && strings.Contains(r.URL.Path, "/list/"):
 					body = collectorFixture(t, "catalog-asia-list.html")
@@ -383,11 +398,13 @@ func TestCatalogManualSourceRunsKeepTheirScope(t *testing.T) {
 				t.Cleanup(func() { http.DefaultClient = oldClient })
 				in := pokemonasia.NewIngester(api.db, api.store)
 				for _, code := range []string{"NO-SUCH-SET", "AS4D"} {
-					summary, err := in.Run(t.Context(), "not a source Series", code)
+					summary, err := in.Run(t.Context(), "", code)
 					require.NoError(t, err)
 					require.Empty(t, summary.Failures)
 				}
-				assert.Positive(t, requests)
+				assert.Positive(t, requests.Load())
+				assert.Equal(t, int32(1), details.Load(), "the matching set must reach source-detail ingestion")
+				assert.Positive(t, imageRequests.Load(), "the matching Card must reach source-limited image work")
 			} else {
 				pages := mocks.NewMockPageSource(t)
 				pages.EXPECT().Fetch(mock.Anything, "https://www.tcgcollector.com/sets/id").Return([]byte(collectorFixture(t, "catalog-collector-sets.html")), nil)
@@ -403,7 +420,7 @@ func TestCatalogManualSourceRunsKeepTheirScope(t *testing.T) {
 					sf, cf := report.Failures()
 					require.Zero(t, sf+cf)
 				}
-				assert.Zero(t, requests)
+				assert.Zero(t, requests.Load())
 			}
 			after := api.cardRow(t, card.ID)
 			assert.Equal(t, card.Name, after.Name)

@@ -51,13 +51,13 @@ func (s *CatalogImageService) Repair(ctx context.Context) (int, error) {
 			return repaired, err
 		}
 		result, err := NewCardImageService(s.tx, s.cards, s.host, s.sources).Refresh(ctx, dto.CardImageRefresh{CardID: card.ID})
+		if result.State == "success" {
+			repaired++
+		}
 		if err != nil {
 			failures = errors.Join(failures, err)
 			logger.Errorf("[%d/%d] card image failed", i+1, len(cards))
 			continue
-		}
-		if result.State == "success" {
-			repaired++
 		}
 		logger.Infof("[%d/%d] Card %s: %s", i+1, len(cards), card.ID, result.State)
 	}
