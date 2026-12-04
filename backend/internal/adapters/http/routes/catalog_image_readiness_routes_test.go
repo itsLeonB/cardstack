@@ -86,9 +86,9 @@ func TestCatalogImageReadinessKeepsFallbackUntilAsiaHostingSucceeds(t *testing.T
 		assert.NoError(t, writeErr)
 	})
 	host := pokemonasia.NewIngester(api.db, api.store)
-	images := service.NewCatalogImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, crud.NewRepository[entity.CardSourceRecord](api.db))
+	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	// Source-limited ingestion must not gain Collector access from the shared image policy.
-	_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, crud.NewRepository[entity.CardSourceRecord](api.db)).Refresh(t.Context(), dto.CardImageRefresh{CardID: saved.Card.ID, Source: entity.SourcePokemonAsia})
+	_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: saved.Card.ID, Source: entity.SourcePokemonAsia})
 	require.NoError(t, err)
 	require.Empty(t, api.cardRow(t, saved.Card.ID).ImageKey)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", collectorBody).Return(nil).Once()
@@ -183,7 +183,7 @@ func TestCatalogImageReadinessRejectsUnprovenAsiaImages(t *testing.T) {
 				_, writeErr := w.Write(tc.body)
 				assert.NoError(t, writeErr)
 			})
-			images := service.NewCatalogImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), crud.NewRepository[entity.CardSourceRecord](api.db))
+			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 			err = images.Refresh(t.Context())
 			if tc.state == "fetch-failed" {
 				require.Error(t, err)
@@ -226,7 +226,7 @@ func TestCatalogLinkedImageWorkPreservesConcurrentAdminUpload(t *testing.T) {
 			if stage == "PUT" {
 				api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).RunAndReturn(func(context.Context, string, string, []byte) error { close(entered); <-release; return nil }).Once()
 			}
-			images := service.NewCatalogImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), crud.NewRepository[entity.CardSourceRecord](api.db))
+			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 			done := make(chan error, 1)
 			go func() { done <- images.Refresh(t.Context()) }()
 			select {

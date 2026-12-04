@@ -158,8 +158,24 @@ func (in *Ingester) hostMissingCards(ctx context.Context, setIDs []uuid.UUID, se
 	return nil
 }
 
-// hostSetLogos hosts each set's logo in its own pass after the covers, with one log line per set.
-// Its failures land in the same list as the covers', so the run's exit status reflects them too.
+// HostSetLogos keeps set assets independent of routine Card image selection.
+func (in *Ingester) HostSetLogos(ctx context.Context) error {
+	if in.store == nil {
+		return ungerr.Unknown("An object store is required to host set logos")
+	}
+	sets, err := in.listSets(ctx, "")
+	if err != nil {
+		return err
+	}
+	before := in.failureCount()
+	in.hostSetLogos(ctx, sets)
+	if in.failureCount() != before {
+		return ungerr.Unknown("Set logo hosting has failures; completed rows were kept")
+	}
+	return ctx.Err()
+}
+
+// hostSetLogos records asset failures in the same summary as Card image work.
 func (in *Ingester) hostSetLogos(ctx context.Context, sets []entity.ExpansionSet) {
 	for i, set := range sets {
 		switch {

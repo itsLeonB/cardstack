@@ -419,7 +419,6 @@ func (in *Ingester) setCards(
 	}
 
 	known := map[string]dto.CardSourceRecord{}
-	finalCards := map[uuid.UUID]bool{}
 	if matched {
 		records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
 		if err != nil {
@@ -430,9 +429,6 @@ func (in *Ingester) setCards(
 			seen[card.TCGCollectorID] = true
 		}
 		for _, record := range records {
-			if record.Final && record.CardID != nil {
-				finalCards[*record.CardID] = true
-			}
 			if record.Source != entity.SourceTCGCollector || record.ExpansionSetID != set.ID {
 				continue
 			}
@@ -472,7 +468,7 @@ func (in *Ingester) setCards(
 	for _, card := range listed {
 		key := catalogidentity.CardNumberKey(card.Number)
 		record, knownSource := known[card.TCGCollectorID]
-		if knownSource && ((record.CardID != nil && finalCards[*record.CardID]) || record.Work != "unfinished") {
+		if knownSource && record.Work != "unfinished" {
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: %s", card.TCGCollectorID, record.Work))
 			continue
 		}

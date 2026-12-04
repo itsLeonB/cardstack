@@ -2,6 +2,7 @@ package catalogrunner
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	embeddingadapter "github.com/itsLeonB/cardstack/backend/internal/adapters/embedding"
@@ -30,7 +31,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 		return nil, err
 	}
 	embeddings := service.NewEmbeddingService(repository.NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db)), embedder, embeddingadapter.NewHTTPImageFetcher(), mapper.NewImageHost(config.Global.BaseURL), config.Global.Model)
-	images := service.NewCatalogImageService(crud.NewTransactor(db), crud.NewRepository[entity.Card](db), source, crud.NewRepository[entity.CardSourceRecord](db))
+	images := service.NewCatalogImageService(crud.NewTransactor(db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), source, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)))
 	assets := service.NewCatalogAssetService(crud.NewTransactor(db), crud.NewRepository[entity.Series](db), crud.NewRepository[entity.ExpansionSet](db), service.NewAssetImageService(store, imagetool.Resize), source)
 	return []Step{
 		{Name: "ingest-asia", Run: func(ctx context.Context) error {
@@ -53,7 +54,9 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 			}
 			return ctx.Err()
 		}},
-		{Name: "host-images", Run: images.Refresh},
+		{Name: "host-images", Run: func(ctx context.Context) error {
+			return errors.Join(source.HostSetLogos(ctx), images.Refresh(ctx))
+		}},
 		{Name: "host-assets", Run: assets.Host},
 		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
 			summary, err := embeddings.SubmitCatalog(ctx, dto.SubmitCatalogRequest{})

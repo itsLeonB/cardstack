@@ -14,6 +14,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
@@ -188,7 +189,7 @@ func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansi
 	}
 	row, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: card.ID}}})
 	if err == nil && !row.IsZero() && row.UpdatedBy != entity.SourceAdmin {
-		_, err = service.NewCardImageService(in.transactor, in.cards, in, crud.NewRepository[entity.CardSourceRecord](db)).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID, Source: source})
+		_, err = service.NewCardImageService(in.transactor, in.cards, in, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db))).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID, Source: source})
 	}
 	if err != nil {
 		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID, Stage: "hosting card image", Err: err})

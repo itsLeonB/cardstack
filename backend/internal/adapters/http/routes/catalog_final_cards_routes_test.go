@@ -38,6 +38,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	t.Cleanup(func() { config.Global = previous })
 
 	body := readinessPNG(t, 80)
+	changedCollectorBody := readinessPNG(t, 120)
 	var mu sync.Mutex
 	requests := map[string]int{}
 	numbers := map[string]string{"101": "001/100"}
@@ -48,7 +49,11 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 		var response string
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/fixture/"):
-			_, err := w.Write(body)
+			content := body
+			if r.URL.Path == "/fixture/collector-image-v3" {
+				content = changedCollectorBody
+			}
+			_, err := w.Write(content)
 			assert.NoError(t, err)
 			return
 		case strings.Contains(r.URL.Path, "/detail/"):
@@ -108,12 +113,15 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	require.Len(t, evidence, 1)
 	require.Equal(t, "validated", evidence[0].ImageState)
 	detailsBefore := count("/id/card-search/detail/101/")
-	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(nil).Once()
+	require.NoError(t, api.db.Model(&set).Update("source_logo_url", "https://static.tcgcollector.com/fixture/logo").Error)
+	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(nil).Twice()
 	second := run(fmt.Sprintf("/admin/catalog-runs/%s/retry", first.Run.ID))
 	require.Equal(t, "success", catalogView(t, api, c.bearerHeader, second.Run.ID).Selected.State)
 	assert.Equal(t, detailsBefore, count("/id/card-search/detail/101/"), "hosting retries must not fetch source metadata")
 	evidence = sourceEvidence(t, api, c.bearerHeader, set.ID)
 	require.True(t, evidence[0].Final)
+	require.NoError(t, api.db.First(&set, "id = ?", set.ID).Error)
+	assert.NotEmpty(t, set.LogoKey, "Final Card filtering must not drop set-logo hosting")
 	imagesBefore := count("/fixture/asia-101")
 
 	// Legacy keys are not receipts. Retryable records and review-only records can have no Card.
@@ -153,7 +161,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	collector, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "005", Name: "Collector", Category: "Pokémon", SourceImageURL: "https://static.tcgcollector.com/fixture/collector-image-v1"}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100", ReferenceURL: "https://www.tcgcollector.com/cards/1/fixture"}})
 	require.NoError(t, err)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(assert.AnError).Once()
-	imageService := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), crud.NewRepository[entity.CardSourceRecord](api.db))
+	imageService := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	_, err = imageService.Refresh(t.Context(), dto.CardImageRefresh{CardID: collector.Card.ID})
 	require.Error(t, err)
 	// The saved valid observation, not a changed listing or a cached detail page, owns the upload retry.
@@ -178,6 +186,12 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 			assert.False(t, record.Final)
 		}
 	}
+	// Keep a failed Collector upload pending when the preferred Asia source becomes Final.
+	_, err = ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: set.ID, LocalID: "005", SourceImageURL: "https://static.tcgcollector.com/fixture/collector-image-v3"}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100"}})
+	require.NoError(t, err)
+	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", changedCollectorBody).Return(assert.AnError).Once()
+	_, err = imageService.Refresh(t.Context(), dto.CardImageRefresh{CardID: collector.Card.ID})
+	require.Error(t, err)
 	mu.Lock()
 	numbers["105"] = "005/100"
 	mu.Unlock()
@@ -187,6 +201,11 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	assert.Positive(t, count("/id/card-search/detail/105/"), "a working Collector image cannot suppress the preferred Asia check")
 	assert.Equal(t, collectorImages, count("/fixture/collector-image-v1"))
 	for _, record := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
+		if record.Source == entity.SourceTCGCollector {
+			assert.Equal(t, "validated", record.ImageState)
+			assert.Equal(t, "final", record.Work, "the Final Card skips all linked routine source work")
+			assert.False(t, record.Final, "Collector evidence alone never proves Final")
+		}
 		if record.UpstreamID == "105" {
 			assert.True(t, record.Final)
 			require.NotNil(t, record.CardID)

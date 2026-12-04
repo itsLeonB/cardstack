@@ -37,7 +37,7 @@ func TestCatalogImagesPreserveAdminBaselineAndGuardStaleVectors(t *testing.T) {
 		return dto.SourceCardImage{Body: content, ContentType: "image/png", Version: version, Key: "cards/" + row.ID.String() + "/source/" + version}, nil
 	})
 	host.EXPECT().StoreCardImage(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, dto.SourceCardImage) error { stores.Add(1); return nil })
-	images := service.NewCatalogImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, crud.NewRepository[entity.CardSourceRecord](api.db))
+	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	// An Admin image's first observation is only a baseline, never permission to overwrite it.
 	require.NoError(t, images.Refresh(t.Context()))
 	baseline := api.cardRow(t, card.ID)
@@ -81,7 +81,7 @@ func TestCatalogDelayedHostingPreservesLaterAdminUpload(t *testing.T) {
 	host.EXPECT().StoreCardImage(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, dto.SourceCardImage) error { close(entered); <-release; return nil }).Once()
 	done := make(chan error, 1)
 	go func() {
-		_, err := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, crud.NewRepository[entity.CardSourceRecord](api.db)).Refresh(t.Context(), dto.CardImageRefresh{CardID: card.ID})
+		_, err := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: card.ID})
 		done <- err
 	}()
 	<-entered
@@ -108,7 +108,7 @@ func TestCatalogExpiredUploadAllowsSourceRefresh(t *testing.T) {
 	host := mocks.NewMockCardImageHost(t)
 	host.EXPECT().FetchCardImage(mock.Anything, mock.Anything).Return(dto.SourceCardImage{Version: "fresh-source", Key: "cards/fresh-source"}, nil).Once()
 	host.EXPECT().StoreCardImage(mock.Anything, mock.Anything).Return(nil).Once()
-	_, err := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, crud.NewRepository[entity.CardSourceRecord](api.db)).Refresh(t.Context(), dto.CardImageRefresh{CardID: card.ID})
+	_, err := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: card.ID})
 	require.NoError(t, err)
 	saved := api.cardRow(t, card.ID)
 	assert.Equal(t, "fresh-source", saved.UpstreamImageVersion)
@@ -142,7 +142,7 @@ func TestCatalogExpiredUploadsKeepOnlyConfirmedVectors(t *testing.T) {
 			require.NoError(t, api.db.Model(&card).Update("image_upload_expires_at", time.Now().Add(-time.Minute)).Error)
 			host := mocks.NewMockCardImageHost(t)
 			host.EXPECT().FetchCardImage(mock.Anything, mock.Anything).Return(dto.SourceCardImage{Version: "unchanged-upstream", Key: staging + "/source/unchanged-upstream"}, nil).Once()
-			_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, crud.NewRepository[entity.CardSourceRecord](api.db)).Refresh(t.Context(), dto.CardImageRefresh{CardID: card.ID})
+			_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: card.ID})
 			require.NoError(t, err)
 			assert.False(t, api.cardRow(t, card.ID).ImageUploadPending)
 			nearest, err = embeddings.NearestCards(t.Context(), api.model, vector, 10, repository.ScanFilter{})

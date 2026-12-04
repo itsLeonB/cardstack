@@ -19,18 +19,18 @@ type CardImageHost interface {
 
 type CatalogImageService struct {
 	tx      crud.Transactor
-	cards   crud.Repository[entity.Card]
+	cards   repository.CardRepository
 	host    CardImageHost
-	sources crud.Repository[entity.CardSourceRecord]
+	sources repository.CardSourceRepository
 }
 
-func NewCatalogImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost, sources crud.Repository[entity.CardSourceRecord]) *CatalogImageService {
+func NewCatalogImageService(tx crud.Transactor, cards repository.CardRepository, host CardImageHost, sources repository.CardSourceRepository) *CatalogImageService {
 	return &CatalogImageService{tx, cards, host, sources}
 }
 
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
-	cards, err := repository.NewCardRepository(s.cards).ListImageIDs(ctx)
+	cards, err := s.cards.ListImageIDs(ctx)
 	if err != nil {
 		return err
 	}

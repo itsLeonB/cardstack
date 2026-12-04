@@ -208,7 +208,19 @@ func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSour
 	if err != nil {
 		return nil, err
 	}
-	return ezutil.MapSlice(records, mapper.ToCardSourceRecord), nil
+	out := ezutil.MapSlice(records, mapper.ToCardSourceRecord)
+	finalCards := map[uuid.UUID]bool{}
+	for _, record := range out {
+		if record.Final && record.CardID != nil {
+			finalCards[*record.CardID] = true
+		}
+	}
+	for i, record := range out {
+		if record.CardID != nil && finalCards[*record.CardID] && record.Work != "review" {
+			out[i].Work = "final"
+		}
+	}
+	return out, nil
 }
 
 // Unchanged saved observations need no full Card reads, including raw source pages.
