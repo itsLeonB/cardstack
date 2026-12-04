@@ -97,11 +97,17 @@ func (r *cardRepository) FindForDisplay(ctx context.Context, setID uuid.UUID, lo
 	if err != nil {
 		return entity.Card{}, err
 	}
-	var card entity.Card
-	if err := db.Omit("Raw").Where("expansion_set_id = ? AND local_id = ?", setID, localID).Limit(1).Find(&card).Error; err != nil {
+	var cards []entity.Card
+	if err := db.Omit("Raw").Where("expansion_set_id = ? AND local_id = ?", setID, localID).Limit(2).Find(&cards).Error; err != nil {
 		return entity.Card{}, ungerr.Wrap(err, "reading Card for display")
 	}
-	return card, nil
+	if len(cards) > 1 {
+		return entity.Card{}, ungerr.ConflictError("Several printed designs share this number; use the Card ID")
+	}
+	if len(cards) == 0 {
+		return entity.Card{}, nil
+	}
+	return cards[0], nil
 }
 
 func (r *cardRepository) CountsByExpansionSet(ctx context.Context, gameID uuid.UUID) (map[uuid.UUID]CardCounts, error) {

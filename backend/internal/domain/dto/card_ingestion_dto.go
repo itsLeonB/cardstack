@@ -39,7 +39,18 @@ type CardSourceListRequest struct {
 	ExpansionSetID uuid.UUID
 }
 
+type CardSourceResolution struct {
+	ID             uuid.UUID
+	ExpansionSetID uuid.UUID
+	Decision       string
+	CardID         *uuid.UUID
+	ReviewVersion  string
+}
+
 type CardSourceRecord struct {
+	ReviewVersion          string                          `json:"reviewVersion"`
+	Decision               string                          `json:"decision"`
+	DecisionCardID         *uuid.UUID                      `json:"decisionCardId,omitempty"`
 	ID                     uuid.UUID                       `json:"id"`
 	Source                 string                          `json:"source"`
 	UpstreamID             string                          `json:"upstreamId"`

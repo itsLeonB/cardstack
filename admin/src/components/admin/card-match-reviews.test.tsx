@@ -33,6 +33,139 @@ function renderReviews() {
   )
 }
 
+it("keeps a stale review visible and shows the failed decision inline", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST")
+        return new Response(
+          JSON.stringify({
+            detail:
+              "Source evidence changed; refresh the review before deciding",
+          }),
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          }
+        )
+      return json([
+        {
+          id: "stale",
+          source: "pokemon-asia",
+          upstreamId: "asia-stale",
+          number: "M-P",
+          name: "Stale review",
+          reason: "number-reused-by-source",
+          work: "review",
+          reviewVersion: "old-evidence",
+          candidates: [],
+        },
+      ])
+    })
+  )
+  renderReviews()
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Create a different Card" })
+  )
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Source evidence changed; refresh the review before deciding"
+  )
+  expect(screen.getByText("Asia M-P: Stale review")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Refresh reviews" })).toBeTruthy()
+})
+
+it("shows a required Card Merge without offering source reassignment", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      json([
+        {
+          id: "merge",
+          source: "pokemon-asia",
+          upstreamId: "asia-merge",
+          number: "001",
+          name: "Existing Card",
+          cardId: "original-card",
+          decision: "same",
+          decisionCardId: "other-card",
+          reason: "card-merge-required",
+          work: "review",
+          reviewVersion: "merge-evidence",
+          candidates: [],
+        },
+      ])
+    )
+  )
+  renderReviews()
+  expect(
+    await screen.findByText(
+      "Card Merge required. Both Cards and their holdings stay unchanged."
+    )
+  ).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Confirm same Card" })).toBeNull()
+  expect(
+    screen.queryByRole("button", { name: "Create a different Card" })
+  ).toBeNull()
+})
+
+it.each([
+  ["Confirm same Card", "same", "existing-card"],
+  ["Create a different Card", "different", undefined],
+  ["Leave pending", "pending", undefined],
+])("saves %s and refreshes the review", async (label, decision, cardId) => {
+  let resolved = false
+  const fetcher = vi.fn(
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          expansionSetId: "set-1",
+          reviewVersion: "current-evidence",
+          decision,
+          cardId,
+        })
+        resolved = true
+        return json({})
+      }
+      return json(
+        resolved
+          ? []
+          : [
+              {
+                id: "source-1",
+                source: "pokemon-asia",
+                upstreamId: "asia-1",
+                number: "DAR",
+                name: "Energy",
+                reason: "likely-duplicate",
+                work: "review",
+                reviewVersion: "current-evidence",
+                candidates: [
+                  {
+                    cardId: "existing-card",
+                    source: "tcgcollector",
+                    upstreamId: "collector-1",
+                    number: "100",
+                    name: "Energy",
+                    reason: "similar-image",
+                  },
+                ],
+              },
+            ]
+      )
+    }
+  )
+  vi.stubGlobal("fetch", fetcher)
+  renderReviews()
+  fireEvent.click(await screen.findByRole("button", { name: label }))
+  expect(
+    await screen.findByText("No pending source records in this set.")
+  ).toBeTruthy()
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST")
+  expect(String(post?.[0])).toContain(
+    "/admin/card-source-records/source-1/resolve"
+  )
+})
+
 it("renders upstream text without HTML and rejects unsafe image and source links", async () => {
   const name = "<img src=x onerror=alert(1)>"
   vi.stubGlobal(
@@ -80,7 +213,7 @@ it("lets an Admin retry a failed queue read", async () => {
   ).toBeTruthy()
 })
 
-it("shows held source evidence and candidate images without resolution actions", async () => {
+it("shows held source evidence and candidate images", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -166,8 +299,6 @@ it("shows held source evidence and candidate images without resolution actions",
   expect(within(queue).getByText("Image unavailable.")).toBeTruthy()
   expect(within(queue).queryByText("Ready Card")).toBeNull()
   expect(
-    within(queue)
-      .getAllByRole("button")
-      .map((button) => button.textContent)
-  ).toEqual(["Refresh reviews"])
+    within(queue).getByRole("button", { name: "Confirm same Card" })
+  ).toBeTruthy()
 })

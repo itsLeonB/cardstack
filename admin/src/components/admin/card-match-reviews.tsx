@@ -1,6 +1,9 @@
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
-import { listAdminCardSourceRecords } from "@/generated/endpoints/admin/admin"
+import {
+  listAdminCardSourceRecords,
+  resolveAdminCardSourceRecord,
+} from "@/generated/endpoints/admin/admin"
 import type {
   CardSourceRecord,
   CardDuplicateCandidate,
@@ -77,6 +80,35 @@ function Evidence({
 }
 
 export function CardMatchReviews({ setId }: { setId: string }) {
+  const queryClient = useQueryClient()
+  const resolution = useMutation({
+    mutationFn: async ({
+      record,
+      decision,
+      cardId,
+    }: {
+      record: CardSourceRecord
+      decision: "same" | "different" | "pending"
+      cardId?: string
+    }) => {
+      const response = await resolveAdminCardSourceRecord(record.id, {
+        expansionSetId: setId,
+        reviewVersion: record.reviewVersion,
+        decision,
+        cardId,
+      })
+      if (response.status !== 200)
+        throw new Error(
+          response.data.detail ||
+            "Could not save the review. Refresh reviews and try again."
+        )
+      return response.data.data
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["card-source-records", setId],
+      }),
+  })
   const query = useQuery({
     queryKey: ["card-source-records", setId],
     queryFn: async ({ signal }) => {
@@ -99,10 +131,11 @@ export function CardMatchReviews({ setId }: { setId: string }) {
     <section aria-label="Card Match Reviews" className="flex flex-col gap-4">
       <h3 className="text-lg font-medium">Card Match Reviews</h3>
       <p>
-        Read-only evidence for this Expansion Set. Held records do not create
-        Cards or stop unrelated work. Review decisions and merges are not
-        available here.
+        Confirm a link, create a distinct Card, or leave the source pending.
+        Existing Cards need a guarded Card Merge; this action never moves
+        holdings.
       </p>
+      {resolution.isSuccess ? <p role="status">Decision saved.</p> : null}
       {query.isPending ? (
         <p role="status">Loading Card Match Reviews...</p>
       ) : query.isError ? (
@@ -132,16 +165,78 @@ export function CardMatchReviews({ setId }: { setId: string }) {
                     <div className="flex flex-col gap-4">
                       {record.candidates?.length ? (
                         record.candidates.map((candidate, index) => (
-                          <Evidence
+                          <div
                             key={`${candidate.source}-${candidate.upstreamId}-${index}`}
-                            evidence={candidate}
-                          />
+                            className="flex flex-col gap-3"
+                          >
+                            <Evidence evidence={candidate} />
+                            {candidate.cardId && !record.cardId ? (
+                              <Button
+                                type="button"
+                                disabled={
+                                  resolution.isPending || query.isFetching
+                                }
+                                onClick={() =>
+                                  resolution.mutate({
+                                    record,
+                                    decision: "same",
+                                    cardId: candidate.cardId,
+                                  })
+                                }
+                              >
+                                Confirm same Card
+                              </Button>
+                            ) : !candidate.cardId ? (
+                              <p>
+                                Resolve this candidate as a distinct Card first
+                                if it is the match.
+                              </p>
+                            ) : null}
+                          </div>
                         ))
                       ) : (
                         <p>No likely candidate evidence is available yet.</p>
                       )}
                     </div>
                   </div>
+                  {record.reason === "card-merge-required" ? (
+                    <p role="status">
+                      Card Merge required. Both Cards and their holdings stay
+                      unchanged.
+                    </p>
+                  ) : !record.cardId ? (
+                    <div className="flex flex-wrap gap-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={resolution.isPending || query.isFetching}
+                        onClick={() =>
+                          resolution.mutate({ record, decision: "different" })
+                        }
+                      >
+                        Create a different Card
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={resolution.isPending || query.isFetching}
+                        onClick={() =>
+                          resolution.mutate({ record, decision: "pending" })
+                        }
+                      >
+                        Leave pending
+                      </Button>
+                    </div>
+                  ) : (
+                    <p>
+                      This linked source needs a separate identity review; do
+                      not reassign it here.
+                    </p>
+                  )}
+                  {resolution.isError &&
+                  resolution.variables.record.id === record.id ? (
+                    <p role="alert">{resolution.error.message}</p>
+                  ) : null}
                 </li>
               ))}
             </ul>

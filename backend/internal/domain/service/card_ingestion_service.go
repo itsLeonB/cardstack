@@ -17,6 +17,7 @@ import (
 )
 
 type CardIngestionService interface {
+	Resolve(context.Context, dto.CardSourceResolution) (dto.CardSourceRecord, error)
 	Save(context.Context, dto.IngestCardRequest) (dto.IngestCardResult, error)
 	ObserveCollector(context.Context, dto.ObserveCollectorRequest) error
 	ListSources(context.Context, dto.CardSourceListRequest) ([]dto.CardSourceRecord, error)
@@ -58,6 +59,10 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		if fresh {
 			record.Source, record.UpstreamID = observation.Source, observation.UpstreamID
 		}
+		reviewedDistinct := record.Decision == "different" && record.ExpansionSetID == set.ID && equivalentSourceNumber(record.Number, observation.Number)
+		card.BaseEntity = crud.BaseEntity{}
+		record.ObservedCard = card
+		record.ReusedNumber = record.ReusedNumber || observation.ReusedNumber
 		if card.Name != "" {
 			record.Name = card.Name
 		}
@@ -83,11 +88,26 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 					reason = "linked-card-moved"
 				}
 			}
-		} else if reason == "" {
+		} else if reason == "" && !reviewedDistinct {
 			cards, err := s.cards.ListIdentitiesInSet(ctx, set.ID, false)
 			if err != nil {
 				return err
 			}
+			knownRecords, err := s.sources.ListNumberIdentities(ctx, set.ID)
+			if err != nil {
+				return err
+			}
+			seenNumbers := map[string]string{}
+			for _, known := range knownRecords {
+				if !equivalentSourceNumber(known.Number, observation.Number) {
+					continue
+				}
+				if previous, found := seenNumbers[known.Source]; known.ReusedNumber || (found && previous != known.UpstreamID) {
+					record.ReusedNumber = true
+				}
+				seenNumbers[known.Source] = known.UpstreamID
+			}
+			req.Observation.ReusedNumber = record.ReusedNumber
 			target, reason = sourceCardTarget(set, cards, req)
 			record.Candidates = nil
 			if reason != "" {
@@ -108,17 +128,16 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 				}
 			}
 			if !target.IsZero() && reason == "" {
-				linked, err := s.sources.FindFirst(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{Source: observation.Source, CardID: &target.ID}})
-				if err != nil {
-					return err
-				}
-				if !linked.IsZero() {
+				for _, linked := range knownRecords {
+					if linked.Source != observation.Source || linked.CardID == nil || *linked.CardID != target.ID {
+						continue
+					}
 					reason = "number-reused-by-source"
 					record.Candidates = append(record.Candidates, entity.CardDuplicateCandidate{CardID: &target.ID, SourceRecordID: &linked.ID, Source: linked.Source, UpstreamID: linked.UpstreamID, Number: linked.Number, Name: linked.Name, ImageURL: linked.ImageURL, ReferenceURL: linked.ReferenceURL, Reason: reason, Method: "printed-number"})
 				}
 			}
 		}
-		if reason == "" && observation.ReusedNumber && record.CardID == nil {
+		if reason == "" && observation.ReusedNumber && record.CardID == nil && !reviewedDistinct {
 			reason = "number-reused-by-source"
 		}
 		if reason == "" {
@@ -186,6 +205,10 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 					}
 				}
 			}
+		}
+		record.ReusedNumber = record.ReusedNumber || reason == "number-reused-by-source" || reason == "multiple-number-matches"
+		if record.CardID != nil && reason == "" {
+			record.ObservedCard = entity.Card{}
 		}
 		record.Reason, result.Reason = reason, reason
 		if reason != "" {
@@ -265,7 +288,18 @@ func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSour
 			}
 		}
 	}
+	cards, err := s.cards.ListIdentitiesInSet(ctx, req.ExpansionSetID, false)
+	if err != nil {
+		return nil, err
+	}
+	version, err := sourceReviewVersion(records, cards)
+	if err != nil {
+		return nil, err
+	}
 	out := ezutil.MapSlice(records, mapper.ToCardSourceRecord)
+	for i := range out {
+		out[i].ReviewVersion = version
+	}
 	finalCards := map[uuid.UUID]bool{}
 	for _, record := range out {
 		if record.Final && record.CardID != nil {

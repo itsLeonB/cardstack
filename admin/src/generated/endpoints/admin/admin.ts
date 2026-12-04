@@ -31,6 +31,7 @@ import type {
   CreateExpansionSetInputBody,
   EnvelopeAdminCard,
   EnvelopeCardImageUpload,
+  EnvelopeCardSourceRecord,
   EnvelopeCatalogRunAdmission,
   EnvelopeCatalogRunView,
   EnvelopeExpansionSetSummary,
@@ -43,6 +44,7 @@ import type {
   GetCatalogRunParams,
   ListAdminCardSourceRecordsParams,
   ListReviewQueueParams,
+  ResolveCardSourceInputBody,
   UpdateCardInputBody,
   UpdateExpansionSetInputBody
 } from '../../models';
@@ -207,7 +209,119 @@ export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof 
 
 
 
-export type getAdminCardResponse200 = {
+export type resolveAdminCardSourceRecordResponse200 = {
+  data: EnvelopeCardSourceRecord
+  status: 200
+}
+
+export type resolveAdminCardSourceRecordResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type resolveAdminCardSourceRecordResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type resolveAdminCardSourceRecordResponseSuccess = (resolveAdminCardSourceRecordResponse200) & {
+  headers: Headers;
+};
+export type resolveAdminCardSourceRecordResponseError = (resolveAdminCardSourceRecordResponse503 | resolveAdminCardSourceRecordResponseDefault) & {
+  headers: Headers;
+};
+
+export type resolveAdminCardSourceRecordResponse = (resolveAdminCardSourceRecordResponseSuccess | resolveAdminCardSourceRecordResponseError)
+
+export const getResolveAdminCardSourceRecordUrl = (id: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-source-records/${id}/resolve`
+}
+
+/**
+ * @summary Resolve current source evidence as same Card, different Card or pending; existing Cards require a guarded Card Merge
+ */
+export const resolveAdminCardSourceRecord = async (id: string,
+    resolveCardSourceInputBody: ResolveCardSourceInputBody, options?: Parameters<typeof customFetch>[1]): Promise<resolveAdminCardSourceRecordResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<resolveAdminCardSourceRecordResponse>(getResolveAdminCardSourceRecordUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(resolveCardSourceInputBody)
+  }
+);}
+
+
+
+
+
+export const getResolveAdminCardSourceRecordMutationKey = () => ['resolveAdminCardSourceRecord'] as const;
+
+export const getResolveAdminCardSourceRecordMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveAdminCardSourceRecord>>, TError,ResolveAdminCardSourceRecordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveAdminCardSourceRecord>>, TError,ResolveAdminCardSourceRecordMutationVariables, TContext> => {
+
+const mutationKey = getResolveAdminCardSourceRecordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveAdminCardSourceRecord>>, ResolveAdminCardSourceRecordMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  resolveAdminCardSourceRecord(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveAdminCardSourceRecordMutationResult = NonNullable<Awaited<ReturnType<typeof resolveAdminCardSourceRecord>>>
+    export type ResolveAdminCardSourceRecordMutationBody = ResolveCardSourceInputBody
+    export type ResolveAdminCardSourceRecordMutationError = ErrorModel
+    export type ResolveAdminCardSourceRecordMutationVariables = {id: string;data: ResolveCardSourceInputBody}
+
+    /**
+ * @summary Resolve current source evidence as same Card, different Card or pending; existing Cards require a guarded Card Merge
+ */
+export const useResolveAdminCardSourceRecord = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveAdminCardSourceRecord>>, TError,ResolveAdminCardSourceRecordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resolveAdminCardSourceRecord>>,
+        TError,
+        ResolveAdminCardSourceRecordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResolveAdminCardSourceRecordMutationOptions(options), queryClient);
+    }
+    export type getAdminCardResponse200 = {
   data: EnvelopeAdminCard
   status: 200
 }
@@ -247,7 +361,7 @@ export const getGetAdminCardUrl = (params: GetAdminCardParams,) => {
 }
 
 /**
- * @summary Find the Card at an Expansion Set and collector number, including one with no image yet (404 if there is none)
+ * @summary Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)
  */
 export const getAdminCard = async (params: GetAdminCardParams, options?: Parameters<typeof customFetch>[1]): Promise<getAdminCardResponse> => {
 
@@ -318,7 +432,7 @@ export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Find the Card at an Expansion Set and collector number, including one with no image yet (404 if there is none)
+ * @summary Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)
  */
 
 export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(

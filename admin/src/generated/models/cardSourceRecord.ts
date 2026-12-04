@@ -13,6 +13,8 @@ export interface CardSourceRecord {
   /** @nullable */
   candidates: CardDuplicateCandidate[] | null;
   cardId?: string;
+  decision: string;
+  decisionCardId?: string;
   expansionSetId: string;
   final: boolean;
   hostedImageKey: string;
@@ -24,6 +26,7 @@ export interface CardSourceRecord {
   number: string;
   reason: string;
   referenceUrl: string;
+  reviewVersion: string;
   selected: boolean;
   source: string;
   upstreamId: string;

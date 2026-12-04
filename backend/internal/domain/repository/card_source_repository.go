@@ -11,6 +11,7 @@ import (
 )
 
 type CardSourceRepository interface {
+	ListNumberIdentities(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	crud.Repository[entity.CardSourceRecord]
 	ListForSet(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	ListForCard(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
@@ -25,6 +26,21 @@ func NewCardSourceRepository(base crud.Repository[entity.CardSourceRecord]) Card
 	return &cardSourceRepository{base}
 }
 
+func (r *cardSourceRepository) ListNumberIdentities(ctx context.Context, setID uuid.UUID) ([]entity.CardSourceRecord, error) {
+	if setID == uuid.Nil {
+		return nil, ungerr.ValidationError("Source numbers require an Expansion Set")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var records []entity.CardSourceRecord
+	if err := db.Select("id", "source", "upstream_id", "number", "reused_number", "card_id", "name", "image_url", "reference_url").Where("expansion_set_id = ?", setID).Find(&records).Error; err != nil {
+		return nil, ungerr.Wrap(err, "reading source number identities")
+	}
+	return records, nil
+}
+
 func (r *cardSourceRepository) ListForSet(ctx context.Context, setID uuid.UUID) ([]entity.CardSourceRecord, error) {
 	if setID == uuid.Nil {
 		return nil, ungerr.ValidationError("Source records require an Expansion Set")
@@ -34,7 +50,7 @@ func (r *cardSourceRepository) ListForSet(ctx context.Context, setID uuid.UUID) 
 		return nil, err
 	}
 	var records []entity.CardSourceRecord
-	if err := db.Preload("Card", func(db *gorm.DB) *gorm.DB {
+	if err := db.Omit("ObservedCard").Preload("Card", func(db *gorm.DB) *gorm.DB {
 		return db.Select("id", "expansion_set_id", "image_key", "image_version", "image_upload_pending", "updated_by")
 	}).Where("expansion_set_id = ? OR accepted_expansion_set_id = ?", setID, setID).Order("source, upstream_id").Find(&records).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading Card source records")
@@ -52,7 +68,7 @@ func (r *cardSourceRepository) ListForCard(ctx context.Context, cardID uuid.UUID
 		return nil, err
 	}
 	var records []entity.CardSourceRecord
-	if err := db.Preload("Card", func(db *gorm.DB) *gorm.DB {
+	if err := db.Omit("ObservedCard").Preload("Card", func(db *gorm.DB) *gorm.DB {
 		return db.Select("id", "expansion_set_id", "image_key", "image_version", "image_upload_pending", "updated_by")
 	}).Where("card_id = ?", cardID).Find(&records).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading Card image readiness")

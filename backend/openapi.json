@@ -781,6 +781,12 @@
           "cardId": {
             "type": "string"
           },
+          "decision": {
+            "type": "string"
+          },
+          "decisionCardId": {
+            "type": "string"
+          },
           "expansionSetId": {
             "type": "string"
           },
@@ -814,6 +820,9 @@
           "referenceUrl": {
             "type": "string"
           },
+          "reviewVersion": {
+            "type": "string"
+          },
           "selected": {
             "type": "boolean"
           },
@@ -831,6 +840,8 @@
           }
         },
         "required": [
+          "reviewVersion",
+          "decision",
           "id",
           "source",
           "upstreamId",
@@ -1265,6 +1276,18 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/CardImageUpload"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardSourceRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardSourceRecord"
           }
         },
         "required": [
@@ -2296,6 +2319,35 @@
         ],
         "type": "object"
       },
+      "ResolveCardSourceInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "cardId": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "same",
+              "different",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "reviewVersion": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expansionSetId",
+          "decision",
+          "reviewVersion"
+        ],
+        "type": "object"
+      },
       "ReviewBinderCell": {
         "additionalProperties": false,
         "properties": {
@@ -3291,6 +3343,72 @@
         ]
       }
     },
+    "/admin/card-source-records/{id}/resolve": {
+      "post": {
+        "operationId": "resolve-admin-card-source-record",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveCardSourceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardSourceRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Resolve current source evidence as same Card, different Card or pending; existing Cards require a guarded Card Merge",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/cards": {
       "get": {
         "operationId": "get-admin-card",
@@ -3357,7 +3475,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Find the Card at an Expansion Set and collector number, including one with no image yet (404 if there is none)",
+        "summary": "Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)",
         "tags": [
           "admin"
         ]

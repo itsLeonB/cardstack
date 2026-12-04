@@ -109,7 +109,7 @@ func (h *AdminCardsHandler) Routes() []endpoint.Registrable {
 			OperationID: "get-admin-card",
 			Method:      http.MethodGet,
 			Path:        "/admin/cards",
-			Summary:     "Find the Card at an Expansion Set and collector number, including one with no image yet (404 if there is none)",
+			Summary:     "Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)",
 			Tags:        []string{"admin"},
 			SuccessCode: http.StatusOK,
 			Secured:     true,

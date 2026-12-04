@@ -15,6 +15,11 @@ type CardSourceRecord struct {
 	ExpansionSetID         uuid.UUID
 	Name                   string
 	Candidates             datatypes.JSONSlice[CardDuplicateCandidate]
+	ObservedCard           Card `gorm:"serializer:json;type:jsonb"`
+	Decision               string
+	DecisionCardID         *uuid.UUID
+	ReviewedVersion        string
+	ReusedNumber           bool
 	LocalImageVersion      string
 	LocalImageEvidence     datatypes.JSONSlice[float32]
 	Number                 string

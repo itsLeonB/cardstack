@@ -255,6 +255,8 @@ func TestCatalogNewSourceRecordCannotTakeAnExistingSourceLink(t *testing.T) {
 		require.Zero(t, sf+cf)
 		after := sourceEvidence(t, api, c.bearerHeader, set.ID)
 		require.Len(t, after, 2)
+		// The review version covers the whole set, including the new source.
+		before[0].ReviewVersion = after[0].ReviewVersion
 		assert.Equal(t, before[0], after[0])
 		assert.Nil(t, after[1].CardID)
 		assert.Equal(t, "number-reused-by-source", after[1].Reason)

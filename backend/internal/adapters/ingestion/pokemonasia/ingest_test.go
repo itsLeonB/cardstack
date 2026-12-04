@@ -344,32 +344,6 @@ func TestIngester_UpsertCard_KeepsAsiaMetadata(t *testing.T) {
 	assert.Len(t, rows, 1)
 }
 
-func TestIngester_Card_UniqueConstraint(t *testing.T) {
-	in := testIngester(t)
-	ctx := context.Background()
-
-	game, err := in.upsertGame(ctx)
-	require.NoError(t, err)
-	in.gameID = game.ID
-	locale, err := in.upsertLocale(ctx, "id")
-	require.NoError(t, err)
-	series, err := in.upsertSeries(ctx, game.ID, "Test Series "+uniqueCode(t))
-	require.NoError(t, err)
-	set, err := in.upsertExpansionSet(ctx, game.ID, locale.ID, series.ID, expansionListing{
-		Code: uniqueCode(t), Name: "Set", ReleaseDate: mustParseDate(t, "01-01-2026"),
-	})
-	require.NoError(t, err)
-	rarityID, err := in.resolveRarityID(ctx, "C")
-	require.NoError(t, err)
-
-	localID := "001"
-	_, err = in.cards.Insert(ctx, mapCard(cardDetail{LocalID: localID, Category: categoryTrainer}, set.ID, rarityID, "", nil))
-	require.NoError(t, err)
-
-	_, err = in.cards.Insert(ctx, mapCard(cardDetail{LocalID: localID, Category: categoryTrainer}, set.ID, rarityID, "", nil))
-	assert.Error(t, err, "duplicate (expansion_set_id, local_id) must be rejected by the unique index")
-}
-
 // TestIngester_Run_EndToEnd exercises the full Run() flow (enumerate with a
 // single regulation=all pass -> sweep the rarity[] filter -> per-Series/Set
 // -> card detail, with bounded concurrency) against a fake server, and
