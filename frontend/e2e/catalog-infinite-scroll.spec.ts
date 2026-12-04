@@ -7,6 +7,7 @@ import {
   SIGNED_IN_TAG,
   signInAsTestUser,
   useSignedInSuite,
+  waitForAppReady,
 } from "./support/clerk-auth"
 
 // Stubs the catalog API with 300 generated cards (60 per page, so five pages)
@@ -511,6 +512,7 @@ test.describe("Expansion Set legacy link", () => {
   }) => {
     const requests = await stubCatalog(page)
     await page.goto("/catalog/sets/set-1?page=3")
+    await waitForAppReady(page)
 
     await expect(
       page.getByRole("heading", { name: "Test Set", level: 1 })
