@@ -153,7 +153,7 @@ func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotEqual(t, "held", formatted.State, "numeric formatting is not identity evidence")
 			assert.Equal(t, first.Card.ID, formatted.Card.ID)
-			request.Observation.Number, request.Card.LocalID = "002", "002"
+			request.Observation.Number, request.Card.LocalID = "002/100", "002"
 			request.Card.Name = "Changed observation"
 			held, err := ingestion.Save(t.Context(), request)
 			require.NoError(t, err)
@@ -162,7 +162,7 @@ func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
 			record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
 			assert.Equal(t, &first.Card.ID, record.CardID)
 			assert.Equal(t, "1", record.AcceptedNumber)
-			assert.Equal(t, "002", record.Number)
+			assert.Equal(t, "002/100", record.Number)
 			response := api.Get("/admin/cards?expansionSetId="+c.set.ID.String()+"&localId=001", c.bearerHeader)
 			var before struct {
 				Data dto.AdminCard `json:"data"`
@@ -182,10 +182,10 @@ func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
 			}
 			record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
 			assert.Empty(t, record.Reason)
-			assert.Equal(t, "002", record.AcceptedNumber)
+			assert.Equal(t, "002/100", record.AcceptedNumber)
 			require.Len(t, record.DecisionHistory, 1)
 			assert.Equal(t, "1", record.DecisionHistory[0].AcceptedNumber)
-			assert.Equal(t, "002", record.DecisionHistory[0].Number)
+			assert.Equal(t, "002/100", record.DecisionHistory[0].Number)
 		})
 	}
 }
@@ -269,7 +269,7 @@ func TestCatalogIdentityMoveCreatesDifferentCardWithoutMovingHoldings(t *testing
 	held, err := ingestion.Save(t.Context(), request)
 	require.NoError(t, err)
 	assert.Equal(t, "source-identity-changed", held.Reason)
-	record = sourceEvidence(t, api, c.bearerHeader, otherSet.ID)[0]
+	record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
 	assert.Equal(t, &ownedCardID, record.CardID)
 	assert.Equal(t, &c.set.ID, record.AcceptedExpansionSetID)
 	assert.Equal(t, "001", record.AcceptedNumber)
@@ -277,7 +277,7 @@ func TestCatalogIdentityMoveCreatesDifferentCardWithoutMovingHoldings(t *testing
 	assert.Equal(t, http.StatusNotFound, api.Post(path, c.bearerHeader, original).Code)
 	response = api.Post(path, c.bearerHeader, map[string]any{"expansionSetId": otherSet.ID, "reviewVersion": record.ReviewVersion, "decision": "reopen"})
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	record = sourceEvidence(t, api, c.bearerHeader, otherSet.ID)[0]
+	record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
 	body := map[string]any{"expansionSetId": otherSet.ID, "reviewVersion": record.ReviewVersion, "decision": "same", "cardId": ownedCardID}
 	response = api.Post(path, c.bearerHeader, body)
 	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
@@ -303,6 +303,58 @@ func TestCatalogIdentityMoveCreatesDifferentCardWithoutMovingHoldings(t *testing
 	assert.Equal(t, "Owned printing", record.DecisionHistory[0].Observation.Name)
 	assert.Equal(t, &ownedCardID, record.DecisionHistory[1].AcceptedCardID)
 	assert.Empty(t, record.Reason, "an unchanged rerun must reuse the new non-match")
+}
+
+func TestCatalogResolveOppositeSetMovesAvoidDeadlock(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	otherSet := c.set
+	otherSet.BaseEntity = crud.BaseEntity{}
+	otherSet.Code, otherSet.Name = "SECOND", "Second set"
+	require.NoError(t, api.db.Create(&otherSet).Error)
+	sets := []entity.ExpansionSet{c.set, otherSet}
+	ingestion := resolutionIngester(api)
+	requests := make([]dto.IngestCardRequest, 0, 2)
+	for _, set := range sets {
+		request := dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Owned printing", Category: "Trainer"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: set.Code, Number: "001"}}
+		_, err := ingestion.Save(t.Context(), request)
+		require.NoError(t, err)
+		requests = append(requests, request)
+	}
+	for i, request := range requests {
+		request.Card.ExpansionSetID = sets[1-i].ID
+		request.Card.LocalID, request.Observation.Number = "002", "002"
+		held, err := ingestion.Save(t.Context(), request)
+		require.NoError(t, err)
+		require.Equal(t, "source-identity-changed", held.Reason)
+	}
+	var reviews []dto.CardSourceRecord
+	for _, set := range sets {
+		for _, record := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
+			if record.ExpansionSetID == set.ID {
+				reviews = append(reviews, record)
+			}
+		}
+	}
+	require.Len(t, reviews, 2)
+	start := make(chan struct{})
+	statuses := make(chan int, 2)
+	var group errgroup.Group
+	for _, record := range reviews {
+		group.Go(func() error {
+			<-start
+			response := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": record.ExpansionSetID, "reviewVersion": record.ReviewVersion, "decision": "pending"})
+			statuses <- response.Code
+			return nil
+		})
+	}
+	close(start)
+	require.NoError(t, group.Wait())
+	results := []int{<-statuses, <-statuses}
+	for _, status := range results {
+		assert.Contains(t, []int{http.StatusOK, http.StatusConflict}, status, "a competing review must not fail with an internal error")
+	}
+	assert.Contains(t, results, http.StatusOK)
 }
 
 func TestCatalogResolveConcurrentDecisionsRejectsTheSecond(t *testing.T) {

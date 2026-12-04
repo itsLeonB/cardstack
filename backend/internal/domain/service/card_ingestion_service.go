@@ -278,6 +278,35 @@ func sourceCardTarget(set entity.ExpansionSet, cards []entity.Card, req dto.Inge
 }
 
 func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSourceListRequest) ([]dto.CardSourceRecord, error) {
+	records, err := s.listSourceEvidence(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	contexts := map[uuid.UUID][]dto.CardSourceRecord{req.ExpansionSetID: records}
+	for i, record := range records {
+		if record.ExpansionSetID == req.ExpansionSetID {
+			continue
+		}
+		current, found := contexts[record.ExpansionSetID]
+		if !found {
+			current, err = s.listSourceEvidence(ctx, dto.CardSourceListRequest{ExpansionSetID: record.ExpansionSetID})
+			if err != nil {
+				return nil, err
+			}
+			contexts[record.ExpansionSetID] = current
+		}
+		// A moved observation resolves in its current set, even when listed with its accepted Card.
+		for _, source := range current {
+			if source.ID == record.ID {
+				records[i] = source
+				break
+			}
+		}
+	}
+	return records, nil
+}
+
+func (s *cardIngestionService) listSourceEvidence(ctx context.Context, req dto.CardSourceListRequest) ([]dto.CardSourceRecord, error) {
 	if req.ExpansionSetID == uuid.Nil {
 		return nil, ungerr.ValidationError("Source records require an Expansion Set")
 	}
@@ -463,18 +492,34 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 		return out, ungerr.ValidationError("Choose same, different, pending or reopen with current source evidence")
 	}
 	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
-		set, err := s.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: req.ExpansionSetID}}, ForUpdate: true})
+		initial, err := s.sources.FindFirst(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{BaseEntity: crud.BaseEntity{ID: req.ID}}})
 		if err != nil {
 			return err
 		}
-		if set.IsZero() {
-			return ungerr.NotFoundError("Source review set not found")
+		if initial.IsZero() || initial.ExpansionSetID != req.ExpansionSetID {
+			return ungerr.NotFoundError("Source review not found")
+		}
+		setIDs := []uuid.UUID{req.ExpansionSetID}
+		if initial.AcceptedExpansionSetID != nil && *initial.AcceptedExpansionSetID != req.ExpansionSetID {
+			setIDs = append(setIDs, *initial.AcceptedExpansionSetID)
+		}
+		// Source updates check both set foreign keys; opposite moves need the same lock order.
+		sort.Slice(setIDs, func(i, j int) bool { return setIDs[i].String() < setIDs[j].String() })
+		var set entity.ExpansionSet
+		for _, id := range setIDs {
+			locked, err := s.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: id}}, ForUpdate: true})
+			if err != nil {
+				return err
+			}
+			if locked.IsZero() {
+				return ungerr.NotFoundError("Source review set not found")
+			}
+			if id == req.ExpansionSetID {
+				set = locked
+			}
 		}
 		// Lock source evidence before Cards, as image writers do. The owning set serializes ingestion.
 		if _, err := s.sources.FindAll(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{ExpansionSetID: set.ID}, ForUpdate: true}); err != nil {
-			return err
-		}
-		if _, err := s.cards.ListIdentitiesInSet(ctx, set.ID, true); err != nil {
 			return err
 		}
 		record, err := s.sources.FindFirst(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{BaseEntity: crud.BaseEntity{ID: req.ID}}, ForUpdate: true})
@@ -484,8 +529,13 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 		if record.IsZero() || record.ExpansionSetID != set.ID {
 			return ungerr.NotFoundError("Source review not found")
 		}
+		if record.AcceptedExpansionSetID != nil && *record.AcceptedExpansionSetID != set.ID && (initial.AcceptedExpansionSetID == nil || *initial.AcceptedExpansionSetID != *record.AcceptedExpansionSetID) {
+			return ungerr.ConflictError("Source evidence changed; refresh the review before deciding")
+		}
+		if _, err := s.cards.ListIdentitiesInSet(ctx, set.ID, true); err != nil {
+			return err
+		}
 		if record.CardID != nil {
-			// A held observation can belong to a different set from its accepted Card.
 			if _, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, ForUpdate: true}); err != nil {
 				return err
 			}
@@ -555,8 +605,8 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 					if record.AcceptedExpansionSetID == nil || *record.AcceptedExpansionSetID != set.ID {
 						return ungerr.ConflictError("A source moving between Expansion Sets cannot redefine the accepted Card")
 					}
-					if record.Source == entity.SourcePokemonAsia && target.UpdatedBy != entity.SourceAdmin {
-						target.LocalID = record.Number
+					if record.Source == entity.SourcePokemonAsia && target.UpdatedBy != entity.SourceAdmin && record.ObservedCard.LocalID != "" {
+						target.LocalID = record.ObservedCard.LocalID
 						if _, err := s.cards.Update(ctx, target); err != nil {
 							return err
 						}
