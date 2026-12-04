@@ -9,8 +9,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
@@ -85,6 +87,7 @@ type Ingester struct {
 	sets       crud.Repository[entity.ExpansionSet]
 	rarities   crud.Repository[entity.Rarity]
 	cards      repository.CardRepository
+	identity   service.CardIngestionService
 	transactor crud.Transactor
 	client     *client
 	admission  repository.CatalogRunRepository
@@ -133,6 +136,7 @@ type rarityCacheKey struct {
 // image key.
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 	return &Ingester{
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db))),
 		store:      store,
 		transactor: crud.NewTransactor(db),
 		games:      crud.NewRepository[entity.Game](db),
@@ -492,11 +496,13 @@ func (in *Ingester) ingestCard(ctx context.Context, expansionSetID uuid.UUID, ex
 		imageURL = cardImageURL(id)
 	}
 	card := mapCard(detail, expansionSetID, rarityID, imageURL, raw)
-	saved, err := in.upsertCard(ctx, card)
+	saved, err := in.upsertCard(ctx, card, dto.CardSourceObservation{UpstreamID: id, Number: detail.DisplayedNumber, ReferenceURL: baseURL + "/card-search/detail/" + id + "/"})
 	if err != nil {
 		return fmt.Errorf("upserting card: %w", err)
 	}
-	in.hostCardImage(ctx, saved, expansionCode, id)
+	if !saved.IsZero() {
+		in.hostCardImage(ctx, saved, expansionCode, id)
+	}
 	return nil
 }
 
@@ -557,8 +563,8 @@ func ownedByAsia(updatedBy string) bool {
 	return updatedBy == entity.SourcePokemonAsia
 }
 
-func (in *Ingester) upsertCard(ctx context.Context, card entity.Card) (entity.Card, error) {
-	saved, _, err := in.saveCard(ctx, card)
+func (in *Ingester) upsertCard(ctx context.Context, card entity.Card, observation dto.CardSourceObservation) (entity.Card, error) {
+	saved, _, err := in.saveCard(ctx, card, observation)
 	return saved, err
 }
 

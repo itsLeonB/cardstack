@@ -19,7 +19,7 @@ import (
 )
 
 // ServiceSet is the wire provider set for the top-level Services.
-var ServiceSet = wire.NewSet(ProvideImageHost, ProvideUserService, ProvideAdoptByEmail, ProvideCatalogService, ProvideCollectionService, ProvideSharedCollectionService, ProvideSharedWishlistService, ProvideInventoryService, ProvideBinderService, ProvideBinderSlotService, ProvideImageEmbedder, ProvideMatchSettings, ProvideMatchService, ProvideAdminSetService, ProvideObjectStore, ProvideCardAdminService, ProvideScanPhotoStore, ProvideScanPhotoService, ProvideScanFeedbackService, ProvideScanReviewService, ProvideWishlistService, ProvideTradeService, ProvideCatalogWorkerSettings, ProvideCatalogRunService, ProvideServices)
+var ServiceSet = wire.NewSet(ProvideImageHost, ProvideUserService, ProvideAdoptByEmail, ProvideCatalogService, ProvideCollectionService, ProvideSharedCollectionService, ProvideSharedWishlistService, ProvideInventoryService, ProvideBinderService, ProvideBinderSlotService, ProvideImageEmbedder, ProvideMatchSettings, ProvideMatchService, ProvideAdminSetService, ProvideObjectStore, ProvideCardAdminService, ProvideScanPhotoStore, ProvideScanPhotoService, ProvideScanFeedbackService, ProvideScanReviewService, ProvideWishlistService, ProvideTradeService, ProvideCatalogWorkerSettings, ProvideCatalogRunService, ProvideCardIngestionService, ProvideServices)
 
 type Services struct {
 	Health           service.HealthService
@@ -35,6 +35,7 @@ type Services struct {
 	Match            service.MatchService
 	AdminSets        service.AdminSetService
 	CardAdmin        service.CardAdminService
+	CardIngestion    service.CardIngestionService
 	ScanPhoto        service.ScanPhotoService
 	ScanFeedback     service.ScanFeedbackService
 	ScanReview       service.ScanReviewService
@@ -240,7 +241,7 @@ func (missingKeyEmbedder) Embed(context.Context, string, []byte) ([]float32, err
 // DB they're ultimately backed by) so cmd/genspec can keep calling this with
 // throwaway, DB-free values of its own construction — see cmd/genspec/main.go
 // — without this function needing to know or care where they came from.
-func ProvideServices(verifier auth.TokenVerifier, users service.UserService, catalog service.CatalogService, collection service.CollectionService, sharedCollection service.SharedCollectionService, sharedWishlist service.SharedWishlistService, inventory service.InventoryService, binder service.BinderService, binderSlot service.BinderSlotService, match service.MatchService, adminSets service.AdminSetService, cardAdmin service.CardAdminService, scanPhoto service.ScanPhotoService, scanFeedback service.ScanFeedbackService, scanReview service.ScanReviewService, wishlist service.WishlistService, trades service.TradeService, catalogRuns service.CatalogRunService) *Services {
+func ProvideServices(verifier auth.TokenVerifier, users service.UserService, catalog service.CatalogService, collection service.CollectionService, sharedCollection service.SharedCollectionService, sharedWishlist service.SharedWishlistService, inventory service.InventoryService, binder service.BinderService, binderSlot service.BinderSlotService, match service.MatchService, adminSets service.AdminSetService, cardAdmin service.CardAdminService, scanPhoto service.ScanPhotoService, scanFeedback service.ScanFeedbackService, scanReview service.ScanReviewService, wishlist service.WishlistService, trades service.TradeService, catalogRuns service.CatalogRunService, cardIngestion service.CardIngestionService) *Services {
 	return &Services{
 		Health:           coreservice.NewHealthService(),
 		Verifier:         verifier,
@@ -255,6 +256,7 @@ func ProvideServices(verifier auth.TokenVerifier, users service.UserService, cat
 		Match:            match,
 		AdminSets:        adminSets,
 		CardAdmin:        cardAdmin,
+		CardIngestion:    cardIngestion,
 		ScanPhoto:        scanPhoto,
 		ScanFeedback:     scanFeedback,
 		ScanReview:       scanReview,

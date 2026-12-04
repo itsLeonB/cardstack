@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/stretchr/testify/assert"
@@ -212,17 +213,17 @@ func TestIngester_UpsertCard_KeepsAdminAndAsiaMetadata(t *testing.T) {
 			hand.ImageKey = "cards/hand"
 			owned, err := in.cards.Insert(ctx, hand)
 			require.NoError(t, err)
-			sibling, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")))
+			sibling, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")), dto.CardSourceObservation{UpstreamID: "1002", Number: "002"})
 			require.NoError(t, err)
 
-			got, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "001", Name: "Site", Category: categoryTrainer}, set.ID, otherRarityID, "site-img", []byte("site-raw")))
+			got, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "001", Name: "Site", Category: categoryTrainer}, set.ID, otherRarityID, "site-img", []byte("site-raw")), dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 			require.NoError(t, err)
 			assert.Equal(t, owned.ID, got.ID)
-			siblingAgain, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling v2", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")))
+			siblingAgain, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling v2", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")), dto.CardSourceObservation{UpstreamID: "1002", Number: "002"})
 			require.NoError(t, err)
 			assert.Equal(t, sibling.ID, siblingAgain.ID)
 			assert.Equal(t, "Sibling", siblingAgain.Name)
-			created, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "003", Name: "New", Category: categoryTrainer}, set.ID, rarityID, "img3", []byte("raw")))
+			created, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "003", Name: "New", Category: categoryTrainer}, set.ID, rarityID, "img3", []byte("raw")), dto.CardSourceObservation{UpstreamID: "1003", Number: "003"})
 			require.NoError(t, err)
 			assert.Equal(t, "New", created.Name)
 
@@ -325,12 +326,12 @@ func TestIngester_UpsertCard_KeepsAsiaMetadata(t *testing.T) {
 	localID := "001"
 	card := mapCard(cardDetail{LocalID: localID, Name: "First", Category: categoryTrainer}, set.ID, rarityID, "img1", []byte("raw1"))
 
-	first, err := in.upsertCard(ctx, card)
+	first, err := in.upsertCard(ctx, card, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	assert.Equal(t, "First", first.Name)
 
 	updated := mapCard(cardDetail{LocalID: localID, Name: "Second", Category: categoryTrainer}, set.ID, rarityID, "img2", []byte("raw2"))
-	second, err := in.upsertCard(ctx, updated)
+	second, err := in.upsertCard(ctx, updated, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, second.ID, "must update the existing row, not create a duplicate")
 	assert.Equal(t, "First", second.Name)

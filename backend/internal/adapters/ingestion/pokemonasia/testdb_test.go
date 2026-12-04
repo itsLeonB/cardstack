@@ -3,7 +3,11 @@ package pokemonasia
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/db/postgres/migrations"
@@ -33,12 +37,7 @@ type testDBConfig struct {
 	Name     string `envconfig:"DB_NAME" default:"cardstack"`
 }
 
-// testDB takes the same real-Postgres testing approach as
-// internal/domain/repository's testDB helper (see its doc comment for how
-// to start a matching local Postgres, per docs/adr/0005) — same setup
-// ticket 03's tcgdex ingester used. It deliberately does not truncate
-// tables — this DB is shared with other packages' tests — so tests use
-// uniqueCode for one-of-a-kind natural keys.
+// Each test gets its own database because upstream source IDs are global.
 func testDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -47,6 +46,18 @@ func testDB(t *testing.T) *gorm.DB {
 		t.Fatalf("loading test DB config: %v", err)
 	}
 
+	base, err := gorm.Open(postgres.Open(fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable", cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Name)), &gorm.Config{})
+	require.NoError(t, err)
+	sqlBase, err := base.DB()
+	require.NoError(t, err)
+	name := "ingestion_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	require.NoError(t, base.Exec(`CREATE DATABASE "`+name+`"`).Error)
+	t.Cleanup(func() {
+		assert.NoError(t, base.Exec(`DROP DATABASE "`+name+`" WITH (FORCE)`).Error)
+		assert.NoError(t, sqlBase.Close())
+	})
+	t.Setenv("DB_NAME", name)
+	cfg.Name = name
 	dsn := fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
 		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Name,

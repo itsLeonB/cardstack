@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	crud "github.com/itsLeonB/go-crud"
@@ -336,14 +337,14 @@ func TestIngester_UpsertCard_PreservesImageKeyWhenSourceChanges(t *testing.T) {
 	require.NoError(t, err)
 
 	first := mapCard(cardDetail{LocalID: "001", Name: "A", Category: categoryTrainer}, f.set.ID, rarityID, "https://source.test/a.png", nil)
-	saved, err := f.in.upsertCard(ctx, first)
+	saved, err := f.in.upsertCard(ctx, first, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	saved.ImageKey = cardImageKey(saved.ID)
 	_, err = f.in.cards.Update(ctx, saved)
 	require.NoError(t, err)
 
 	second := mapCard(cardDetail{LocalID: "001", Name: "A", Category: categoryTrainer}, f.set.ID, rarityID, "https://source.test/b.png", nil)
-	updated, err := f.in.upsertCard(ctx, second)
+	updated, err := f.in.upsertCard(ctx, second, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 
 	assert.Equal(t, saved.ImageKey, updated.ImageKey, "re-scraping must not clear a hosted key")

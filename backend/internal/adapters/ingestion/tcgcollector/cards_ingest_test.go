@@ -531,16 +531,15 @@ func TestIngester_Apply_HoldsACardWhoseNumberHasNoDigitsWhenTheSetHoldsIt(t *tes
 	assert.Empty(t, cards.Failed)
 }
 
-func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsInTheList(t *testing.T) {
+func TestIngester_Apply_HoldsBothSourceRecordsWhoseTextNumberRepeats(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	game := seedCardGame(t, db)
 
-	// The second entry is failed before its page is fetched, so only the first has a page expectation.
+	// Neither source record can prove identity, so neither needs a detail page.
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb-twice.html"), nil)
-	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
 	in := NewIngester(db, pages)
 	in.gameSlug = game.Slug
@@ -548,14 +547,15 @@ func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsInTheList(t *testi
 	require.NoError(t, err)
 
 	cards := report.Cards[0]
-	assert.Equal(t, []string{"R/RGB Mew"}, cards.Added)
-	assert.Equal(t, []string{`Mew: number "R/RGB" is listed more than once in this card list`}, cards.Failed)
+	assert.Empty(t, cards.Added)
+	assert.Empty(t, cards.Failed)
+	assert.Equal(t, 2, cards.Held)
 
 	set := setsByCode(t, db, game.ID)["SM-P"]
-	assert.Len(t, cardsOfSet(t, db, set.ID), 1)
+	assert.Len(t, cardsOfSet(t, db, set.ID), 0)
 }
 
-func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsAHeldOne(t *testing.T) {
+func TestIngester_Apply_HoldsReusedTextNumbersWithoutChangingLegacyCard(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	game := seedCardGame(t, db)
@@ -563,7 +563,7 @@ func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsAHeldOne(t *testin
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "R/RGB", "")
 
-	// The first entry is held and the second fails, so no card page is fetched.
+	// Both records wait for review; the existing Card remains usable.
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb-twice.html"), nil)
@@ -574,8 +574,8 @@ func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsAHeldOne(t *testin
 	require.NoError(t, err)
 
 	cards := report.Cards[0]
-	assert.Equal(t, 1, cards.Held)
-	assert.Equal(t, []string{`Mew: number "R/RGB" is listed more than once in this card list`}, cards.Failed)
+	assert.Equal(t, 2, cards.Held)
+	assert.Empty(t, cards.Failed)
 	assert.Empty(t, cards.Added)
 }
 

@@ -1,0 +1,47 @@
+package dto
+
+import (
+	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+)
+
+type CardSourceObservation struct {
+	Source       string
+	UpstreamID   string
+	Number       string
+	ReferenceURL string
+	ReusedNumber bool
+}
+
+type IngestCardRequest struct {
+	Card        entity.Card
+	Observation CardSourceObservation
+}
+
+type ObserveCollectorRequest struct {
+	ExpansionSetID uuid.UUID
+	Cards          []IngestCardRequest
+}
+
+type IngestCardResult struct {
+	Card   entity.Card
+	State  string
+	Reason string
+}
+
+type CardSourceListRequest struct {
+	ExpansionSetID uuid.UUID
+}
+
+type CardSourceRecord struct {
+	ID                     uuid.UUID  `json:"id"`
+	Source                 string     `json:"source"`
+	UpstreamID             string     `json:"upstreamId"`
+	ExpansionSetID         uuid.UUID  `json:"expansionSetId"`
+	Number                 string     `json:"number"`
+	ReferenceURL           string     `json:"referenceUrl"`
+	CardID                 *uuid.UUID `json:"cardId,omitempty"`
+	AcceptedNumber         string     `json:"acceptedNumber"`
+	AcceptedExpansionSetID *uuid.UUID `json:"acceptedExpansionSetId,omitempty"`
+	Reason                 string     `json:"reason"`
+}

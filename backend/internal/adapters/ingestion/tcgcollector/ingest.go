@@ -10,6 +10,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/gorm"
@@ -31,6 +32,7 @@ type Ingester struct {
 	cards      repository.CardRepository
 	locales    crud.Repository[entity.Locale]
 	series     crud.Repository[entity.Series]
+	identity   service.CardIngestionService
 	transactor crud.Transactor
 	rarities   crud.Repository[entity.Rarity]
 	pages      PageSource
@@ -40,6 +42,7 @@ type Ingester struct {
 
 func NewIngester(db *gorm.DB, pages PageSource) *Ingester {
 	return &Ingester{
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db))),
 		games:      crud.NewRepository[entity.Game](db),
 		sets:       repository.NewExpansionSetRepository(crud.NewRepository[entity.ExpansionSet](db)),
 		cards:      repository.NewCardRepository(crud.NewRepository[entity.Card](db)),

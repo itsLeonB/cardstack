@@ -200,14 +200,15 @@ func parseCardDetail(doc *goquery.Document) cardDetail {
 	imageURL, _ := doc.Find("div.cardImage img").First().Attr("src")
 
 	return cardDetail{
-		Name:           name,
-		Category:       category,
-		Tag:            tag,
-		LocalID:        splitCollectorNumber(collectorNumber),
-		Illustrator:    illustrator,
-		RegulationMark: regulationMark,
-		ImageURL:       strings.TrimSpace(imageURL),
-		Attributes:     attributes,
+		Name:            name,
+		Category:        category,
+		Tag:             tag,
+		LocalID:         splitCollectorNumber(collectorNumber),
+		DisplayedNumber: collectorNumber,
+		Illustrator:     illustrator,
+		RegulationMark:  regulationMark,
+		ImageURL:        strings.TrimSpace(imageURL),
+		Attributes:      attributes,
 	}
 }
 

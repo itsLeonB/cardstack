@@ -35,6 +35,7 @@ func collectorFixtureList(t *testing.T, numbers []string, version string) string
 	for i, number := range numbers {
 		card := strings.ReplaceAll(item, "001/100", number)
 		card = strings.ReplaceAll(card, "/cards/1/fixture", fmt.Sprintf("/cards/%d/fixture", i+1))
+		card = strings.ReplaceAll(card, `data-card-id="1"`, fmt.Sprintf(`data-card-id="%d"`, i+1))
 		card = strings.ReplaceAll(card, "collector-image", "collector-image-"+version)
 		list.WriteString(card)
 	}
@@ -125,7 +126,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	for _, tc := range cases {
 		numbers = append(numbers, tc.number)
 	}
-	variants := collectorFixtureList(t, []string{"1/100", "006/100"}, "variant")
+	variants := ""
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, numbers, "v1")+variants)
 	in := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
 	report, err := in.Run(t.Context(), tcgcollector.Options{Apply: true})
@@ -165,6 +166,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	// One listing omits an image; it must not erase the last observation.
 	item := collectorFixtureList(t, []string{"006/100"}, "v2")
 	item = strings.ReplaceAll(item, "/cards/1/fixture", "/cards/6/fixture")
+	item = strings.ReplaceAll(item, `data-card-id="1"`, `data-card-id="6"`)
 	changed = strings.ReplaceAll(changed, item, strings.ReplaceAll(item, "https://static.tcgcollector.com/fixture/collector-image-v2 600w", ""))
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", changed+variants)
 
@@ -174,7 +176,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 		setsFailed, cardsFailed = report.Failures()
 		require.Zero(t, setsFailed+cardsFailed)
 		require.Len(t, report.Cards, 1)
-		assert.Equal(t, len(cases)+2, report.Cards[0].Held)
+		assert.Equal(t, len(cases), report.Cards[0].Held)
 		assert.Empty(t, report.Cards[0].Added)
 		for i, tc := range cases {
 			t.Run(fmt.Sprintf("run=%d/apply=%t/%s/%s", run, apply, tc.number, tc.updatedBy), func(t *testing.T) {

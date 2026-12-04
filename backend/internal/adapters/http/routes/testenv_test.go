@@ -170,6 +170,7 @@ func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmail
 		provider.ProvideWishlistService(ds, images),
 		provider.ProvideTradeService(ds, images),
 		provider.ProvideCatalogRunService(ds, workerSettings),
+		provider.ProvideCardIngestionService(ds),
 	)
 
 	_, api := humatest.New(t, httpapi.NewConfig())

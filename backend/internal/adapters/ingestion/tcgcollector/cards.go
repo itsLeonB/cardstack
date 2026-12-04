@@ -62,6 +62,7 @@ type SetCards struct {
 
 // cardListing is one card on a set's card list page.
 type cardListing struct {
+	ReusedNumber   bool
 	TCGCollectorID string
 	Name           string
 	// Number is as printed: "119/126", "001/SM-P" or "No. 201".
@@ -434,12 +435,28 @@ func (in *Ingester) setCards(
 	var observed []cardListing
 	seenNumbers := map[int]bool{}
 	seenText := map[string]bool{}
+	// Distinct upstream records sharing a number must all wait; listing order proves nothing.
+	numberIDs := map[string]map[string]bool{}
 	for _, card := range listed {
-		if matched {
-			if _, err := collectorLocalID(set, existing, card); err != nil {
-				result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", card.Name, err))
-				continue
-			}
+		key := card.Number
+		if n, ok := cardNumber(key); ok {
+			key = fmt.Sprint(n)
+		}
+		if numberIDs[key] == nil {
+			numberIDs[key] = map[string]bool{}
+		}
+		numberIDs[key][card.TCGCollectorID] = true
+	}
+	for _, card := range listed {
+		key := card.Number
+		if n, ok := cardNumber(key); ok {
+			key = fmt.Sprint(n)
+		}
+		card.ReusedNumber = len(numberIDs[key]) > 1
+		if card.ReusedNumber {
+			observed = append(observed, card)
+			result.Held++
+			continue
 		}
 		number, ok := cardNumber(card.Number)
 		text, isText := textCardID(card.Number)
@@ -450,10 +467,12 @@ func (in *Ingester) setCards(
 		// The skips come before the held check, so a Card skipped for its kind
 		// counts as Skipped even when its number is held.
 		if !newSet && isBasicEnergy(card.Name) {
+			observed = append(observed, card)
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: basic energy in a set that exists", card.Name))
 			continue
 		}
 		if !newSet && card.Name == victorySymbol && (localIDs[listing.Code] || localIDs[set.Code]) {
+			observed = append(observed, card)
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: the set already has a card with ID %s", card.Name, listing.Code))
 			continue
 		}
@@ -533,7 +552,7 @@ func (in *Ingester) setCards(
 			if err != nil {
 				return err
 			}
-			if state == "skipped" {
+			if state != "success" {
 				result.Held++
 				continue
 			}
