@@ -113,7 +113,7 @@ test.describe("Not-found page", () => {
       })
     })
 
-    await page.goto("/catalog/cards/no-such-set/000")
+    await page.goto("/catalog/cards/00000000-0000-0000-0000-000000000000")
 
     await expect(
       page.getByRole("heading", { level: 1, name: "Card not found" })

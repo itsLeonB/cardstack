@@ -27,6 +27,7 @@ import { Route as AuthLoginIndexRouteImport } from './routes/auth/login/index'
 import { Route as AuthLoginSplatRouteImport } from './routes/auth/login/$'
 import { Route as AuthRegisterIndexRouteImport } from './routes/auth/register/index'
 import { Route as AuthRegisterSplatRouteImport } from './routes/auth/register/$'
+import { Route as CatalogCardsCardIdRouteImport } from './routes/catalog/cards.$cardId'
 import { Route as CatalogSetsExpansionSetIdRouteImport } from './routes/catalog/sets/$expansionSetId'
 import { Route as SProfileSlugCollectionSlugRouteImport } from './routes/s/$profileSlug/$collectionSlug'
 import { Route as SProfileSlugWishlistRouteImport } from './routes/s/$profileSlug/wishlist'
@@ -34,7 +35,6 @@ import { Route as TradesSlugAddItemRouteImport } from './routes/trades_.$slug.ad
 import { Route as AuthenticatedCollectionsCollectionIdIndexRouteImport } from './routes/_authenticated/collections/$collectionId/index'
 import { Route as AuthenticatedCollectionsCollectionIdEditRouteImport } from './routes/_authenticated/collections/$collectionId/edit'
 import { Route as AuthenticatedCollectionsCollectionIdScanRouteImport } from './routes/_authenticated/collections/$collectionId/scan'
-import { Route as CatalogCardsExpansionSetIdLocalIdRouteImport } from './routes/catalog/cards.$expansionSetId.$localId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -128,6 +128,11 @@ const AuthRegisterSplatRoute = AuthRegisterSplatRouteImport.update({
   path: '/register/$',
   getParentRoute: () => AuthRouteRoute,
 } as any)
+const CatalogCardsCardIdRoute = CatalogCardsCardIdRouteImport.update({
+  id: '/catalog/cards/$cardId',
+  path: '/catalog/cards/$cardId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CatalogSetsExpansionSetIdRoute =
   CatalogSetsExpansionSetIdRouteImport.update({
     id: '/catalog/sets/$expansionSetId',
@@ -168,12 +173,6 @@ const AuthenticatedCollectionsCollectionIdScanRoute =
     path: '/collections/$collectionId/scan',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const CatalogCardsExpansionSetIdLocalIdRoute =
-  CatalogCardsExpansionSetIdLocalIdRouteImport.update({
-    id: '/catalog/cards/$expansionSetId/$localId',
-    path: '/catalog/cards/$expansionSetId/$localId',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -190,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/trade-inboxes/$collectionId': typeof AuthenticatedTradeInboxesCollectionIdRoute
   '/auth/login/$': typeof AuthLoginSplatRoute
   '/auth/register/$': typeof AuthRegisterSplatRoute
+  '/catalog/cards/$cardId': typeof CatalogCardsCardIdRoute
   '/catalog/sets/$expansionSetId': typeof CatalogSetsExpansionSetIdRoute
   '/s/$profileSlug/$collectionSlug': typeof SProfileSlugCollectionSlugRoute
   '/s/$profileSlug/wishlist': typeof SProfileSlugWishlistRoute
@@ -199,7 +199,6 @@ export interface FileRoutesByFullPath {
   '/auth/register/': typeof AuthRegisterIndexRoute
   '/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
-  '/catalog/cards/$expansionSetId/$localId': typeof CatalogCardsExpansionSetIdLocalIdRoute
   '/collections/$collectionId/': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -216,6 +215,7 @@ export interface FileRoutesByTo {
   '/trade-inboxes/$collectionId': typeof AuthenticatedTradeInboxesCollectionIdRoute
   '/auth/login/$': typeof AuthLoginSplatRoute
   '/auth/register/$': typeof AuthRegisterSplatRoute
+  '/catalog/cards/$cardId': typeof CatalogCardsCardIdRoute
   '/catalog/sets/$expansionSetId': typeof CatalogSetsExpansionSetIdRoute
   '/s/$profileSlug/$collectionSlug': typeof SProfileSlugCollectionSlugRoute
   '/s/$profileSlug/wishlist': typeof SProfileSlugWishlistRoute
@@ -225,7 +225,6 @@ export interface FileRoutesByTo {
   '/auth/register': typeof AuthRegisterIndexRoute
   '/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
-  '/catalog/cards/$expansionSetId/$localId': typeof CatalogCardsExpansionSetIdLocalIdRoute
   '/collections/$collectionId': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
 export interface FileRoutesById {
@@ -245,6 +244,7 @@ export interface FileRoutesById {
   '/_authenticated/trade-inboxes/$collectionId': typeof AuthenticatedTradeInboxesCollectionIdRoute
   '/auth/login/$': typeof AuthLoginSplatRoute
   '/auth/register/$': typeof AuthRegisterSplatRoute
+  '/catalog/cards/$cardId': typeof CatalogCardsCardIdRoute
   '/catalog/sets/$expansionSetId': typeof CatalogSetsExpansionSetIdRoute
   '/s/$profileSlug/$collectionSlug': typeof SProfileSlugCollectionSlugRoute
   '/s/$profileSlug/wishlist': typeof SProfileSlugWishlistRoute
@@ -254,7 +254,6 @@ export interface FileRoutesById {
   '/auth/register/': typeof AuthRegisterIndexRoute
   '/_authenticated/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/_authenticated/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
-  '/catalog/cards/$expansionSetId/$localId': typeof CatalogCardsExpansionSetIdLocalIdRoute
   '/_authenticated/collections/$collectionId/': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -274,6 +273,7 @@ export interface FileRouteTypes {
     | '/trade-inboxes/$collectionId'
     | '/auth/login/$'
     | '/auth/register/$'
+    | '/catalog/cards/$cardId'
     | '/catalog/sets/$expansionSetId'
     | '/s/$profileSlug/$collectionSlug'
     | '/s/$profileSlug/wishlist'
@@ -283,7 +283,6 @@ export interface FileRouteTypes {
     | '/auth/register/'
     | '/collections/$collectionId/edit'
     | '/collections/$collectionId/scan'
-    | '/catalog/cards/$expansionSetId/$localId'
     | '/collections/$collectionId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -300,6 +299,7 @@ export interface FileRouteTypes {
     | '/trade-inboxes/$collectionId'
     | '/auth/login/$'
     | '/auth/register/$'
+    | '/catalog/cards/$cardId'
     | '/catalog/sets/$expansionSetId'
     | '/s/$profileSlug/$collectionSlug'
     | '/s/$profileSlug/wishlist'
@@ -309,7 +309,6 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/collections/$collectionId/edit'
     | '/collections/$collectionId/scan'
-    | '/catalog/cards/$expansionSetId/$localId'
     | '/collections/$collectionId'
   id:
     | '__root__'
@@ -328,6 +327,7 @@ export interface FileRouteTypes {
     | '/_authenticated/trade-inboxes/$collectionId'
     | '/auth/login/$'
     | '/auth/register/$'
+    | '/catalog/cards/$cardId'
     | '/catalog/sets/$expansionSetId'
     | '/s/$profileSlug/$collectionSlug'
     | '/s/$profileSlug/wishlist'
@@ -337,7 +337,6 @@ export interface FileRouteTypes {
     | '/auth/register/'
     | '/_authenticated/collections/$collectionId/edit'
     | '/_authenticated/collections/$collectionId/scan'
-    | '/catalog/cards/$expansionSetId/$localId'
     | '/_authenticated/collections/$collectionId/'
   fileRoutesById: FileRoutesById
 }
@@ -348,11 +347,11 @@ export interface RootRouteChildren {
   CatalogSearchRoute: typeof CatalogSearchRoute
   TradesSlugRoute: typeof TradesSlugRoute
   CatalogIndexRoute: typeof CatalogIndexRoute
+  CatalogCardsCardIdRoute: typeof CatalogCardsCardIdRoute
   CatalogSetsExpansionSetIdRoute: typeof CatalogSetsExpansionSetIdRoute
   SProfileSlugCollectionSlugRoute: typeof SProfileSlugCollectionSlugRoute
   SProfileSlugWishlistRoute: typeof SProfileSlugWishlistRoute
   TradesSlugAddItemRoute: typeof TradesSlugAddItemRoute
-  CatalogCardsExpansionSetIdLocalIdRoute: typeof CatalogCardsExpansionSetIdLocalIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -483,6 +482,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRegisterSplatRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/catalog/cards/$cardId': {
+      id: '/catalog/cards/$cardId'
+      path: '/catalog/cards/$cardId'
+      fullPath: '/catalog/cards/$cardId'
+      preLoaderRoute: typeof CatalogCardsCardIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/catalog/sets/$expansionSetId': {
       id: '/catalog/sets/$expansionSetId'
       path: '/catalog/sets/$expansionSetId'
@@ -531,13 +537,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/collections/$collectionId/scan'
       preLoaderRoute: typeof AuthenticatedCollectionsCollectionIdScanRouteImport
       parentRoute: typeof AuthenticatedRoute
-    }
-    '/catalog/cards/$expansionSetId/$localId': {
-      id: '/catalog/cards/$expansionSetId/$localId'
-      path: '/catalog/cards/$expansionSetId/$localId'
-      fullPath: '/catalog/cards/$expansionSetId/$localId'
-      preLoaderRoute: typeof CatalogCardsExpansionSetIdLocalIdRouteImport
-      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -603,12 +602,11 @@ const rootRouteChildren: RootRouteChildren = {
   CatalogSearchRoute: CatalogSearchRoute,
   TradesSlugRoute: TradesSlugRoute,
   CatalogIndexRoute: CatalogIndexRoute,
+  CatalogCardsCardIdRoute: CatalogCardsCardIdRoute,
   CatalogSetsExpansionSetIdRoute: CatalogSetsExpansionSetIdRoute,
   SProfileSlugCollectionSlugRoute: SProfileSlugCollectionSlugRoute,
   SProfileSlugWishlistRoute: SProfileSlugWishlistRoute,
   TradesSlugAddItemRoute: TradesSlugAddItemRoute,
-  CatalogCardsExpansionSetIdLocalIdRoute:
-    CatalogCardsExpansionSetIdLocalIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

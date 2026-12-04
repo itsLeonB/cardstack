@@ -39,7 +39,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
       <a
         href={to
           .replace("$expansionSetId", params?.expansionSetId)
-          .replace("$localId", params?.localId)}
+          .replace("$cardId", params?.cardId)}
         {...props}
       >
         {children}
@@ -149,7 +149,7 @@ describe("MasterInventory", () => {
     expect(screen.getByText("×5")).toBeTruthy()
     expect(
       screen.getByRole("link", { name: "Card 1" }).getAttribute("href")
-    ).toBe("/catalog/cards/set-1/1")
+    ).toBe("/catalog/cards/card-1")
     expect(screen.queryByLabelText("Quantity of Card 1")).toBeNull()
   })
 

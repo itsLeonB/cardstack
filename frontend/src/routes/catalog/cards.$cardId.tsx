@@ -13,34 +13,25 @@ import { CardTile } from "@/components/catalog/card-tile"
 import { CardWishlistAction } from "@/components/wishlist/add-to-wishlist"
 import { Skeleton } from "@/components/ui/skeleton"
 
-// No single-card endpoint: (set, localId) is unique, so a filtered search finds it.
-const cardParams = (expansionSetId: string, localId: string) => ({
-  expansionSetId: [expansionSetId],
-  localId,
-  limit: 1,
+const cardParams = (cardId: string) => ({ cardId: [cardId], limit: 1 })
+
+export const Route = createFileRoute("/catalog/cards/$cardId")({
+  loader: async ({ context: { queryClient }, params }) => {
+    const response = await queryClient.ensureQueryData(
+      getSearchCatalogCardsQueryOptions(cardParams(params.cardId))
+    )
+    const card = response.status === 200 ? response.data.data?.[0] : undefined
+    if (response.status === 200 && !card) throw notFoundResource("Card")
+    return card?.name
+  },
+  head: ({ loaderData }) => pageHead(loaderData ?? "Card"),
+  component: CardDetailPage,
 })
 
-export const Route = createFileRoute("/catalog/cards/$expansionSetId/$localId")(
-  {
-    loader: async ({ context: { queryClient }, params }) => {
-      const response = await queryClient.ensureQueryData(
-        getSearchCatalogCardsQueryOptions(
-          cardParams(params.expansionSetId, params.localId)
-        )
-      )
-      const card = response.status === 200 ? response.data.data?.[0] : undefined
-      if (response.status === 200 && !card) throw notFoundResource("Card")
-      return card?.name
-    },
-    head: ({ loaderData }) => pageHead(loaderData ?? "Card"),
-    component: CardDetailPage,
-  }
-)
-
 function CardDetailPage() {
-  const { expansionSetId, localId } = Route.useParams()
+  const { cardId } = Route.useParams()
   const href = useLocation({ select: (location) => location.href })
-  const query = useSearchCatalogCards(cardParams(expansionSetId, localId))
+  const query = useSearchCatalogCards(cardParams(cardId))
   const card =
     query.data?.status === 200 ? query.data.data.data?.[0] : undefined
   const cardName = card?.name ?? "Card"
@@ -55,10 +46,12 @@ function CardDetailPage() {
           { label: "Catalog", link: { to: "/catalog" } },
           {
             label: setName,
-            link: {
-              to: "/catalog/sets/$expansionSetId",
-              params: { expansionSetId },
-            },
+            link: card
+              ? {
+                  to: "/catalog/sets/$expansionSetId",
+                  params: { expansionSetId: card.expansionSet.id },
+                }
+              : undefined,
           },
           { label: cardName },
         ]}

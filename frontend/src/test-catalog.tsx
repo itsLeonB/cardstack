@@ -18,7 +18,7 @@ import { stubGridLayout } from "@/test-grid-layout"
 import { clerkUserResult } from "@/test-clerk"
 import { Route as SearchRoute } from "@/routes/catalog/search"
 import { Route as SetRoute } from "@/routes/catalog/sets/$expansionSetId"
-import { Route as CardRoute } from "@/routes/catalog/cards.$expansionSetId.$localId"
+import { Route as CardRoute } from "@/routes/catalog/cards.$cardId"
 
 // The catalog's real route files in a memory router, Clerk's hooks faked at
 // their edge, and `fetch` standing in for the API with its guest lock (ticket
@@ -155,11 +155,10 @@ function stubApi(wishlist = new Map<string, number>()) {
         case "/catalog/cards": {
           const page = Number(url.searchParams.get("page") ?? 1)
           const asked = Number(url.searchParams.get("limit") ?? GUEST_PAGE)
-          // A detail route asks for one Card by its set and localId.
-          const localId = url.searchParams.get("localId")
-          if (localId) {
+          const cardId = url.searchParams.get("cardId")
+          if (cardId) {
             return json(200, {
-              data: [cardOf(Number(localId))],
+              data: [cardOf(Number(cardId.replace("card-", "")))],
               meta: { total: 1, page: 1, limit: 1 },
             })
           }
@@ -232,7 +231,7 @@ export async function visitCatalog(
     }),
     createRoute({
       getParentRoute: () => root,
-      path: "/catalog/cards/$expansionSetId/$localId",
+      path: "/catalog/cards/$cardId",
       ...pick(CardRoute.options),
     }),
     createRoute({

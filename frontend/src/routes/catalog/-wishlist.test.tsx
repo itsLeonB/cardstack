@@ -245,7 +245,7 @@ describe("Add to Wishlist from the catalog", () => {
     ])
     // The Card's page is the real caller that keeps one editor mounted and
     // swaps the Card under it, so it is the only place this can regress.
-    const { router } = await visitCatalog("/catalog/cards/s1/1", {
+    const { router } = await visitCatalog("/catalog/cards/card-1", {
       signedIn: true,
       wishlist,
     })
@@ -262,8 +262,8 @@ describe("Add to Wishlist from the catalog", () => {
     await screen.findByText("Want 5 of Card 1.")
 
     await router.navigate({
-      to: "/catalog/cards/$expansionSetId/$localId",
-      params: { expansionSetId: "s1", localId: "2" },
+      to: "/catalog/cards/$cardId",
+      params: { cardId: "card-2" },
     })
 
     // Card 2 wants the same total as Card 1 started with: its own saved value.
@@ -348,7 +348,7 @@ describe("Add to Wishlist from the catalog", () => {
   })
 
   it("adds a Card from its catalog page", async () => {
-    const { writes } = await visitCatalog("/catalog/cards/s1/1", {
+    const { writes } = await visitCatalog("/catalog/cards/card-1", {
       signedIn: true,
     })
 
@@ -368,7 +368,7 @@ describe("Add to Wishlist from the catalog", () => {
   })
 
   it("prompts a Guest on the Card's page to sign in", async () => {
-    const { router } = await visitCatalog("/catalog/cards/s1/1", {
+    const { router } = await visitCatalog("/catalog/cards/card-1", {
       signedIn: false,
     })
 

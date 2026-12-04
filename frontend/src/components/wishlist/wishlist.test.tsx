@@ -84,7 +84,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
       <a
         href={to
           .replace("$expansionSetId", params?.expansionSetId)
-          .replace("$localId", params?.localId)}
+          .replace("$cardId", params?.cardId)}
         {...props}
       >
         {children}

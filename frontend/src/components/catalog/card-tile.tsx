@@ -50,11 +50,8 @@ export function CardTile({
       <CardContent className="flex flex-col gap-1.5">
         <p className="truncate text-sm font-medium" title={card.name}>
           <Link
-            to="/catalog/cards/$expansionSetId/$localId"
-            params={{
-              expansionSetId: card.expansionSet.id,
-              localId: card.localId,
-            }}
+            to="/catalog/cards/$cardId"
+            params={{ cardId: card.id }}
             className="underline-offset-2 hover:underline"
           >
             {card.name}
