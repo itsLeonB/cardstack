@@ -17,6 +17,7 @@ export * from './cardImageUploadInputBodyContentType.ts';
 export * from './cardSourceDecision.ts';
 export * from './cardSourceRecord.ts';
 export * from './cardSummary.ts';
+export * from './catalogIngestionOutcomes.ts';
 export * from './catalogRun.ts';
 export * from './catalogRunAdmission.ts';
 export * from './catalogRunView.ts';

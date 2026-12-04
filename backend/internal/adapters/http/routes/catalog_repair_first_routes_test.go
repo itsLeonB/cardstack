@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
@@ -28,10 +30,17 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 	for _, tc := range []struct {
 		name                       string
 		workingImage, failedDetail bool
+		mode                       string
 	}{
-		{"working Collector fallback", true, false},
-		{"missing Collector image", false, false},
-		{"partial discovery keeps repairs", true, true},
+		{name: "working Collector fallback", workingImage: true},
+		{name: "missing Collector image"},
+		{name: "partial discovery keeps repairs", workingImage: true, failedDetail: true},
+		{name: "retains Collector fallback when Asia is absent", workingImage: true, mode: "fallback"},
+		{name: "missing image tries Asia then Collector", mode: "fallback"},
+		{name: "Asia without image falls back to Collector", workingImage: true, mode: "asia-missing"},
+		{name: "validated Asia needs hosting only", workingImage: true, mode: "hosting"},
+		{name: "Admin metadata stays protected", workingImage: true, mode: "admin"},
+		{name: "review hold does not block repair", workingImage: true, mode: "review"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var handler http.Handler
@@ -53,12 +62,28 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			if !tc.workingImage {
 				card.ImageKey, card.ImageVersion, card.SourceImageURL = "", "", ""
 			}
+			if tc.mode == "admin" {
+				card.UpdatedBy = entity.SourceAdmin
+			}
+			if tc.mode == "asia-missing" || tc.mode == "hosting" {
+				card.UpdatedBy, card.Name = entity.SourcePokemonAsia, "Official Asia Card"
+			}
 			require.NoError(t, api.db.Create(&card).Error)
 			record := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: "1", ExpansionSetID: set.ID, Number: "002/100", CardID: &card.ID, AcceptedExpansionSetID: &set.ID, AcceptedNumber: "002/100", ImageURL: card.SourceImageURL, ImageState: "hosted", ValidatedImageVersion: version, HostedImageVersion: version, HostedImageKey: card.ImageKey}
 			if !tc.workingImage {
 				record.ImageState, record.ValidatedImageVersion, record.HostedImageVersion = "missing", "", ""
 			}
 			require.NoError(t, api.db.Create(&record).Error)
+			if tc.mode == "asia-missing" || tc.mode == "hosting" {
+				asia := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "102", ExpansionSetID: set.ID, Number: "002/100", CardID: &card.ID, AcceptedExpansionSetID: &set.ID, AcceptedNumber: "002/100", ImageURL: "https://asia.pokemon-card.com/fixture/asia-102", ImageState: "missing"}
+				if tc.mode == "hosting" {
+					asia.ImageState, asia.ValidatedImageVersion = "validated", version
+				}
+				require.NoError(t, api.db.Create(&asia).Error)
+			}
+			if tc.mode == "review" {
+				require.NoError(t, api.db.Create(&entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "101", ExpansionSetID: set.ID, Number: "001/100", Reason: "number-reused-by-source", ReusedNumber: true}).Error)
+			}
 			previous := config.Global
 			config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
 			t.Cleanup(func() { config.Global = previous })
@@ -69,14 +94,21 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				requests[r.URL.Path+"?"+r.URL.RawQuery]++
+				requestNumber := requests[r.URL.Path+"?"+r.URL.RawQuery]
 				mu.Unlock()
 				response := ""
 				switch {
 				case strings.HasPrefix(r.URL.Path, "/fixture/"):
 					if r.URL.Path == "/fixture/asia-102" {
+						if tc.mode == "fallback" || tc.mode == "asia-missing" {
+							w.WriteHeader(http.StatusNotFound)
+							return
+						}
 						var count int64
 						assert.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
-						assert.Equal(t, int64(1), count, "repair image work must precede new Card insertion")
+						if requestNumber == 1 {
+							assert.Equal(t, int64(1), count, "repair image work must precede new Card insertion")
+						}
 					}
 					image := body
 					if r.URL.Path == "/fixture/asia-101" || r.URL.Path == "/fixture/asia-104" {
@@ -141,7 +173,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 
 				if strings.Contains(url, "/sets/1/fixture") {
 					listing := collectorFixtureList(t, []string{"002/100"}, "v1")
-					if !tc.workingImage {
+					if !tc.workingImage && tc.mode != "fallback" {
 						listing = strings.ReplaceAll(listing, "https://static.tcgcollector.com/fixture/collector-image-v1", "")
 					}
 					return []byte(listing), nil
@@ -164,6 +196,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			handler = worker.Handler()
 			api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", mock.Anything).Return(nil).Maybe()
 			var lastID uuid.UUID
+			var completedNewImageRequests int
 			for i := 0; i < 2; i++ {
 				run := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
 				require.True(t, run.Admitted)
@@ -188,15 +221,70 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					return
 				}
 				require.Equal(t, "success", catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.State)
+				response := api.Get("/admin/catalog-runs?run="+run.Run.ID.String(), c.bearerHeader)
+				require.Contains(t, response.Body.String(), `"outcomes":`, "Admin must see saved ingestion outcomes")
+				outcomes := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.Outcomes
+				if i == 0 {
+					wantCreates := 1
+					if !tc.workingImage {
+						wantCreates++
+					}
+					if tc.mode == "review" {
+						wantCreates--
+					}
+					assert.Equal(t, wantCreates, outcomes.NewCards)
+					wantTakeovers := 1
+					if tc.mode == "admin" || tc.mode == "hosting" || tc.mode == "asia-missing" {
+						wantTakeovers = 0
+					}
+					assert.Equal(t, wantTakeovers, outcomes.MetadataTakeovers)
+					if tc.mode == "hosting" {
+						assert.Equal(t, 1, outcomes.ImageRepairs)
+					}
+				} else {
+					assert.Zero(t, outcomes.NewCards)
+					assert.Zero(t, outcomes.MetadataTakeovers)
+					if tc.mode == "fallback" {
+						assert.Zero(t, outcomes.ImageRepairs, "retaining a hosted fallback is not another repair")
+					}
+					assert.Positive(t, outcomes.Skipped)
+				}
+				if tc.mode == "review" {
+					assert.Equal(t, 1, outcomes.PendingReview)
+				}
+				assert.NotContains(t, response.Body.String(), "unused-fixture-key")
+				assert.NotContains(t, response.Body.String(), "raw")
+				assert.NotContains(t, response.Body.String(), "holdings")
+				mu.Lock()
+				if i == 0 {
+					completedNewImageRequests = requests["/fixture/asia-101?"]
+				} else {
+					assert.Equal(t, completedNewImageRequests, requests["/fixture/asia-101?"], "Final images need no repeat requests")
+				}
+				mu.Unlock()
 				repaired := api.cardRow(t, card.ID)
 				assert.Equal(t, entity.SourceTCGCollector, repaired.CreatedBy)
-				assert.Equal(t, entity.SourcePokemonAsia, repaired.UpdatedBy)
-				assert.Equal(t, "Official Asia Card", repaired.Name)
+				if tc.mode == "admin" {
+					assert.Equal(t, entity.SourceAdmin, repaired.UpdatedBy)
+					assert.Equal(t, card.Name, repaired.Name)
+				} else {
+					assert.Equal(t, entity.SourcePokemonAsia, repaired.UpdatedBy)
+					assert.Equal(t, "Official Asia Card", repaired.Name)
+				}
+				if (tc.mode == "fallback" || tc.mode == "asia-missing") && tc.workingImage {
+					assert.Equal(t, card.ImageKey, repaired.ImageKey)
+				}
+				if tc.mode == "fallback" && !tc.workingImage {
+					assert.NotEmpty(t, repaired.ImageKey)
+				}
 				var count int64
 				require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
 				wantCards := int64(2)
 				if !tc.workingImage {
 					wantCards = 3
+				}
+				if tc.mode == "review" {
+					wantCards--
 				}
 				assert.Equal(t, wantCards, count)
 				for _, source := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
@@ -206,26 +294,130 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					}
 				}
 			}
-			// A saved checkpoint from the old two-source runner must enter the combined flow.
-			require.NoError(t, api.db.Model(&entity.CatalogRun{}).Where("id = ?", lastID).Updates(map[string]any{"state": "failed", "step": "ingest-collector"}).Error)
-			restarted := startCatalogRun(t, api, c.bearerHeader, fmt.Sprintf("/admin/catalog-runs/%s/retry", lastID))
-			require.True(t, restarted.Admitted)
-			worker.Wait()
-			require.Equal(t, "success", catalogView(t, api, c.bearerHeader, lastID).Selected.State)
+			// Both saved source checkpoints enter the production combined flow.
+			for _, checkpoint := range []string{"ingest-asia", "ingest-collector"} {
+				require.NoError(t, api.db.Model(&entity.CatalogRun{}).Where("id = ?", lastID).Updates(map[string]any{"state": "failed", "step": checkpoint}).Error)
+				restarted := startCatalogRun(t, api, c.bearerHeader, fmt.Sprintf("/admin/catalog-runs/%s/retry", lastID))
+				require.True(t, restarted.Admitted)
+				assert.Equal(t, lastID, restarted.Run.ID)
+				worker.Wait()
+				require.Equal(t, "success", catalogView(t, api, c.bearerHeader, lastID).Selected.State)
+			}
 			require.NoError(t, api.db.First(&set, "id = ?", set.ID).Error)
 			assert.True(t, set.Published)
 			assert.Equal(t, entity.SourceTCGCollector, set.CreatedBy)
 			mu.Lock()
 			defer mu.Unlock()
-			assert.Equal(t, 3, requests["collector-list"], "each run must read a fresh Collector listing once")
-			assert.Equal(t, 3, requests["collector-sets"])
-			assert.Equal(t, 1, requests["/id/card-search/detail/101/?"])
-			assert.Equal(t, 1, requests["/id/card-search/detail/102/?"])
+			assert.Equal(t, 4, requests["collector-list"], "each run must read a fresh Collector listing once")
+			assert.Equal(t, 4, requests["collector-sets"])
+			wantNewDetails, wantRepairDetails := 1, 1
+			if tc.mode == "review" {
+				wantNewDetails = 0
+			}
+			if tc.mode == "hosting" {
+				wantRepairDetails = 0
+			}
+			if tc.mode == "fallback" || tc.mode == "asia-missing" {
+				wantRepairDetails = 4
+			}
+			assert.Equal(t, wantNewDetails, requests["/id/card-search/detail/101/?"])
+			assert.Equal(t, wantRepairDetails, requests["/id/card-search/detail/102/?"])
+			assert.Equal(t, completedNewImageRequests, requests["/fixture/asia-101?"], "saved source checkpoints must also skip Final images")
+			if tc.mode == "" || tc.mode == "hosting" || tc.mode == "review" {
+				assert.Equal(t, 1, requests["/fixture/asia-102?"], "Final repair needs one image fetch, including hosting-only work")
+			}
 			for request, count := range requests {
 				if strings.Contains(request, "pageNo=") {
-					assert.Equal(t, 3, count, fmt.Sprintf("one shared listing pass per run: %s", request))
+					assert.Equal(t, 4, count, fmt.Sprintf("one shared listing pass per run: %s", request))
 				}
 			}
+		})
+	}
+}
+
+func TestCatalogManualSourceRunsKeepTheirScope(t *testing.T) {
+	for _, source := range []string{entity.SourcePokemonAsia, entity.SourceTCGCollector} {
+		t.Run(source, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			prepareCollectorFixture(t, api)
+			var game entity.Game
+			require.NoError(t, api.db.Where("slug = ?", "pokemon-tcg").First(&game).Error)
+			set := entity.ExpansionSet{GameID: game.ID, LocaleID: c.set.LocaleID, Code: "AS4D", Name: "Protected set", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceAdmin, Published: false}
+			require.NoError(t, api.db.Create(&set).Error)
+			require.NoError(t, api.db.Model(&set).Update("published", false).Error)
+			card := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Admin Card", Category: "Pokémon", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceAdmin, ImageKey: "working-collector", SourceImageURL: "https://static.tcgcollector.com/fixture/collector-image-v1"}
+			require.NoError(t, api.db.Create(&card).Error)
+			for _, record := range []entity.CardSourceRecord{
+				{Source: entity.SourcePokemonAsia, UpstreamID: "101", ImageURL: "https://asia.pokemon-card.com/fixture/asia-101"},
+				{Source: entity.SourceTCGCollector, UpstreamID: "1", ImageURL: card.SourceImageURL},
+			} {
+				record.ExpansionSetID, record.Number, record.CardID = set.ID, "001/100", &card.ID
+				record.AcceptedExpansionSetID, record.AcceptedNumber = &set.ID, record.Number
+				require.NoError(t, api.db.Create(&record).Error)
+			}
+			requests := 0
+			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, entity.SourcePokemonAsia, source, "Collector-only runs must not invoke Asia")
+				assert.Equal(t, "asia.pokemon-card.com", r.Host, "Asia-only runs must not use Collector image fallback")
+				requests++
+				if strings.HasPrefix(r.URL.Path, "/fixture/") {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				body := ""
+				switch {
+				case strings.Contains(r.URL.Path, "/detail/"):
+					body = collectorFixture(t, "catalog-asia-card.html")
+				case r.URL.Query().Get("pageNo") == "1" && strings.Contains(r.URL.Path, "/list/"):
+					body = collectorFixture(t, "catalog-asia-list.html")
+				case r.URL.Query().Get("pageNo") == "1":
+					body = collectorFixture(t, "catalog-asia-expansions.html")
+				}
+				_, err := w.Write([]byte(body))
+				assert.NoError(t, err)
+			})
+			if source == entity.SourcePokemonAsia {
+				oldClient := http.DefaultClient
+				http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
+				t.Cleanup(func() { http.DefaultClient = oldClient })
+				in := pokemonasia.NewIngester(api.db, api.store)
+				for _, code := range []string{"NO-SUCH-SET", "AS4D"} {
+					summary, err := in.Run(t.Context(), "not a source Series", code)
+					require.NoError(t, err)
+					require.Empty(t, summary.Failures)
+				}
+				assert.Positive(t, requests)
+			} else {
+				pages := mocks.NewMockPageSource(t)
+				pages.EXPECT().Fetch(mock.Anything, "https://www.tcgcollector.com/sets/id").Return([]byte(collectorFixture(t, "catalog-collector-sets.html")), nil)
+				pages.EXPECT().Fetch(mock.Anything, "https://www.tcgcollector.com/sets/1/fixture").Return([]byte(collectorFixtureList(t, []string{"001/100"}, "v1")), nil)
+				in := tcgcollector.NewIngester(api.db, api.store, pages)
+				for _, options := range []tcgcollector.Options{{SetCode: "NO-SUCH-SET", Apply: true}, {SetCode: "AS4D"}, {SetCode: "AS4D", Apply: true}} {
+					report, err := in.Run(t.Context(), options)
+					if options.SetCode == "NO-SUCH-SET" {
+						require.Error(t, err)
+						continue
+					}
+					require.NoError(t, err)
+					sf, cf := report.Failures()
+					require.Zero(t, sf+cf)
+				}
+				assert.Zero(t, requests)
+			}
+			after := api.cardRow(t, card.ID)
+			assert.Equal(t, card.Name, after.Name)
+			assert.Equal(t, card.LocalID, after.LocalID)
+			assert.Equal(t, card.CreatedBy, after.CreatedBy)
+			assert.Equal(t, card.UpdatedBy, after.UpdatedBy)
+			assert.Equal(t, card.ImageKey, after.ImageKey)
+			var savedSet entity.ExpansionSet
+			require.NoError(t, api.db.First(&savedSet, "id = ?", set.ID).Error)
+			assert.Equal(t, set.Name, savedSet.Name)
+			assert.False(t, savedSet.Published)
+			var count int64
+			require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
+			assert.Equal(t, int64(1), count)
 		})
 	}
 }

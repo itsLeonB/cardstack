@@ -28,8 +28,8 @@ export const Route = createFileRoute("/_admin/catalog-workflow")({
 })
 
 const steps = new Map([
-  ["ingest-asia", "Ingest Pokémon Asia"],
-  ["ingest-collector", "Fill TCG Collector gaps"],
+  ["ingest-asia", "Repair and discover Cards"],
+  ["ingest-collector", "Repair and discover Cards (saved source step)"],
   ["host-images", "Check and host Card images"],
   ["host-assets", "Host Series logos and set covers"],
   ["submit-embeddings", "Submit image embeddings"],
@@ -136,6 +136,24 @@ function CatalogWorkflowPage() {
             {steps.get(selected.step) ?? selected.step}
           </p>
           {selected.error && <p role="alert">{selected.error}</p>}
+          <section
+            aria-label="Ingestion outcomes"
+            className="flex flex-col gap-2"
+          >
+            <h2>Latest ingestion attempt</h2>
+            <p>Image repairs: {selected.outcomes.imageRepairs}</p>
+            <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
+            <p>New Cards: {selected.outcomes.newCards}</p>
+            <p>Skipped source records: {selected.outcomes.skipped}</p>
+            <p>Pending review: {selected.outcomes.pendingReview}</p>
+            <p>
+              Image repairs do not change metadata ownership or publish
+              Expansion Sets. These counts are not a full Restart report.
+            </p>
+            <Link to="/expansion-sets" className="text-foreground underline">
+              Open Expansion Sets for Card Match Reviews
+            </Link>
+          </section>
           {selected.state !== "success" && (
             <>
               <p>

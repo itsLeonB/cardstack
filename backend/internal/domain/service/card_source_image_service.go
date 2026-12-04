@@ -88,6 +88,9 @@ func (s *cardImageService) refreshSources(ctx context.Context, req dto.CardSourc
 			return out, failures
 		}
 		out.State, out.Warning, out.ImageVersion, out.UpstreamVersion = "success", "Linked source image hosted.", image.Version, image.Version
+		if hosted && req.Card.ImageKey == image.Key && req.Card.ImageVersion == image.Version {
+			out.State, out.Warning = "skipped", "Hosted source image retained."
+		}
 		return out, failures
 	}
 	return out, failures

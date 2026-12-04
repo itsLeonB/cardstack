@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 )
 
 type CatalogRunLookup struct{ ID uuid.UUID }
@@ -15,12 +16,13 @@ type CatalogRunDispatch struct {
 }
 
 type CatalogRun struct {
-	ID        uuid.UUID `json:"id"`
-	State     string    `json:"state"`
-	Step      string    `json:"step"`
-	Error     string    `json:"error"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Outcomes  entity.CatalogIngestionOutcomes `json:"outcomes"`
+	ID        uuid.UUID                       `json:"id"`
+	State     string                          `json:"state"`
+	Step      string                          `json:"step"`
+	Error     string                          `json:"error"`
+	CreatedAt time.Time                       `json:"createdAt"`
+	UpdatedAt time.Time                       `json:"updatedAt"`
 }
 
 type CatalogRunAdmission struct {

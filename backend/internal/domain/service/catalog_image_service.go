@@ -35,14 +35,20 @@ func NewCatalogImageService(tx crud.Transactor, cards repository.CardRepository,
 
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
+	_, err := s.Repair(ctx)
+	return err
+}
+
+func (s *CatalogImageService) Repair(ctx context.Context) (int, error) {
+	repaired := 0
 	cards, err := s.cards.ListImageIDs(ctx)
 	if err != nil {
-		return err
+		return repaired, err
 	}
 	var failures error
 	for i, card := range cards {
 		if err := ctx.Err(); err != nil {
-			return err
+			return repaired, err
 		}
 		result, err := NewCardImageService(s.tx, s.cards, s.host, s.sources).Refresh(ctx, dto.CardImageRefresh{CardID: card.ID})
 		if err != nil {
@@ -50,7 +56,10 @@ func (s *CatalogImageService) Refresh(ctx context.Context) error {
 			logger.Errorf("[%d/%d] card image failed", i+1, len(cards))
 			continue
 		}
+		if result.State == "success" {
+			repaired++
+		}
 		logger.Infof("[%d/%d] Card %s: %s", i+1, len(cards), card.ID, result.State)
 	}
-	return failures
+	return repaired, failures
 }

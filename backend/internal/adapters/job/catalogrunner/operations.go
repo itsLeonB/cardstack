@@ -36,7 +36,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 	identity := service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](db), store)
 	ingestion := service.NewCardIngestionRunService(identity, []service.CardDiscoverySource{source, collector}, images)
 	return []Step{
-		{Name: "ingest-asia", ResumeFrom: "ingest-collector", Run: ingestion.RepairFirst},
+		{Name: "ingest-asia", ResumeFrom: "ingest-collector", Ingest: ingestion.RepairFirst},
 		{Name: "host-images", Run: func(ctx context.Context) error {
 			return errors.Join(source.HostSetLogos(ctx), images.Refresh(ctx))
 		}},

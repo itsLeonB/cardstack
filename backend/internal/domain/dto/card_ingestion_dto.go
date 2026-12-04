@@ -30,9 +30,10 @@ type ObserveCollectorRequest struct {
 }
 
 type IngestCardResult struct {
-	Card   entity.Card
-	State  string
-	Reason string
+	Outcome string
+	Card    entity.Card
+	State   string
+	Reason  string
 }
 
 type CardSourceListRequest struct {

@@ -5,11 +5,13 @@
  * A handler that returns a deadline error before the response starts receives a redacted 503 Service Unavailable response. Deadlines are cooperative: late success stays successful, and a disconnect or socket timeout can prevent delivery.
  * OpenAPI spec version: 1.0
  */
+import type { CatalogIngestionOutcomes } from './catalogIngestionOutcomes.ts';
 
 export interface CatalogRun {
   createdAt: string;
   error: string;
   id: string;
+  outcomes: CatalogIngestionOutcomes;
   state: string;
   step: string;
   updatedAt: string;

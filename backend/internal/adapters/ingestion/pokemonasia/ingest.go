@@ -83,16 +83,17 @@ func (f IngestFailure) Error() string {
 // through provider/repository_provider.go, since nothing else needs these
 // repositories yet (mirrors ticket 03's tcgdex ingester).
 type Ingester struct {
-	games      crud.Repository[entity.Game]
-	locales    crud.Repository[entity.Locale]
-	series     crud.Repository[entity.Series]
-	sets       crud.Repository[entity.ExpansionSet]
-	rarities   crud.Repository[entity.Rarity]
-	cards      repository.CardRepository
-	identity   service.CardIngestionService
-	transactor crud.Transactor
-	client     *client
-	admission  repository.CatalogRunRepository
+	games       crud.Repository[entity.Game]
+	locales     crud.Repository[entity.Locale]
+	series      crud.Repository[entity.Series]
+	sets        crud.Repository[entity.ExpansionSet]
+	rarities    crud.Repository[entity.Rarity]
+	cards       repository.CardRepository
+	identity    service.CardIngestionService
+	discovering bool
+	transactor  crud.Transactor
+	client      *client
+	admission   repository.CatalogRunRepository
 
 	// store receives hosted images (ADR-0016). Nil means image hosting is off.
 	store        objectstore.ObjectStore
@@ -176,8 +177,8 @@ func (in *Ingester) Run(ctx context.Context, seriesFilter, setFilter string) (Su
 // Discover uses normal source eligibility without creating Cards. Like Run, it is serial per Ingester.
 func (in *Ingester) Discover(ctx context.Context, writer service.CardIngestionService) error {
 	previous := in.identity
-	in.identity = writer
-	defer func() { in.identity = previous }()
+	in.identity, in.discovering = writer, true
+	defer func() { in.identity, in.discovering = previous, false }()
 	summary, err := in.Run(ctx, "", "")
 	if err != nil {
 		return err
@@ -382,7 +383,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 
 			if record, ok := known[id]; ok && record.Work != "unfinished" {
 				logger.Infof("set %s: source %s: %s", expansionCode, id, record.Work)
-				if record.Work == "hosting-only" && record.CardID != nil {
+				if record.Work == "hosting-only" && record.CardID != nil && !in.discovering {
 					in.hostCardImage(groupCtx, entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, expansionCode, id, entity.SourcePokemonAsia)
 				}
 				return nil

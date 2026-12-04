@@ -20,6 +20,7 @@ type Step struct {
 	// ResumeFrom accepts a saved checkpoint from before steps were combined.
 	ResumeFrom string
 	Run        func(context.Context) error
+	Ingest     func(context.Context) (entity.CatalogIngestionOutcomes, error)
 }
 
 type Worker struct {
@@ -121,7 +122,11 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
 		err := ctx.Err()
 		if err == nil {
-			err = step.Run(ctx)
+			if step.Ingest != nil {
+				run.Outcomes, err = step.Ingest(ctx)
+			} else {
+				err = step.Run(ctx)
+			}
 		}
 		if err == nil {
 			err = ctx.Err()

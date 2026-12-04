@@ -179,7 +179,7 @@ func (s *cardIngestionService) writeCard(ctx context.Context, assessment sourceA
 		if err != nil {
 			return result, err
 		}
-		result.State = "success"
+		result.State, result.Outcome = "success", "created"
 	} else {
 		if record.CardID == nil {
 			target, err = s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: target.ID}}, ForUpdate: true})
@@ -187,7 +187,7 @@ func (s *cardIngestionService) writeCard(ctx context.Context, assessment sourceA
 				return result, err
 			}
 		}
-		result.State = "skipped"
+		result.State, result.Outcome = "skipped", "skipped"
 		if observation.Source == entity.SourcePokemonAsia {
 			target.SourceImageURL = card.SourceImageURL
 			if target.UpdatedBy == entity.SourceTCGCollector && card.RarityID != uuid.Nil {
@@ -197,7 +197,7 @@ func (s *cardIngestionService) writeCard(ctx context.Context, assessment sourceA
 				target.Name, target.Category = card.Name, card.Category
 				target.Illustrator, target.Tags, target.RarityID = card.Illustrator, card.Tags, card.RarityID
 				target.Attributes, target.Raw, target.UpdatedBy = card.Attributes, card.Raw, entity.SourcePokemonAsia
-				result.State = "success"
+				result.State, result.Outcome = "success", "takeover"
 			}
 		} else if collectorImageObservationChanges(target, card.SourceImageURL) {
 			target.SourceImageURL = card.SourceImageURL
