@@ -25,7 +25,7 @@ import (
 // Operations reuses the live-row operations from the manual commands.
 func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore, pages tcgcollector.PageSource) ([]Step, error) {
 	source := pokemonasia.NewIngester(db, store)
-	collector := tcgcollector.NewIngester(db, pages)
+	collector := tcgcollector.NewIngester(db, store, pages)
 	embedder, err := embeddingadapter.NewGeminiBatchEmbedder(ctx, config.Global.APIKey, config.Global.Model)
 	if err != nil {
 		return nil, err

@@ -127,7 +127,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	// Legacy keys are not receipts. Retryable records and review-only records can have no Card.
 	legacy := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Legacy", Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, ImageKey: "legacy-key", Raw: "legacy raw"}
 	require.NoError(t, api.db.Create(&legacy).Error)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	for _, item := range []struct {
 		id, number string
 		review     bool

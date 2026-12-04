@@ -36,7 +36,7 @@ func TestCatalogDuplicateReviewRetainsReusedNumberEvidence(t *testing.T) {
 	c := api.seedAdminCatalog(t)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "M-P", Name: "Champion", Category: "Trainer", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
 	require.NoError(t, api.db.Create(&card).Error)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	incoming := card
 	incoming.ID = uuid.Nil
 	incoming.Name = "Top 4"
@@ -60,10 +60,35 @@ func TestCatalogDuplicateReviewRetainsReusedNumberEvidence(t *testing.T) {
 	assert.Equal(t, "number-reused-by-source", candidates[0].(map[string]any)["reason"])
 }
 
+func TestCatalogDuplicateReviewShowsUnlinkedReusedNumberCandidates(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+	for _, id := range []string{"19848", "19849"} {
+		result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "M-P", Name: "Simbol Kemenangan", SourceImageURL: "https://asia.pokemon-card.com/id/card-img/id000" + id + ".png"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: id, Number: "M-P", ReusedNumber: true}})
+		require.NoError(t, err)
+		assert.Equal(t, "held", result.State)
+		assert.True(t, result.Card.IsZero())
+	}
+	records := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+	require.Len(t, records, 2)
+	for i, record := range records {
+		assert.Nil(t, record.CardID)
+		require.Len(t, record.Candidates, 1)
+		candidate := record.Candidates[0]
+		assert.Nil(t, candidate.CardID)
+		require.NotNil(t, candidate.SourceRecordID)
+		assert.Equal(t, records[1-i].ID, *candidate.SourceRecordID)
+		assert.Equal(t, records[1-i].UpstreamID, candidate.UpstreamID)
+		assert.Equal(t, "M-P", candidate.Number)
+		assert.NotEmpty(t, candidate.ImageURL)
+	}
+}
+
 func TestCatalogDuplicateReviewMissingImagesHoldWithoutBlockingOtherRecords(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First", Category: "Trainer"}
 	saved, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "first", Number: "001"}})
 	require.NoError(t, err)
@@ -119,7 +144,7 @@ func TestCatalogDuplicateReviewComparesLocallyWithoutRefetchingFinalImages(t *te
 		_, err := w.Write(response)
 		assert.NoError(t, err)
 	})
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "Energi Dasar Kegelapan", Category: "Energi", SourceImageURL: "https://asia.pokemon-card.com/final.png"}
 	first, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "asia-dark", Number: "DAR"}})
 	require.NoError(t, err)
@@ -160,6 +185,51 @@ func TestCatalogDuplicateReviewComparesLocallyWithoutRefetchingFinalImages(t *te
 	assert.Equal(t, map[string]int{"/final.png": 1, "/incoming.png": 1}, requests)
 }
 
+func TestCatalogDuplicateReviewBuildsLegacyFinalEvidenceFromHostedImage(t *testing.T) {
+	for _, tc := range []struct {
+		name, image, state, reason string
+		wrongHostedVersion         bool
+	}{
+		{"duplicate", "darkness-collector.png", "held", "likely-duplicate", false},
+		{"distinct", "fire-collector.png", "success", "", false},
+		{"wrong hosted version", "darkness-collector.png", "held", "comparison-image-unavailable", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			hosted, err := os.ReadFile("testdata/duplicate-reviews/darkness-asia.png")
+			require.NoError(t, err)
+			incoming, err := os.ReadFile("testdata/duplicate-reviews/" + tc.image)
+			require.NoError(t, err)
+			version := fmt.Sprintf("%x", sha256.Sum256(hosted))
+			card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "Energi Dasar Kegelapan", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, SourceImageURL: "https://asia.pokemon-card.com/final.png", ImageKey: "cards/legacy/" + version, ImageVersion: version}
+			require.NoError(t, api.db.Create(&card).Error)
+			source := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "legacy-final", ExpansionSetID: c.set.ID, Number: "DAR", Name: card.Name, CardID: &card.ID, AcceptedExpansionSetID: &c.set.ID, AcceptedNumber: "DAR", ImageURL: card.SourceImageURL, ImageState: "hosted", ValidatedImageVersion: version, HostedImageVersion: version, HostedImageKey: card.ImageKey}
+			require.NoError(t, api.db.Create(&source).Error)
+			if tc.wrongHostedVersion {
+				api.store.EXPECT().Get(mock.Anything, card.ImageKey).Return(append(append([]byte(nil), hosted...), 0), nil).Twice()
+			} else {
+				api.store.EXPECT().Get(mock.Anything, card.ImageKey).Return(hosted, nil).Once()
+			}
+			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.NotEqual(t, "/final.png", r.URL.Path, "Final source image must not be downloaded")
+				_, writeErr := w.Write(incoming)
+				assert.NoError(t, writeErr)
+			})
+			ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+			for _, number := range []string{"100", "101"} {
+				result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: number, Name: "Collector energy", SourceImageURL: "https://static.tcgcollector.com/" + number + ".png"}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "legacy-compare-" + number, Number: number}})
+				require.NoError(t, err)
+				assert.Equal(t, tc.state, result.State)
+				assert.Equal(t, tc.reason, result.Reason)
+			}
+			records := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+			require.Len(t, records, 3)
+			assert.True(t, records[0].Final)
+		})
+	}
+}
+
 func TestCatalogDuplicateReviewNamesAloneDoNotCreateCandidates(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
@@ -175,7 +245,7 @@ func TestCatalogDuplicateReviewNamesAloneDoNotCreateCandidates(t *testing.T) {
 		_, err := w.Write(body)
 		assert.NoError(t, err)
 	})
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "GRA", Name: "Same name", Category: "Trainer", SourceImageURL: "https://asia.pokemon-card.com/first.png"}
 	_, err = ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "first", Number: "GRA"}})
 	require.NoError(t, err)
@@ -209,7 +279,7 @@ func TestCatalogDuplicateReviewOperatorConfirmedImages(t *testing.T) {
 					_, err := w.Write(bodies[r.URL.Path])
 					assert.NoError(t, err)
 				})
-				ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+				ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 				card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: energy.code, Name: energy.name, Category: "Energi", SourceImageURL: "https://asia.pokemon-card.com/asia.png"}
 				first, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "asia", Number: energy.code}})
 				require.NoError(t, err)
@@ -244,7 +314,7 @@ func TestCatalogDuplicateReviewFailedImagesRemainRetryable(t *testing.T) {
 		_, err := w.Write(body)
 		assert.NoError(t, err)
 	})
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First", Category: "Trainer", SourceImageURL: "https://asia.pokemon-card.com/existing.png"}
 	_, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "first", Number: "001"}})
 	require.NoError(t, err)
@@ -281,7 +351,7 @@ func TestCatalogDuplicateReviewReusesSavedImageVectorsWithoutDownloads(t *testin
 		t.Error("saved current vectors must not download", r.URL)
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "100", Name: "Collector energy", Category: "Energi", SourceImageURL: incoming.ImageURL}
 	result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "incoming", Number: "100"}})
 	require.NoError(t, err)
@@ -309,7 +379,7 @@ func TestCatalogDuplicateReviewDistinctRealPromoDesignsNeverAutoLink(t *testing.
 	require.NoError(t, api.db.Create(&champion).Error)
 	source := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "19848", ExpansionSetID: c.set.ID, Number: "M-P", Name: champion.Name, CardID: &champion.ID, AcceptedNumber: "M-P", AcceptedExpansionSetID: &c.set.ID, ImageURL: champion.SourceImageURL, Candidates: datatypes.NewJSONSlice([]entity.CardDuplicateCandidate{})}
 	require.NoError(t, api.db.Create(&source).Error)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	for _, design := range []struct{ id, path string }{{"19849", "finalist"}, {"19850", "top4"}} {
 		card := champion
 		card.ID = uuid.Nil
@@ -324,10 +394,18 @@ func TestCatalogDuplicateReviewDistinctRealPromoDesignsNeverAutoLink(t *testing.
 	for _, record := range records {
 		if record.UpstreamID != "19848" {
 			assert.Nil(t, record.CardID)
-			require.Len(t, record.Candidates, 1)
-			assert.Equal(t, champion.ID, *record.Candidates[0].CardID)
-			require.NotNil(t, record.Candidates[0].Similarity)
-			t.Logf("distinct M-P %s compared with Champion similarity %.6f; held", record.UpstreamID, *record.Candidates[0].Similarity)
+			require.Len(t, record.Candidates, 2)
+			championIndex := -1
+			for i, candidate := range record.Candidates {
+				if candidate.CardID != nil && *candidate.CardID == champion.ID {
+					championIndex = i
+				}
+			}
+			require.NotEqual(t, -1, championIndex)
+			require.NotNil(t, record.Candidates[championIndex].Similarity)
+			assert.Nil(t, record.Candidates[1-championIndex].CardID)
+			assert.NotNil(t, record.Candidates[1-championIndex].SourceRecordID)
+			t.Logf("distinct M-P %s compared with Champion similarity %.6f; held", record.UpstreamID, *record.Candidates[championIndex].Similarity)
 		}
 	}
 }
@@ -346,7 +424,7 @@ func TestCatalogDuplicateReviewPreservesHostingCompletedDuringComparison(t *test
 		_, err := w.Write(body)
 		assert.NoError(t, err)
 	})
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db))
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "First", Category: "Energi", SourceImageURL: "https://asia.pokemon-card.com/existing.png"}
 	first, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "first", Number: "DAR"}})
 	require.NoError(t, err)

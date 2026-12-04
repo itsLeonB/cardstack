@@ -40,7 +40,7 @@ func TestCatalogWorkerRemembersSourceRecords(t *testing.T) {
 	require.NoError(t, api.db.Create(&entity.Locale{Code: "id"}).Error)
 	require.NoError(t, api.db.Create(&entity.Rarity{GameID: game.ID, Code: "RR", Name: "Double Rare"}).Error)
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100", "R/RGB"}, "v1"))
-	in := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	in := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 	var operationErr error
 	run := func(ctx context.Context) error {
 		group, ctx := errgroup.WithContext(ctx)
@@ -160,7 +160,7 @@ func TestCatalogSourcesShareSafeIdentitiesAndHoldUnprovenOnes(t *testing.T) {
 			c := api.seedAdminCatalog(t)
 			dir := prepareCollectorFixture(t, api)
 			collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
-			collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+			collector := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 			report, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
 			require.NoError(t, err)
 			sf, cf := report.Failures()
@@ -238,7 +238,7 @@ func TestCatalogNewSourceRecordCannotTakeAnExistingSourceLink(t *testing.T) {
 	dir := prepareCollectorFixture(t, api)
 	original := collectorFixtureList(t, []string{"001/100"}, "v1")
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", original)
-	collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	collector := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 	_, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
 	require.NoError(t, err)
 	var set entity.ExpansionSet
@@ -269,7 +269,7 @@ func TestCatalogChangedSourceKeepsItsAcceptedIdentity(t *testing.T) {
 			dir := prepareCollectorFixture(t, api)
 			original := collectorFixtureList(t, []string{"001/100"}, "v1")
 			collectorFixtureFile(t, dir, "sets-1-fixture.html", original)
-			collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+			collector := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 			_, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
 			require.NoError(t, err)
 			var set entity.ExpansionSet
@@ -344,7 +344,7 @@ func TestCatalogDeletingCardKeepsItsSourceEvidence(t *testing.T) {
 	c := api.seedAdminCatalog(t)
 	dir := prepareCollectorFixture(t, api)
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
-	collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	collector := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 	_, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
 	require.NoError(t, err)
 	var set entity.ExpansionSet
@@ -374,7 +374,7 @@ func TestCatalogReusesConfirmedSamePlatformLinks(t *testing.T) {
 	dir := prepareCollectorFixture(t, api)
 	original := collectorFixtureList(t, []string{"001/100"}, "v1")
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", original)
-	collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	collector := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 	_, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
 	require.NoError(t, err)
 	var set entity.ExpansionSet

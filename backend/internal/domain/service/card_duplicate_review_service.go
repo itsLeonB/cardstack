@@ -3,7 +3,9 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"image"
 	"math"
 
@@ -62,9 +64,27 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 		if (current.ImageState == "validated" || current.ImageState == "hosted") && current.ValidatedImageVersion != "" && current.LocalImageVersion == localEvidenceModel+":"+current.ValidatedImageVersion && validLocalEvidence(current.LocalImageEvidence) {
 			return current, true
 		}
-		// Ready images keep their saved evidence; a new candidate must not refetch them.
-		if current.RoutineWork() == "final" || (current.ImageState == "hosted" && current.HostedImageVersion == current.ValidatedImageVersion && current.ValidatedImageVersion != "") {
-			return current, false
+		// Build legacy evidence from our hosted version, never another upstream freshness request.
+		if current.ImageState == "hosted" && current.HostedImageVersion == current.ValidatedImageVersion && current.ValidatedImageVersion != "" {
+			if s.store == nil || current.HostedImageKey == "" {
+				return current, false
+			}
+			body, err := s.store.Get(ctx, current.HostedImageKey)
+			if err != nil {
+				logger.Error(err)
+				return current, false
+			}
+			if fmt.Sprintf("%x", sha256.Sum256(body)) != current.ValidatedImageVersion {
+				logger.Error(ungerr.ValidationError("Hosted comparison image does not match its validated version"))
+				return current, false
+			}
+			local, err := localImageEvidence(body)
+			if err != nil {
+				logger.Error(err)
+				return current, false
+			}
+			current.LocalImageVersion, current.LocalImageEvidence = localEvidenceModel+":"+current.ValidatedImageVersion, local
+			return current, true
 		}
 		if current.ImageURL == "" {
 			current.ImageState = "missing"

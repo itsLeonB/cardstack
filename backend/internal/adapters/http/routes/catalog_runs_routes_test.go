@@ -335,7 +335,7 @@ func TestCatalogRunBlocksManualCommands(t *testing.T) {
 	_, err = ingester.CleanupStaleRarities(t.Context())
 	require.Error(t, err)
 	for _, apply := range []bool{false, true} {
-		_, err = tcgcollector.NewIngester(api.db, mocks.NewMockPageSource(t)).Run(t.Context(), tcgcollector.Options{Apply: apply})
+		_, err = tcgcollector.NewIngester(api.db, api.store, mocks.NewMockPageSource(t)).Run(t.Context(), tcgcollector.Options{Apply: apply})
 		require.Error(t, err)
 	}
 }

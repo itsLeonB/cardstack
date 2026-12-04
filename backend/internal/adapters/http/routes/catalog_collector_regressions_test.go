@@ -128,7 +128,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	}
 	variants := ""
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, numbers, "v1")+variants)
-	in := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	in := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 	report, err := in.Run(t.Context(), tcgcollector.Options{Apply: true})
 	require.NoError(t, err)
 	setsFailed, cardsFailed := report.Failures()

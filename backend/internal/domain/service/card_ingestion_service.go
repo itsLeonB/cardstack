@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
@@ -28,10 +29,11 @@ type cardIngestionService struct {
 	sources    repository.CardSourceRepository
 	reader     CardImageReader
 	embeddings crud.Repository[entity.CardEmbedding]
+	store      objectstore.ObjectStore
 }
 
-func NewCardIngestionService(transactor crud.Transactor, sets crud.Repository[entity.ExpansionSet], cards repository.CardRepository, sources repository.CardSourceRepository, reader CardImageReader, embeddings crud.Repository[entity.CardEmbedding]) CardIngestionService {
-	return &cardIngestionService{transactor: transactor, sets: sets, cards: cards, sources: sources, reader: reader, embeddings: embeddings}
+func NewCardIngestionService(transactor crud.Transactor, sets crud.Repository[entity.ExpansionSet], cards repository.CardRepository, sources repository.CardSourceRepository, reader CardImageReader, embeddings crud.Repository[entity.CardEmbedding], store objectstore.ObjectStore) CardIngestionService {
+	return &cardIngestionService{transactor: transactor, sets: sets, cards: cards, sources: sources, reader: reader, embeddings: embeddings, store: store}
 }
 
 func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
@@ -65,7 +67,7 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		}
 		var target entity.Card
 		reason := record.HoldReason()
-		if reason == "metadata-unavailable" || reason == "comparison-image-unavailable" || reason == "comparison-image-failed" {
+		if record.RoutineWork() != "review" {
 			reason = ""
 		}
 		if record.CardID != nil {
@@ -242,6 +244,26 @@ func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSour
 	records, err := s.sources.ListForSet(ctx, req.ExpansionSetID)
 	if err != nil {
 		return nil, err
+	}
+	for i, record := range records {
+		if record.HoldReason() != "number-reused-by-source" && record.HoldReason() != "multiple-number-matches" {
+			continue
+		}
+		for _, other := range records {
+			if other.ID == record.ID || other.ExpansionSetID != record.ExpansionSetID || !equivalentSourceNumber(record.Number, other.Number) {
+				continue
+			}
+			known := false
+			for _, candidate := range record.Candidates {
+				if candidate.SourceRecordID != nil && *candidate.SourceRecordID == other.ID {
+					known = true
+					break
+				}
+			}
+			if !known {
+				records[i].Candidates = append(records[i].Candidates, entity.CardDuplicateCandidate{CardID: other.CardID, SourceRecordID: &other.ID, Source: other.Source, UpstreamID: other.UpstreamID, Number: other.Number, Name: other.Name, ImageURL: other.ImageURL, ReferenceURL: other.ReferenceURL, Reason: record.HoldReason(), Method: "printed-number"})
+			}
+		}
 	}
 	out := ezutil.MapSlice(records, mapper.ToCardSourceRecord)
 	finalCards := map[uuid.UUID]bool{}

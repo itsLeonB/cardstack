@@ -137,7 +137,7 @@ type rarityCacheKey struct {
 // image key.
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 	return &Ingester{
-		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(), crud.NewRepository[entity.CardEmbedding](db)),
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(), crud.NewRepository[entity.CardEmbedding](db), store),
 		store:      store,
 		transactor: crud.NewTransactor(db),
 		games:      crud.NewRepository[entity.Game](db),

@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/itsLeonB/ezutil/v2"
+
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 )
@@ -11,12 +13,11 @@ import (
 func ToCardSourceRecord(record entity.CardSourceRecord) dto.CardSourceRecord {
 	selected := record.Card != nil && record.HostedImageKey != "" && record.Card.ImageKey == record.HostedImageKey && record.Card.ImageVersion == record.HostedImageVersion
 	final := record.RoutineWork() == "final"
-	candidates := make([]entity.CardDuplicateCandidate, len(record.Candidates))
-	copy(candidates, record.Candidates)
-	for i := range candidates {
-		candidates[i].ImageURL = CardSourceURL(candidates[i].ImageURL, candidates[i].Source, true)
-		candidates[i].ReferenceURL = CardSourceURL(candidates[i].ReferenceURL, candidates[i].Source, false)
-	}
+	candidates := ezutil.MapSlice(record.Candidates, func(candidate entity.CardDuplicateCandidate) entity.CardDuplicateCandidate {
+		candidate.ImageURL = CardSourceURL(candidate.ImageURL, candidate.Source, true)
+		candidate.ReferenceURL = CardSourceURL(candidate.ReferenceURL, candidate.Source, false)
+		return candidate
+	})
 	return dto.CardSourceRecord{Name: record.Name, Candidates: candidates, ImageURL: CardSourceURL(record.ImageURL, record.Source, true), ImageState: record.ImageState, ValidatedImageVersion: record.ValidatedImageVersion, HostedImageVersion: record.HostedImageVersion, HostedImageKey: record.HostedImageKey, Selected: selected, Final: final, Work: record.RoutineWork(), ID: record.ID, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, ReferenceURL: CardSourceURL(record.ReferenceURL, record.Source, false), CardID: record.CardID, AcceptedNumber: record.AcceptedNumber, AcceptedExpansionSetID: record.AcceptedExpansionSetID, Reason: record.HoldReason()}
 }
 

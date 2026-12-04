@@ -64,7 +64,7 @@ func run() int {
 	}
 	defer closePages()
 
-	ingester := tcgcollector.NewIngester(providers.Gorm, pages)
+	ingester := tcgcollector.NewIngester(providers.Gorm, provider.ProvideObjectStore(), pages)
 	report, err := ingester.Run(context.Background(), tcgcollector.Options{SetCode: *set, Apply: *apply, Refresh: *refresh})
 	if err != nil {
 		logger.Error(err)

@@ -79,7 +79,7 @@ func TestCollectorCardTargetTransferDoesNotIncludeUnrelatedSourcePages(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			db, received, _, cards := newTransferFixture(t)
 			ctx := t.Context()
-			in := NewIngester(db, nil)
+			in := NewIngester(db, nil, nil)
 			before := received.Load()
 			var saved entity.Card
 			err := in.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -117,7 +117,7 @@ func TestCollectorImageObservationsReadUnchangedCardsInOneBatch(t *testing.T) {
 			for i, card := range cards {
 				listings[i] = cardListing{TCGCollectorID: fmt.Sprint(i + 1000), Number: card.LocalID + "/100", Name: card.Name, ImageURL: sourceURL}
 			}
-			in := NewIngester(db, nil)
+			in := NewIngester(db, nil, nil)
 			require.NoError(t, in.observeCardImages(ctx, set, listings))
 			if changed == 1 {
 				listings[0].ImageURL = changedURL
