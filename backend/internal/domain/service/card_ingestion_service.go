@@ -56,7 +56,7 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		}
 		record.ExpansionSetID, record.Number, record.ReferenceURL = set.ID, observation.Number, observation.ReferenceURL
 		if record.ImageURL != card.SourceImageURL {
-			record.ImageURL, record.ImageState, record.ValidatedImageVersion = card.SourceImageURL, "unknown", ""
+			record.ImageURL, record.ImageState = card.SourceImageURL, "unknown"
 		}
 		var target entity.Card
 		reason := record.HoldReason()

@@ -1,6 +1,9 @@
 package dto
 
-import "github.com/google/uuid"
+import (
+	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+)
 
 // SourceCardImage holds validated bytes only during one external operation.
 type SourceCardImage struct {
@@ -21,4 +24,23 @@ type CardImageResult struct {
 	Warning         string
 	UpstreamVersion string
 	ImageVersion    string
+}
+
+type CardSourceImagesRefresh struct {
+	Card    entity.Card
+	Records []entity.CardSourceRecord
+	Source  string
+}
+
+type CardSourceImageSave struct {
+	Card   entity.Card
+	Record entity.CardSourceRecord
+	Image  SourceCardImage
+	State  string
+}
+
+type CardSourceImageSaved struct {
+	Card    entity.Card
+	Record  entity.CardSourceRecord
+	Applied bool
 }

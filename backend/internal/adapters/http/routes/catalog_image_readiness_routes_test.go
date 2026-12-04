@@ -74,7 +74,7 @@ func TestCatalogImageReadinessKeepsFallbackUntilAsiaHostingSucceeds(t *testing.T
 	collectorBody, asiaBody := readinessPNG(t, 80), readinessPNG(t, 160)
 	asiaStatus := http.StatusNotFound
 	readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/asia.png" {
+		if r.URL.Path == "/asia.png" || r.URL.Path == "/asia-new.png" {
 			w.WriteHeader(asiaStatus)
 			if asiaStatus == http.StatusOK {
 				_, writeErr := w.Write(asiaBody)
@@ -130,6 +130,29 @@ func TestCatalogImageReadinessKeepsFallbackUntilAsiaHostingSucceeds(t *testing.T
 	assert.Equal(t, true, records[0]["final"])
 	assert.Equal(t, false, records[1]["selected"])
 	assert.NotEqual(t, fallback.ImageKey, api.cardRow(t, saved.Card.ID).ImageKey)
+	// A new address and an outage cannot downgrade the working Asia image.
+	selectedAsia := api.cardRow(t, saved.Card.ID)
+	card.SourceImageURL = "https://asia.pokemon-card.com/asia-new.png"
+	_, err = ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "asia-1", Number: "001"}})
+	require.NoError(t, err)
+	asiaStatus = http.StatusServiceUnavailable
+	require.Error(t, images.Refresh(t.Context()))
+	assert.Equal(t, selectedAsia.ImageKey, api.cardRow(t, saved.Card.ID).ImageKey)
+	records = readinessRecords(t, api, c)
+	assert.Equal(t, true, records[0]["selected"])
+	assert.Equal(t, false, records[1]["selected"])
+	// Switching sources alone is not an upstream content change for an Admin photo.
+	staging := "cards/" + saved.Card.ID.String()
+	api.store.EXPECT().PresignPut(mock.Anything, staging, "image/png", mock.Anything).Return("https://bucket.test/upload", time.Now().Add(time.Minute), nil).Once()
+	response := api.Post("/admin/cards/"+saved.Card.ID.String()+"/image-upload", c.bearerHeader, map[string]any{"contentType": "image/png"})
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	api.store.EXPECT().Get(mock.Anything, staging).Return(catalogPNG, nil).Once()
+	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", catalogPNG).Return(nil).Once()
+	response = api.Post("/admin/cards/"+saved.Card.ID.String()+"/image-confirm", c.bearerHeader)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	admin := api.cardRow(t, saved.Card.ID)
+	require.Error(t, images.Refresh(t.Context()))
+	assert.Equal(t, admin.ImageKey, api.cardRow(t, saved.Card.ID).ImageKey)
 }
 
 func TestCatalogImageReadinessRejectsUnprovenAsiaImages(t *testing.T) {
@@ -187,6 +210,7 @@ func TestCatalogLinkedImageWorkPreservesConcurrentAdminUpload(t *testing.T) {
 			result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Asia", Category: "Pokémon", SourceImageURL: "https://asia.pokemon-card.com/image.png"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "asia-1", Number: "001"}})
 			require.NoError(t, err)
 			body := readinessPNG(t, 90)
+			servedBody := body
 			entered, release := make(chan struct{}), make(chan struct{})
 			var once, enterOnce sync.Once
 			unblock := func() { once.Do(func() { close(release) }) }
@@ -196,7 +220,7 @@ func TestCatalogLinkedImageWorkPreservesConcurrentAdminUpload(t *testing.T) {
 					enterOnce.Do(func() { close(entered) })
 					<-release
 				}
-				_, writeErr := w.Write(body)
+				_, writeErr := w.Write(servedBody)
 				assert.NoError(t, writeErr)
 			})
 			if stage == "PUT" {
@@ -232,6 +256,22 @@ func TestCatalogLinkedImageWorkPreservesConcurrentAdminUpload(t *testing.T) {
 			require.Len(t, records, 1)
 			assert.Equal(t, false, records[0]["final"])
 			assert.Empty(t, records[0]["hostedImageVersion"])
+			// A real upstream change can replace the photo, but a failed PUT cannot.
+			servedBody = readinessPNG(t, 180)
+			api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", servedBody).Return(assert.AnError).Once()
+			require.Error(t, images.Refresh(t.Context()))
+			assert.Equal(t, admin.ImageKey, api.cardRow(t, result.Card.ID).ImageKey)
+			api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", servedBody).Return(nil).Once()
+			require.NoError(t, images.Refresh(t.Context()))
+			refreshed := api.cardRow(t, result.Card.ID)
+			assert.NotEqual(t, admin.ImageKey, refreshed.ImageKey)
+			assert.Equal(t, entity.SourceAdmin, refreshed.UpdatedBy)
+			assert.Equal(t, admin.Name, refreshed.Name)
+			// A hosted source proof does not disable later Admin-owned image checks.
+			servedBody = readinessPNG(t, 210)
+			api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", servedBody).Return(nil).Once()
+			require.NoError(t, images.Refresh(t.Context()))
+			assert.NotEqual(t, refreshed.ImageKey, api.cardRow(t, result.Card.ID).ImageKey)
 		})
 	}
 }

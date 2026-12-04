@@ -74,7 +74,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		return out, err
 	}
 	if len(records) > 0 {
-		return s.refreshSources(ctx, card, records, req.Source)
+		return s.refreshSources(ctx, dto.CardSourceImagesRefresh{Card: card, Records: records, Source: req.Source})
 	}
 	if card.SourceImageURL == "" {
 		return out, nil
