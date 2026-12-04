@@ -41,6 +41,175 @@ func NewCardIngestionService(transactor crud.Transactor, sets crud.Repository[en
 	return &cardIngestionService{transactor: transactor, sets: sets, cards: cards, sources: sources, reader: reader, embeddings: embeddings, store: store}
 }
 
+type sourceAssessment struct {
+	request          dto.IngestCardRequest
+	set              entity.ExpansionSet
+	record           entity.CardSourceRecord
+	target           entity.Card
+	reason           string
+	reviewedDistinct bool
+}
+
+func (s *cardIngestionService) observeSource(ctx context.Context, assessment sourceAssessment) (sourceAssessment, error) {
+	card, observation, set := assessment.request.Card, assessment.request.Observation, assessment.set
+	record, err := s.sources.FindFirst(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{Source: observation.Source, UpstreamID: observation.UpstreamID}, ForUpdate: true})
+	if err != nil {
+		return assessment, err
+	}
+	if record.IsZero() {
+		record.Source, record.UpstreamID = observation.Source, observation.UpstreamID
+	}
+	if len(record.DecisionHistory) == 0 && (record.Decision == "same" || record.Decision == "different") {
+		prior, err := s.decisionEvidence(ctx, record)
+		if err != nil {
+			return assessment, err
+		}
+		record.DecisionHistory = append(record.DecisionHistory, prior)
+	}
+	assessment.reviewedDistinct = record.Decision == "different" && record.ExpansionSetID == set.ID && equivalentSourceNumber(record.Number, observation.Number)
+	card.BaseEntity = crud.BaseEntity{}
+	record.ObservedCard = card
+	record.ReusedNumber = record.ReusedNumber || observation.ReusedNumber
+	if card.Name != "" {
+		record.Name = card.Name
+	}
+	record.ExpansionSetID, record.Number, record.ReferenceURL = set.ID, observation.Number, observation.ReferenceURL
+	if record.ImageURL != card.SourceImageURL {
+		record.ImageURL, record.ImageState = card.SourceImageURL, "unknown"
+	}
+	assessment.record = record
+	assessment.request.Card = card
+	return assessment, nil
+}
+
+func (s *cardIngestionService) assessSource(ctx context.Context, assessment sourceAssessment) (sourceAssessment, error) {
+	req, set, record := assessment.request, assessment.set, assessment.record
+	card, observation := req.Card, req.Observation
+	var err error
+	var target entity.Card
+	reason := record.HoldReason()
+	if record.RoutineWork() != "review" {
+		reason = ""
+	}
+	if record.CardID != nil {
+		if record.AcceptedExpansionSetID == nil || *record.AcceptedExpansionSetID != set.ID || !equivalentSourceNumber(record.AcceptedNumber, observation.Number) {
+			reason = "source-identity-changed"
+		}
+		if reason == "" {
+			target, err = s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, ForUpdate: true})
+			if err != nil {
+				return assessment, err
+			}
+			if target.IsZero() || target.ExpansionSetID != set.ID {
+				reason = "linked-card-moved"
+			}
+		}
+	} else if reason == "" && !assessment.reviewedDistinct {
+		cards, err := s.cards.ListIdentitiesInSet(ctx, set.ID, false)
+		if err != nil {
+			return assessment, err
+		}
+		knownRecords, err := s.sources.ListNumberIdentities(ctx, set.ID)
+		if err != nil {
+			return assessment, err
+		}
+		seenNumbers := map[string]string{observation.Source: observation.UpstreamID}
+		for _, known := range knownRecords {
+			if !equivalentSourceNumber(known.Number, observation.Number) {
+				continue
+			}
+			if previous, found := seenNumbers[known.Source]; known.ReusedNumber || (found && previous != known.UpstreamID) {
+				record.ReusedNumber = true
+			}
+			seenNumbers[known.Source] = known.UpstreamID
+		}
+		req.Observation.ReusedNumber = record.ReusedNumber
+		target, reason = sourceCardTarget(set, cards, req)
+		record.Candidates = nil
+		if reason != "" {
+			for _, candidate := range cards {
+				if equivalentSourceNumber(candidate.LocalID, observation.Number) {
+					record.Candidates = append(record.Candidates, entity.CardDuplicateCandidate{CardID: &candidate.ID, Source: candidate.CreatedBy, Number: candidate.LocalID, Name: candidate.Name, ImageURL: candidate.SourceImageURL, Reason: reason})
+				}
+			}
+		}
+		if target.IsZero() && (reason == "" || reason == "number-reused-by-source") {
+			numberReason := reason
+			record, reason, err = s.checkDuplicates(ctx, dto.CardDuplicateCheck{Card: card, Record: record, Cards: cards})
+			if numberReason != "" {
+				reason = numberReason
+			}
+			if err != nil {
+				return assessment, err
+			}
+		}
+		if !target.IsZero() && reason == "" {
+			for _, linked := range knownRecords {
+				if linked.Source != observation.Source || linked.CardID == nil || *linked.CardID != target.ID {
+					continue
+				}
+				reason = "number-reused-by-source"
+				record.Candidates = append(record.Candidates, entity.CardDuplicateCandidate{CardID: &target.ID, SourceRecordID: &linked.ID, Source: linked.Source, UpstreamID: linked.UpstreamID, Number: linked.Number, Name: linked.Name, ImageURL: linked.ImageURL, ReferenceURL: linked.ReferenceURL, Reason: reason, Method: "printed-number"})
+			}
+		}
+	}
+	if reason == "" && observation.ReusedNumber && record.CardID == nil && !assessment.reviewedDistinct {
+		reason = "number-reused-by-source"
+	}
+	if record.Reason == "metadata-unavailable" && card.RarityID == uuid.Nil {
+		reason = "metadata-unavailable"
+	}
+	if reason == "" && target.IsZero() && card.RarityID == uuid.Nil {
+		reason = "metadata-unavailable"
+	}
+	assessment.record, assessment.target, assessment.reason = record, target, reason
+	return assessment, nil
+}
+
+// writeCard runs only after a fresh assessment in Save's transaction; its set and source locks stay held.
+func (s *cardIngestionService) writeCard(ctx context.Context, assessment sourceAssessment) (dto.IngestCardResult, error) {
+	card, observation := assessment.request.Card, assessment.request.Observation
+	record, target := assessment.record, assessment.target
+	result := dto.IngestCardResult{State: "held"}
+	var err error
+	if target.IsZero() {
+		card.CreatedBy, card.UpdatedBy = observation.Source, observation.Source
+		target, err = s.cards.Insert(ctx, card)
+		if err != nil {
+			return result, err
+		}
+		result.State = "success"
+	} else {
+		if record.CardID == nil {
+			target, err = s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: target.ID}}, ForUpdate: true})
+			if err != nil {
+				return result, err
+			}
+		}
+		result.State = "skipped"
+		if observation.Source == entity.SourcePokemonAsia {
+			target.SourceImageURL = card.SourceImageURL
+			if target.UpdatedBy == entity.SourceTCGCollector && card.RarityID != uuid.Nil {
+				if !equivalentSourceNumber(target.LocalID, card.LocalID) {
+					target.LocalID = card.LocalID
+				}
+				target.Name, target.Category = card.Name, card.Category
+				target.Illustrator, target.Tags, target.RarityID = card.Illustrator, card.Tags, card.RarityID
+				target.Attributes, target.Raw, target.UpdatedBy = card.Attributes, card.Raw, entity.SourcePokemonAsia
+				result.State = "success"
+			}
+		} else if collectorImageObservationChanges(target, card.SourceImageURL) {
+			target.SourceImageURL = card.SourceImageURL
+		}
+		target, err = s.cards.Update(ctx, target)
+		if err != nil {
+			return result, err
+		}
+	}
+	result.Card = target
+	return result, nil
+}
+
 func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
 	result := dto.IngestCardResult{State: "held"}
 	card, observation := req.Card, req.Observation
@@ -55,148 +224,21 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		if set.IsZero() {
 			return ungerr.NotFoundError("Card ingestion set not found")
 		}
-		record, err := s.sources.FindFirst(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{Source: observation.Source, UpstreamID: observation.UpstreamID}, ForUpdate: true})
+		assessment, err := s.observeSource(ctx, sourceAssessment{request: req, set: set})
 		if err != nil {
 			return err
 		}
-		fresh := record.IsZero()
-		if fresh {
-			record.Source, record.UpstreamID = observation.Source, observation.UpstreamID
+		assessment, err = s.assessSource(ctx, assessment)
+		if err != nil {
+			return err
 		}
-		if len(record.DecisionHistory) == 0 && (record.Decision == "same" || record.Decision == "different") {
-			prior, err := s.decisionEvidence(ctx, record)
-			if err != nil {
-				return err
-			}
-			record.DecisionHistory = append(record.DecisionHistory, prior)
-		}
-		reviewedDistinct := record.Decision == "different" && record.ExpansionSetID == set.ID && equivalentSourceNumber(record.Number, observation.Number)
-		card.BaseEntity = crud.BaseEntity{}
-		record.ObservedCard = card
-		record.ReusedNumber = record.ReusedNumber || observation.ReusedNumber
-		if card.Name != "" {
-			record.Name = card.Name
-		}
-		record.ExpansionSetID, record.Number, record.ReferenceURL = set.ID, observation.Number, observation.ReferenceURL
-		if record.ImageURL != card.SourceImageURL {
-			record.ImageURL, record.ImageState = card.SourceImageURL, "unknown"
-		}
-		var target entity.Card
-		reason := record.HoldReason()
-		if record.RoutineWork() != "review" {
-			reason = ""
-		}
-		if record.CardID != nil {
-			if record.AcceptedExpansionSetID == nil || *record.AcceptedExpansionSetID != set.ID || !equivalentSourceNumber(record.AcceptedNumber, observation.Number) {
-				reason = "source-identity-changed"
-			}
-			if reason == "" {
-				target, err = s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, ForUpdate: true})
-				if err != nil {
-					return err
-				}
-				if target.IsZero() || target.ExpansionSetID != set.ID {
-					reason = "linked-card-moved"
-				}
-			}
-		} else if reason == "" && !reviewedDistinct {
-			cards, err := s.cards.ListIdentitiesInSet(ctx, set.ID, false)
-			if err != nil {
-				return err
-			}
-			knownRecords, err := s.sources.ListNumberIdentities(ctx, set.ID)
-			if err != nil {
-				return err
-			}
-			seenNumbers := map[string]string{observation.Source: observation.UpstreamID}
-			for _, known := range knownRecords {
-				if !equivalentSourceNumber(known.Number, observation.Number) {
-					continue
-				}
-				if previous, found := seenNumbers[known.Source]; known.ReusedNumber || (found && previous != known.UpstreamID) {
-					record.ReusedNumber = true
-				}
-				seenNumbers[known.Source] = known.UpstreamID
-			}
-			req.Observation.ReusedNumber = record.ReusedNumber
-			target, reason = sourceCardTarget(set, cards, req)
-			record.Candidates = nil
-			if reason != "" {
-				for _, candidate := range cards {
-					if equivalentSourceNumber(candidate.LocalID, observation.Number) {
-						record.Candidates = append(record.Candidates, entity.CardDuplicateCandidate{CardID: &candidate.ID, Source: candidate.CreatedBy, Number: candidate.LocalID, Name: candidate.Name, ImageURL: candidate.SourceImageURL, Reason: reason})
-					}
-				}
-			}
-			if target.IsZero() && (reason == "" || reason == "number-reused-by-source") {
-				numberReason := reason
-				record, reason, err = s.checkDuplicates(ctx, dto.CardDuplicateCheck{Card: card, Record: record, Cards: cards})
-				if numberReason != "" {
-					reason = numberReason
-				}
-				if err != nil {
-					return err
-				}
-			}
-			if !target.IsZero() && reason == "" {
-				for _, linked := range knownRecords {
-					if linked.Source != observation.Source || linked.CardID == nil || *linked.CardID != target.ID {
-						continue
-					}
-					reason = "number-reused-by-source"
-					record.Candidates = append(record.Candidates, entity.CardDuplicateCandidate{CardID: &target.ID, SourceRecordID: &linked.ID, Source: linked.Source, UpstreamID: linked.UpstreamID, Number: linked.Number, Name: linked.Name, ImageURL: linked.ImageURL, ReferenceURL: linked.ReferenceURL, Reason: reason, Method: "printed-number"})
-				}
-			}
-		}
-		if reason == "" && observation.ReusedNumber && record.CardID == nil && !reviewedDistinct {
-			reason = "number-reused-by-source"
-		}
-		if record.Reason == "metadata-unavailable" && card.RarityID == uuid.Nil {
-			reason = "metadata-unavailable"
-		}
+		record, reason := assessment.record, assessment.reason
 		if reason == "" {
-			if target.IsZero() {
-				if card.RarityID == uuid.Nil {
-					reason = "metadata-unavailable"
-				} else {
-					card.CreatedBy, card.UpdatedBy = observation.Source, observation.Source
-					target, err = s.cards.Insert(ctx, card)
-					if err != nil {
-						return err
-					}
-					result.State = "success"
-				}
-			} else {
-				if record.CardID == nil {
-					target, err = s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: target.ID}}, ForUpdate: true})
-					if err != nil {
-						return err
-					}
-				}
-				result.State = "skipped"
-				if observation.Source == entity.SourcePokemonAsia {
-					target.SourceImageURL = card.SourceImageURL
-					if target.UpdatedBy == entity.SourceTCGCollector && card.RarityID != uuid.Nil {
-						if !equivalentSourceNumber(target.LocalID, card.LocalID) {
-							target.LocalID = card.LocalID
-						}
-						target.Name, target.Category = card.Name, card.Category
-						target.Illustrator, target.Tags, target.RarityID = card.Illustrator, card.Tags, card.RarityID
-						target.Attributes, target.Raw, target.UpdatedBy = card.Attributes, card.Raw, entity.SourcePokemonAsia
-						result.State = "success"
-					}
-				} else if collectorImageObservationChanges(target, card.SourceImageURL) {
-					target.SourceImageURL = card.SourceImageURL
-				}
-				target, err = s.cards.Update(ctx, target)
-				if err != nil {
-					return err
-				}
+			result, err = s.writeCard(ctx, assessment)
+			if err != nil {
+				return err
 			}
-			if reason == "" {
-				record.CardID, record.AcceptedExpansionSetID, record.AcceptedNumber = &target.ID, &set.ID, observation.Number
-				result.Card = target
-			}
+			record.CardID, record.AcceptedExpansionSetID, record.AcceptedNumber = &result.Card.ID, &set.ID, observation.Number
 		}
 		if len(record.Candidates) > 0 {
 			evidence, err := s.sources.ListForSet(ctx, set.ID)
@@ -231,7 +273,7 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		if reason != "" {
 			result.State = "held"
 		}
-		if fresh {
+		if record.IsZero() {
 			_, err = s.sources.Insert(ctx, record)
 		} else {
 			_, err = s.sources.Update(ctx, record)
