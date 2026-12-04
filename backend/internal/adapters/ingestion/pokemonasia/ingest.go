@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
@@ -333,10 +334,11 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	}
 
 	var cardCount atomic.Int64
+	pending := make([]dto.IngestCardRequest, len(ids))
 	var processed atomic.Int64
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(maxConcurrency)
-	for _, id := range ids {
+	for index, id := range ids {
 		group.Go(func() error {
 			defer func() {
 				if done := processed.Add(1); done%20 == 0 || int(done) == len(ids) {
@@ -370,11 +372,42 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 				return nil
 			}
 
-			if err := in.ingestCard(groupCtx, expansionSetID, expansionCode, id, rarityCode); err != nil {
+			item, err := in.prepareCard(groupCtx, expansionSetID, id, rarityCode)
+			if err != nil {
 				if groupCtx.Err() != nil {
 					return fmt.Errorf("ingesting card %s: %w", id, err)
 				}
 				in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: err})
+				return nil
+			}
+			pending[index] = item
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return 0, err
+	}
+
+	// Fetch the whole set before accepting new identities; arrival order cannot prove a reused number.
+	numberCounts := map[string]int{}
+	for _, item := range pending {
+		if item.Observation.UpstreamID != "" {
+			numberCounts[catalogidentity.CardNumberKey(item.Card.LocalID)]++
+		}
+	}
+	group, groupCtx = errgroup.WithContext(ctx)
+	group.SetLimit(maxConcurrency)
+	for _, item := range pending {
+		if item.Observation.UpstreamID == "" {
+			continue
+		}
+		item.Observation.ReusedNumber = numberCounts[catalogidentity.CardNumberKey(item.Card.LocalID)] > 1
+		group.Go(func() error {
+			if err := in.ingestCard(groupCtx, expansionCode, item); err != nil {
+				if groupCtx.Err() != nil {
+					return err
+				}
+				in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: item.Observation.UpstreamID, Stage: "ingesting card", Err: err})
 				return nil
 			}
 			cardCount.Add(1)
@@ -384,7 +417,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	if err := group.Wait(); err != nil {
 		return 0, err
 	}
-
+	logger.Infof("set %s: saved %d source record(s)", expansionCode, cardCount.Load())
 	return int(cardCount.Load()), nil
 }
 
@@ -470,38 +503,33 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 // ingestCard fetches, parses, and upserts one card's detail page.
 // rarityCode is the card's already-resolved print rarity (from
 // sweepRarities), independent of anything the detail page itself exposes.
-func (in *Ingester) ingestCard(ctx context.Context, expansionSetID uuid.UUID, expansionCode, id, rarityCode string) error {
+func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id, rarityCode string) (dto.IngestCardRequest, error) {
 	doc, raw, err := in.client.cardDetail(ctx, id)
 	if err != nil {
-		return fmt.Errorf("fetching card detail: %w", err)
+		return dto.IngestCardRequest{}, fmt.Errorf("fetching card detail: %w", err)
 	}
-
 	detail := parseCardDetail(doc)
-
-	// An empty LocalID is a zero value to gorm's Where(struct), which drops
-	// zero-value fields from the WHERE clause instead of matching them
-	// literally - an empty LocalID here would broaden the lookup to any
-	// existing row for the set and silently corrupt or overwrite it.
 	if detail.LocalID == "" {
-		return fmt.Errorf("card %s: missing local id", id)
+		return dto.IngestCardRequest{}, fmt.Errorf("card %s: missing local id", id)
 	}
-
 	rarityID, err := in.resolveRarityID(ctx, rarityCode)
 	if err != nil {
-		return fmt.Errorf("resolving rarity %s: %w", rarityCode, err)
+		return dto.IngestCardRequest{}, fmt.Errorf("resolving rarity %s: %w", rarityCode, err)
 	}
-
 	imageURL := detail.ImageURL
 	if imageURL == "" {
 		imageURL = cardImageURL(id)
 	}
-	card := mapCard(detail, expansionSetID, rarityID, imageURL, raw)
-	saved, err := in.upsertCard(ctx, card, dto.CardSourceObservation{UpstreamID: id, Number: detail.DisplayedNumber, ReferenceURL: baseURL + "/card-search/detail/" + id + "/"})
+	return dto.IngestCardRequest{Card: mapCard(detail, setID, rarityID, imageURL, raw), Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: id, Number: detail.DisplayedNumber, ReferenceURL: baseURL + "/card-search/detail/" + id + "/"}}, nil
+}
+
+func (in *Ingester) ingestCard(ctx context.Context, expansionCode string, item dto.IngestCardRequest) error {
+	saved, err := in.upsertCard(ctx, item.Card, item.Observation)
 	if err != nil {
-		return fmt.Errorf("upserting card: %w", err)
+		return err
 	}
 	if !saved.IsZero() {
-		in.hostCardImage(ctx, saved, expansionCode, id)
+		in.hostCardImage(ctx, saved, expansionCode, item.Observation.UpstreamID)
 	}
 	return nil
 }

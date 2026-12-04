@@ -18,3 +18,13 @@ type CardSourceRecord struct {
 	AcceptedExpansionSetID *uuid.UUID
 	Reason                 string
 }
+
+func (record CardSourceRecord) HoldReason() string {
+	if record.Reason != "" {
+		return record.Reason
+	}
+	if record.CardID == nil && record.AcceptedExpansionSetID != nil {
+		return "linked-card-deleted"
+	}
+	return ""
+}

@@ -56,7 +56,7 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		}
 		record.ExpansionSetID, record.Number, record.ReferenceURL = set.ID, observation.Number, observation.ReferenceURL
 		var target entity.Card
-		reason := record.Reason
+		reason := record.HoldReason()
 		if record.CardID != nil {
 			if record.AcceptedExpansionSetID == nil || *record.AcceptedExpansionSetID != set.ID || !equivalentSourceNumber(record.AcceptedNumber, observation.Number) {
 				reason = "source-identity-changed"
@@ -120,7 +120,7 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 						target.Attributes, target.Raw, target.UpdatedBy = card.Attributes, card.Raw, entity.SourcePokemonAsia
 						result.State = "success"
 					}
-				} else if card.SourceImageURL != "" && (target.UpdatedBy == entity.SourceTCGCollector || strings.HasPrefix(target.SourceImageURL, "https://static.tcgcollector.com/")) {
+				} else if collectorImageObservationChanges(target, card.SourceImageURL) {
 					target.SourceImageURL = card.SourceImageURL
 				}
 				target, err = s.cards.Update(ctx, target)
@@ -148,11 +148,11 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 }
 
 func equivalentSourceNumber(a, b string) bool {
-	headA, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(a), "No. "), "/")
-	headB, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(b), "No. "), "/")
-	x, okX := catalogidentity.NumericCardID(strings.TrimSpace(headA))
-	y, okY := catalogidentity.NumericCardID(strings.TrimSpace(headB))
-	return a == b || (okX && okY && x == y)
+	return catalogidentity.CardNumberKey(a) == catalogidentity.CardNumberKey(b)
+}
+
+func collectorImageObservationChanges(card entity.Card, imageURL string) bool {
+	return imageURL != "" && imageURL != card.SourceImageURL && (card.UpdatedBy == entity.SourceTCGCollector || strings.HasPrefix(card.SourceImageURL, "https://static.tcgcollector.com/"))
 }
 
 func sourceCardTarget(set entity.ExpansionSet, cards []entity.Card, req dto.IngestCardRequest) (entity.Card, string) {
@@ -244,7 +244,7 @@ func (s *cardIngestionService) ObserveCollector(ctx context.Context, req dto.Obs
 				continue
 			}
 			if unchanged && record.CardID != nil && !item.Observation.ReusedNumber {
-				if card, found := byCard[*record.CardID]; found && (item.Card.SourceImageURL == "" || item.Card.SourceImageURL == card.SourceImageURL || (card.UpdatedBy != entity.SourceTCGCollector && !strings.HasPrefix(card.SourceImageURL, "https://static.tcgcollector.com/"))) {
+				if card, found := byCard[*record.CardID]; found && !collectorImageObservationChanges(card, item.Card.SourceImageURL) {
 					continue
 				}
 			}

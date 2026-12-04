@@ -23,6 +23,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,8 +34,14 @@ func TestCatalogWorkerRemembersSourceRecords(t *testing.T) {
 	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: "source-test"})
 	c := api.seedAdminCatalog(t)
 	dir := prepareCollectorFixture(t, api)
+	// Seed shared lookups so the concurrent writes test Card identity, not catalog bootstrap.
+	var game entity.Game
+	require.NoError(t, api.db.Where("slug = ?", "pokemon-tcg").First(&game).Error)
+	require.NoError(t, api.db.Create(&entity.Locale{Code: "id"}).Error)
+	require.NoError(t, api.db.Create(&entity.Rarity{GameID: game.ID, Code: "RR", Name: "Double Rare"}).Error)
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100", "R/RGB"}, "v1"))
 	in := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	var operationErr error
 	run := func(ctx context.Context) error {
 		group, ctx := errgroup.WithContext(ctx)
 		for range 2 {
@@ -50,7 +57,8 @@ func TestCatalogWorkerRemembersSourceRecords(t *testing.T) {
 				return nil
 			})
 		}
-		return group.Wait()
+		operationErr = group.Wait()
+		return operationErr
 	}
 	// Exercise the worker admission and transaction context, not a test-only identity writer.
 	worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: "ingest-asia", Run: run}}, "source-test")
@@ -58,6 +66,7 @@ func TestCatalogWorkerRemembersSourceRecords(t *testing.T) {
 	admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
 	require.True(t, admitted.Admitted)
 	worker.Wait()
+	require.NoError(t, operationErr)
 	require.Equal(t, "success", catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.State)
 	var set entity.ExpansionSet
 	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
@@ -97,17 +106,21 @@ func sourceEvidence(t *testing.T, api testAPI, token string, setID uuid.UUID) []
 	return out.Data
 }
 
-func asiaFixtureClient(t *testing.T, number string) {
+func asiaFixtureClient(t *testing.T, numbers map[string]string) {
 	t.Helper()
 	expansions := collectorFixture(t, "catalog-asia-expansions.html")
-	list := collectorFixture(t, "catalog-asia-list.html")
-	detail := strings.ReplaceAll(collectorFixture(t, "catalog-asia-card.html"), "001/100", number)
-	detail = strings.ReplaceAll(detail, "<section", `<h3 class="commonHeader">Energi Dasar</h3><section`)
+	list := ""
+	details := map[string]string{}
+	for id, number := range numbers {
+		list += strings.ReplaceAll(collectorFixture(t, "catalog-asia-list.html"), "/101/", "/"+id+"/")
+		detail := strings.ReplaceAll(collectorFixture(t, "catalog-asia-card.html"), "001/100", number)
+		details["/id/card-search/detail/"+id+"/"] = strings.ReplaceAll(detail, "<section", `<h3 class="commonHeader">Energi Dasar</h3><section`)
+	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := "<html></html>"
 		switch {
-		case strings.Contains(r.URL.Path, "/detail/101/"):
-			body = detail
+		case details[r.URL.Path] != "":
+			body = details[r.URL.Path]
 		case r.URL.Query().Get("pageNo") == "1" && strings.Contains(r.URL.Path, "/list/"):
 			body = list
 		case r.URL.Query().Get("pageNo") == "1":
@@ -172,7 +185,7 @@ func TestCatalogSourcesShareSafeIdentitiesAndHoldUnprovenOnes(t *testing.T) {
 				target.CreatedBy, target.UpdatedBy = entity.SourcePokemonAsia, entity.SourcePokemonAsia
 				require.NoError(t, api.db.Create(&target).Error)
 			}
-			asiaFixtureClient(t, tc.number)
+			asiaFixtureClient(t, map[string]string{"101": tc.number})
 			asia := pokemonasia.NewIngester(api.db, nil)
 			worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: "ingest-asia", Run: func(ctx context.Context) error {
 				summary, err := asia.Run(ctx, "", "AS4D")
@@ -283,5 +296,107 @@ func TestCatalogChangedSourceKeepsItsAcceptedIdentity(t *testing.T) {
 				assert.Contains(t, response.Body.String(), before[0].CardID.String())
 			}
 		})
+	}
+}
+
+func TestCatalogAsiaHoldsAllReusedNumbersBeforeCreatingCards(t *testing.T) {
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: "reused-test"})
+	c := api.seedAdminCatalog(t)
+	asiaFixtureClient(t, map[string]string{"101": "389", "102": "389", "103": "390"})
+	asia := pokemonasia.NewIngester(api.db, nil)
+	worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: "ingest-asia", Run: func(ctx context.Context) error {
+		summary, err := asia.Run(ctx, "", "AS4D")
+		if err != nil {
+			return err
+		}
+		if len(summary.Failures) > 0 {
+			return fmt.Errorf("Asia failures: %v", summary.Failures)
+		}
+		return nil
+	}}}, "reused-test")
+	handler = worker.Handler()
+	for range 2 {
+		admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+		require.True(t, admitted.Admitted)
+		worker.Wait()
+		require.Equal(t, "success", catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.State)
+		var set entity.ExpansionSet
+		require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
+		records := sourceEvidence(t, api, c.bearerHeader, set.ID)
+		require.Len(t, records, 3)
+		for _, record := range records {
+			if record.UpstreamID == "103" {
+				require.NotNil(t, record.CardID)
+				continue
+			}
+			assert.Nil(t, record.CardID)
+			assert.Equal(t, "number-reused-by-source", record.Reason)
+		}
+		assert.Equal(t, http.StatusNotFound, api.Get("/admin/cards?expansionSetId="+set.ID.String()+"&localId=389", c.bearerHeader).Code)
+	}
+}
+
+func TestCatalogDeletingCardKeepsItsSourceEvidence(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	dir := prepareCollectorFixture(t, api)
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
+	collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	_, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
+	require.NoError(t, err)
+	var set entity.ExpansionSet
+	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
+	before := sourceEvidence(t, api, c.bearerHeader, set.ID)
+	require.Len(t, before, 1)
+	require.NotNil(t, before[0].CardID)
+	api.store.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Once()
+	response := api.Delete("/admin/cards/"+before[0].CardID.String(), c.bearerHeader)
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	after := sourceEvidence(t, api, c.bearerHeader, set.ID)
+	require.Len(t, after, 1)
+	assert.Equal(t, before[0].ID, after[0].ID)
+	assert.Nil(t, after[0].CardID)
+	assert.Equal(t, before[0].AcceptedNumber, after[0].AcceptedNumber)
+	assert.Equal(t, "linked-card-deleted", after[0].Reason)
+	report, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
+	require.NoError(t, err)
+	sf, cf := report.Failures()
+	require.Zero(t, sf+cf)
+	assert.Equal(t, http.StatusNotFound, api.Get("/admin/cards?expansionSetId="+set.ID.String()+"&localId=001", c.bearerHeader).Code)
+}
+
+func TestCatalogReusesConfirmedSamePlatformLinks(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	dir := prepareCollectorFixture(t, api)
+	original := collectorFixtureList(t, []string{"001/100"}, "v1")
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", original)
+	collector := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	_, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
+	require.NoError(t, err)
+	var set entity.ExpansionSet
+	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
+	before := sourceEvidence(t, api, c.bearerHeader, set.ID)
+	require.Len(t, before, 1)
+	// This fixture represents an already confirmed same-print decision, not automatic number matching.
+	second := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: "2", ExpansionSetID: set.ID, Number: "001/100", ReferenceURL: "https://www.tcgcollector.com/cards/2/fixture", CardID: before[0].CardID, AcceptedNumber: "001/100", AcceptedExpansionSetID: &set.ID}
+	require.NoError(t, api.db.Create(&second).Error)
+	another := strings.ReplaceAll(original, `data-card-id="1"`, `data-card-id="2"`)
+	another = strings.ReplaceAll(another, "/cards/1/fixture", "/cards/2/fixture")
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", original+another)
+	for range 2 {
+		report, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
+		require.NoError(t, err)
+		sf, cf := report.Failures()
+		require.Zero(t, sf+cf)
+		records := sourceEvidence(t, api, c.bearerHeader, set.ID)
+		require.Len(t, records, 2)
+		for _, record := range records {
+			assert.Equal(t, before[0].CardID, record.CardID)
+			assert.Empty(t, record.Reason)
+		}
 	}
 }

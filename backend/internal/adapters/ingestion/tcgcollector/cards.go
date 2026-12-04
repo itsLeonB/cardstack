@@ -438,20 +438,14 @@ func (in *Ingester) setCards(
 	// Distinct upstream records sharing a number must all wait; listing order proves nothing.
 	numberIDs := map[string]map[string]bool{}
 	for _, card := range listed {
-		key := card.Number
-		if n, ok := cardNumber(key); ok {
-			key = fmt.Sprint(n)
-		}
+		key := catalogidentity.CardNumberKey(card.Number)
 		if numberIDs[key] == nil {
 			numberIDs[key] = map[string]bool{}
 		}
 		numberIDs[key][card.TCGCollectorID] = true
 	}
 	for _, card := range listed {
-		key := card.Number
-		if n, ok := cardNumber(key); ok {
-			key = fmt.Sprint(n)
-		}
+		key := catalogidentity.CardNumberKey(card.Number)
 		card.ReusedNumber = len(numberIDs[key]) > 1
 		if card.ReusedNumber {
 			observed = append(observed, card)

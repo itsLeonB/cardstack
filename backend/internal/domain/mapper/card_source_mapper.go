@@ -6,5 +6,5 @@ import (
 )
 
 func ToCardSourceRecord(record entity.CardSourceRecord) dto.CardSourceRecord {
-	return dto.CardSourceRecord{ID: record.ID, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, ReferenceURL: record.ReferenceURL, CardID: record.CardID, AcceptedNumber: record.AcceptedNumber, AcceptedExpansionSetID: record.AcceptedExpansionSetID, Reason: record.Reason}
+	return dto.CardSourceRecord{ID: record.ID, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, ReferenceURL: record.ReferenceURL, CardID: record.CardID, AcceptedNumber: record.AcceptedNumber, AcceptedExpansionSetID: record.AcceptedExpansionSetID, Reason: record.HoldReason()}
 }
