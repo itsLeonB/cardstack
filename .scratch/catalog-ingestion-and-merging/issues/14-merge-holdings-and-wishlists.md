@@ -1,8 +1,8 @@
-# 12: Merge holdings and wishlists
+# 14: Merge holdings and wishlists
 
 **What to build:** An Admin can merge a confirmed duplicate pair used by Collections, binders and wishlists while preserving the recorded quantities and every Slot.
 
-**Blocked by:** 11: Preview and merge unreferenced Cards.
+**Blocked by:** 13: Preview and merge unreferenced Cards.
 
 **Status:** ready-for-agent
 

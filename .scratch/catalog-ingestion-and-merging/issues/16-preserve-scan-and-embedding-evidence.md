@@ -1,8 +1,8 @@
-# 14: Preserve scan and embedding evidence
+# 16: Preserve scan and embedding evidence
 
 **What to build:** A confirmed merge can preserve scan feedback, valid embeddings and completed batch evidence. A pair with unfinished paid work waits without blocking unrelated eligible merges.
 
-**Blocked by:** 11: Preview and merge unreferenced Cards.
+**Blocked by:** 13: Preview and merge unreferenced Cards.
 
 **Status:** ready-for-agent
 

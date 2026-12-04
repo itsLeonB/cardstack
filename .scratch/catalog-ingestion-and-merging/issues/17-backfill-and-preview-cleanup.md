@@ -1,8 +1,8 @@
-# 15: Backfill and preview cleanup
+# 17: Backfill and preview cleanup
 
 **What to build:** An operator can prepare an evidence-backed source/image backfill and duplicate-cleanup plan, see what is safe or blocked, and rehearse it against controlled data before requesting production execution.
 
-**Blocked by:** 07: Reopen changed identity decisions; 09: Finish good work despite failures; 13: Merge Trade references; 14: Preserve scan and embedding evidence.
+**Blocked by:** 07: Reopen changed identity decisions; 11: Finish good work despite failures; 15: Merge Trade references; 16: Preserve scan and embedding evidence.
 
 **Status:** ready-for-agent
 

@@ -1,8 +1,8 @@
-# 13: Merge Trade references
+# 15: Merge Trade references
 
 **What to build:** A confirmed identity-only merge can proceed for Cards in Trades, including locked Trades, without changing the agreed printed Cards, quantities, source Collections or acceptances.
 
-**Blocked by:** 12: Merge holdings and wishlists.
+**Blocked by:** 14: Merge holdings and wishlists.
 
 **Status:** ready-for-agent
 

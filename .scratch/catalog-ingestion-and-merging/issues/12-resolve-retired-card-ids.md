@@ -1,4 +1,4 @@
-# 10: Resolve retired Card IDs
+# 12: Resolve retired Card IDs
 
 **What to build:** A saved internal Card ID can resolve to its surviving Card across catalog navigation and Card commands, without weakening existing access checks. This prepares compatibility before any merge starts retiring IDs.
 

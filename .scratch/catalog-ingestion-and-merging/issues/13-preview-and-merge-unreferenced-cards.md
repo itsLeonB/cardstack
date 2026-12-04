@@ -1,8 +1,8 @@
-# 11: Preview and merge unreferenced Cards
+# 13: Preview and merge unreferenced Cards
 
 **What to build:** An Admin can preview and confirm a same-print Card Merge for a pair without user, scan or embedding references. It preserves source evidence and protected values, retires the duplicate ID and records a repair history.
 
-**Blocked by:** 06: Resolve source identity; 10: Resolve retired Card IDs.
+**Blocked by:** 06: Resolve source identity; 12: Resolve retired Card IDs.
 
 **Status:** ready-for-agent
 
