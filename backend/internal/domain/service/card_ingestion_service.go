@@ -21,7 +21,7 @@ import (
 )
 
 type CardIngestionService interface {
-	RepairFirst(context.Context, CardIngestionRun) error
+	Repair(context.Context, dto.IngestCardRequest) (dto.IngestCardResult, error)
 	Resolve(context.Context, dto.CardSourceResolution) (dto.CardSourceRecord, error)
 	Save(context.Context, dto.IngestCardRequest) (dto.IngestCardResult, error)
 	ObserveCollector(context.Context, dto.ObserveCollectorRequest) error
@@ -209,6 +209,11 @@ func (s *cardIngestionService) writeCard(ctx context.Context, assessment sourceA
 	}
 	result.Card = target
 	return result, nil
+}
+
+// Repair applies safe existing-Card changes and leaves new identities for Save.
+func (s *cardIngestionService) Repair(ctx context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
+	return s.save(ctx, req, false)
 }
 
 func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
