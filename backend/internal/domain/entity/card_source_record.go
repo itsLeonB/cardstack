@@ -2,6 +2,7 @@ package entity
 
 import (
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	crud "github.com/itsLeonB/go-crud"
 )
 
@@ -23,6 +24,26 @@ type CardSourceRecord struct {
 	HostedImageVersion     string
 	HostedImageKey         string
 	Card                   *Card `gorm:"foreignKey:CardID"`
+}
+
+// RoutineWork trusts saved image receipts only for a confirmed, unchanged identity.
+func (record CardSourceRecord) RoutineWork() string {
+	if reason := record.HoldReason(); reason != "" && reason != "metadata-unavailable" {
+		return "review"
+	}
+	confirmed := record.CardID != nil && record.Card != nil && record.Card.ID == *record.CardID && record.AcceptedExpansionSetID != nil && *record.AcceptedExpansionSetID == record.ExpansionSetID && record.Card.ExpansionSetID == record.ExpansionSetID && catalogidentity.CardNumberKey(record.Number) == catalogidentity.CardNumberKey(record.AcceptedNumber) && record.AcceptedNumber != ""
+	if confirmed && record.ValidatedImageVersion != "" {
+		if record.ImageState == "hosted" && record.HostedImageKey != "" && record.HostedImageVersion == record.ValidatedImageVersion {
+			if record.Source == SourcePokemonAsia {
+				return "final"
+			}
+			return "check-asia"
+		}
+		if record.ImageState == "validated" {
+			return "hosting-only"
+		}
+	}
+	return "unfinished"
 }
 
 func (record CardSourceRecord) HoldReason() string {

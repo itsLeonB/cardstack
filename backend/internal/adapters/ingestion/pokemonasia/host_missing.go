@@ -135,7 +135,7 @@ func (in *Ingester) hostMissingCards(ctx context.Context, setIDs []uuid.UUID, se
 	cursor := uuid.Nil
 	for ctx.Err() == nil {
 		var batch []entity.Card
-		err := db.WithContext(ctx).
+		err := db.WithContext(ctx).Select("id", "expansion_set_id", "local_id").
 			Where(hostMissingWhere+" AND expansion_set_id IN ? AND id > ?", setIDs, cursor).
 			Order("id").Limit(hostMissingBatchSize).
 			Find(&batch).Error

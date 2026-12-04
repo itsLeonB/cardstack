@@ -94,6 +94,12 @@ function CatalogWorkflowPage() {
           </Button>
         }
       />
+      <p>
+        Final source records are skipped. Validated images need hosting only.
+        Unfinished records remain eligible, even without a Card. Records waiting
+        for Admin review do not repeat ingestion. Non-Final availability checks
+        can repeat; Restart is not limited to failed items.
+      </p>
       {view?.active && (
         <p>
           A run is active or waiting for the worker.{" "}

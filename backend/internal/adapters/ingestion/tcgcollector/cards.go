@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
@@ -417,6 +418,30 @@ func (in *Ingester) setCards(
 		}
 	}
 
+	known := map[string]dto.CardSourceRecord{}
+	finalCards := map[uuid.UUID]bool{}
+	if matched {
+		records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
+		if err != nil {
+			return SetCards{}, err
+		}
+		seen := map[string]bool{}
+		for _, card := range listed {
+			seen[card.TCGCollectorID] = true
+		}
+		for _, record := range records {
+			if record.Final && record.CardID != nil {
+				finalCards[*record.CardID] = true
+			}
+			if record.Source != entity.SourceTCGCollector || record.ExpansionSetID != set.ID {
+				continue
+			}
+			known[record.UpstreamID] = record
+			if !seen[record.UpstreamID] && record.Work == "unfinished" {
+				listed = append(listed, cardListing{TCGCollectorID: record.UpstreamID, Number: record.Number, PageURL: record.ReferenceURL, ImageURL: record.ImageURL})
+			}
+		}
+	}
 	held := map[int]bool{}
 	localIDs := map[string]bool{}
 	for _, card := range existing {
@@ -446,6 +471,12 @@ func (in *Ingester) setCards(
 	}
 	for _, card := range listed {
 		key := catalogidentity.CardNumberKey(card.Number)
+		record, knownSource := known[card.TCGCollectorID]
+		if knownSource && ((record.CardID != nil && finalCards[*record.CardID]) || record.Work != "unfinished") {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: %s", card.TCGCollectorID, record.Work))
+			continue
+		}
+		retryMetadata := knownSource && record.Reason == "metadata-unavailable"
 		card.ReusedNumber = len(numberIDs[key]) > 1
 		if card.ReusedNumber {
 			observed = append(observed, card)
@@ -478,7 +509,7 @@ func (in *Ingester) setCards(
 				continue
 			}
 			seenText[text] = true
-			if localIDs[text] {
+			if localIDs[text] && !retryMetadata {
 				observed = append(observed, card)
 				result.Held++
 				continue
@@ -491,7 +522,7 @@ func (in *Ingester) setCards(
 			continue
 		}
 		seenNumbers[number] = true
-		if held[number] {
+		if held[number] && !retryMetadata {
 			observed = append(observed, card)
 			result.Held++
 			continue

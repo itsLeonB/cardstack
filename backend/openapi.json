@@ -755,6 +755,9 @@
           },
           "validatedImageVersion": {
             "type": "string"
+          },
+          "work": {
+            "type": "string"
           }
         },
         "required": [
@@ -772,7 +775,8 @@
           "hostedImageVersion",
           "hostedImageKey",
           "selected",
-          "final"
+          "final",
+          "work"
         ],
         "type": "object"
       },

@@ -326,7 +326,25 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	if err != nil {
 		return 0, err
 	}
-	logger.Infof("set %s: %d card(s) to fetch", expansionCode, len(ids))
+	records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: expansionSetID})
+	if err != nil {
+		return 0, err
+	}
+	known := map[string]dto.CardSourceRecord{}
+	listed := map[string]bool{}
+	for _, id := range ids {
+		listed[id] = true
+	}
+	for _, record := range records {
+		if record.Source != entity.SourcePokemonAsia || record.ExpansionSetID != expansionSetID {
+			continue
+		}
+		known[record.UpstreamID] = record
+		if !listed[record.UpstreamID] && record.Work == "unfinished" {
+			ids = append(ids, record.UpstreamID)
+		}
+	}
+	logger.Infof("set %s: %d source record(s) to select", expansionCode, len(ids))
 
 	rarityByCard, sweepIncomplete, err := in.sweepRarities(ctx, expansionCode, rarityOptions)
 	if err != nil {
@@ -346,7 +364,18 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 				}
 			}()
 
+			if record, ok := known[id]; ok && record.Work != "unfinished" {
+				logger.Infof("set %s: source %s: %s", expansionCode, id, record.Work)
+				if record.Work == "hosting-only" && record.CardID != nil {
+					in.hostCardImage(groupCtx, entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, expansionCode, id, entity.SourcePokemonAsia)
+				}
+				return nil
+			}
 			rarityCode, ok := rarityByCard[id]
+			if !ok && !listed[id] {
+				// A saved unfinished record remains retryable when a listing omits it.
+				ok = true
+			}
 			if !ok {
 				// A card enumerated via regulation=all but not returned by
 				// any known rarity[] filter id - log and skip it rather
@@ -390,6 +419,11 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 
 	// Fetch the whole set before accepting new identities; arrival order cannot prove a reused number.
 	numberCounts := map[string]int{}
+	for _, record := range known {
+		if record.Work != "unfinished" {
+			numberCounts[catalogidentity.CardNumberKey(record.Number)]++
+		}
+	}
 	for _, item := range pending {
 		if item.Observation.UpstreamID != "" {
 			numberCounts[catalogidentity.CardNumberKey(item.Card.LocalID)]++
@@ -512,9 +546,12 @@ func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id, rarity
 	if detail.LocalID == "" {
 		return dto.IngestCardRequest{}, fmt.Errorf("card %s: missing local id", id)
 	}
-	rarityID, err := in.resolveRarityID(ctx, rarityCode)
-	if err != nil {
-		return dto.IngestCardRequest{}, fmt.Errorf("resolving rarity %s: %w", rarityCode, err)
+	var rarityID uuid.UUID
+	if rarityCode != "" {
+		rarityID, err = in.resolveRarityID(ctx, rarityCode)
+		if err != nil {
+			return dto.IngestCardRequest{}, fmt.Errorf("resolving rarity %s: %w", rarityCode, err)
+		}
 	}
 	imageURL := detail.ImageURL
 	if imageURL == "" {

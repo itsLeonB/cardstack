@@ -53,16 +53,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 			}
 			return ctx.Err()
 		}},
-		{Name: "host-images", Run: func(ctx context.Context) error {
-			summary, err := source.HostMissingImages(ctx, "")
-			if err != nil {
-				return err
-			}
-			if len(summary.Failures) > 0 {
-				return ungerr.Unknown("Image hosting has failures; completed rows were kept")
-			}
-			return images.Refresh(ctx)
-		}},
+		{Name: "host-images", Run: images.Refresh},
 		{Name: "host-assets", Run: assets.Host},
 		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
 			summary, err := embeddings.SubmitCatalog(ctx, dto.SubmitCatalogRequest{})

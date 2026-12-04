@@ -47,6 +47,7 @@ it("shows per-source readiness and a non-Final Collector fallback only for the c
           imageState: "hosted",
           selected: true,
           final: false,
+          work: "check-asia",
         },
         ...["unknown", "missing", "invalid", "fetch-failed", "validated"].map(
           (imageState) => ({
@@ -57,6 +58,7 @@ it("shows per-source readiness and a non-Final Collector fallback only for the c
             imageState,
             selected: false,
             final: false,
+            work: imageState === "validated" ? "hosting-only" : "unfinished",
           })
         ),
         {
@@ -72,9 +74,10 @@ it("shows per-source readiness and a non-Final Collector fallback only for the c
           id: "unlinked",
           source: "pokemon-asia",
           upstreamId: "unlinked-source",
-          imageState: "hosted",
-          selected: true,
-          final: true,
+          imageState: "unknown",
+          selected: false,
+          final: false,
+          work: "review",
         },
       ])
     })
@@ -93,13 +96,20 @@ it("shows per-source readiness and a non-Final Collector fallback only for the c
     "Fetch failed",
     "Validated, not hosted",
   ]) {
-    expect(screen.getByRole("cell", { name: label })).toBeTruthy()
+    expect(screen.getAllByRole("cell", { name: label }).length).toBeGreaterThan(
+      0
+    )
   }
   expect(screen.queryByText("other-card")).toBeNull()
-  expect(screen.queryByText("unlinked-source")).toBeNull()
+  expect(screen.getByText("unlinked-source")).toBeTruthy()
+  expect(screen.getByText("Hosting only")).toBeTruthy()
+  expect(screen.getByText("Admin review; no ingestion")).toBeTruthy()
+  expect(screen.getAllByText("Unfinished; check again").length).toBeGreaterThan(
+    0
+  )
 })
 
-it("uses proven selection, not a hosted Asia record alone, to show Final", async () => {
+it("shows saved Final proof even when an Admin image is selected", async () => {
   let selected = false
   vi.stubGlobal(
     "fetch",
@@ -112,14 +122,15 @@ it("uses proven selection, not a hosted Asia record alone, to show Final", async
           upstreamId: "asia-1",
           imageState: "hosted",
           selected,
-          final: selected,
+          final: true,
+          work: "final",
         },
       ])
     )
   )
   renderReadiness()
   expect(
-    await screen.findByText("Selected source image: None proven. Non-Final.")
+    await screen.findByText("Selected source image: None proven. Final.")
   ).toBeTruthy()
   selected = true
   fireEvent.click(

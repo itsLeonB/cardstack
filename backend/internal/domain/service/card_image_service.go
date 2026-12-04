@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 )
 
@@ -27,6 +28,16 @@ func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card],
 func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh) (dto.CardImageResult, error) {
 	if req.CardID == uuid.Nil {
 		return dto.CardImageResult{State: "skipped", Warning: "Card is no longer available."}, nil
+	}
+	records, err := repository.NewCardSourceRepository(s.sources).ListForCard(ctx, req.CardID)
+	if err != nil {
+		return dto.CardImageResult{}, err
+	}
+	// Admin image maintenance is independent of routine source eligibility.
+	for _, record := range records {
+		if record.RoutineWork() == "final" && !record.Card.ImageUploadPending && record.Card.UpdatedBy != entity.SourceAdmin {
+			return dto.CardImageResult{State: "skipped", Warning: "Final Card; saved validation and hosting proof reused.", ImageVersion: record.Card.ImageVersion}, nil
+		}
 	}
 	spec := crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: req.CardID}}}
 	card, err := s.cards.FindFirst(ctx, spec)
@@ -69,7 +80,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		out.State, out.Warning = "warning", "Admin image upload is pending; the current image was preserved."
 		return out, nil
 	}
-	records, err := s.sources.FindAll(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{CardID: &card.ID}})
+	records, err = s.sources.FindAll(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{CardID: &card.ID}})
 	if err != nil {
 		return out, err
 	}

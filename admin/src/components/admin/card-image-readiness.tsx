@@ -13,6 +13,15 @@ interface SourceImage {
   imageState: ImageState
   selected: boolean
   final: boolean
+  work: "final" | "hosting-only" | "check-asia" | "review" | "unfinished"
+}
+
+const WORK_LABELS = {
+  final: "Skipped: Final",
+  "hosting-only": "Hosting only",
+  "check-asia": "Check for Asia; keep Collector image",
+  review: "Admin review; no ingestion",
+  unfinished: "Unfinished; check again",
 }
 
 const STATE_LABELS = {
@@ -58,6 +67,7 @@ export function CardImageReadiness({
   })
   const sources = query.data?.filter((record) => record.cardId === cardId) ?? []
   const selected = sources.find((record) => record.selected)
+  const unlinked = query.data?.filter((record) => !record.cardId) ?? []
 
   return (
     <section
@@ -79,9 +89,9 @@ export function CardImageReadiness({
             Selected source image:{" "}
             {selected ? sourceName(selected.source) : "None proven"}
             {selected?.source === "tcgcollector" ? " (fallback)" : ""}.{" "}
-            {selected?.final ? "Final" : "Non-Final"}.
+            {sources.some((record) => record.final) ? "Final" : "Non-Final"}.
           </p>
-          {sources.length === 0 ? (
+          {sources.length === 0 && unlinked.length === 0 ? (
             <p>No linked source records for this Card.</p>
           ) : (
             <div
@@ -91,6 +101,9 @@ export function CardImageReadiness({
               className="overflow-x-auto"
             >
               <table className="w-full text-left text-sm">
+                <caption>
+                  Current Card and unlinked source records in this set
+                </caption>
                 <thead>
                   <tr>
                     <th scope="col" className="p-2">
@@ -105,10 +118,13 @@ export function CardImageReadiness({
                     <th scope="col" className="p-2">
                       Selection
                     </th>
+                    <th scope="col" className="p-2">
+                      Routine work
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {sources.map((record) => (
+                  {[...sources, ...unlinked].map((record) => (
                     <tr key={record.id}>
                       <th scope="row" className="p-2">
                         {sourceName(record.source)}
@@ -118,8 +134,13 @@ export function CardImageReadiness({
                         {STATE_LABELS[record.imageState] ?? record.imageState}
                       </td>
                       <td className="p-2">
-                        {record.selected ? "Selected" : "Not selected"}
+                        {!record.cardId
+                          ? "No linked Card"
+                          : record.selected
+                            ? "Selected"
+                            : "Not selected"}
                       </td>
+                      <td className="p-2">{WORK_LABELS[record.work]}</td>
                     </tr>
                   ))}
                 </tbody>

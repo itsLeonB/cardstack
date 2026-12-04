@@ -7,6 +7,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 )
 
@@ -29,7 +30,7 @@ func NewCatalogImageService(tx crud.Transactor, cards crud.Repository[entity.Car
 
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
-	cards, err := s.cards.FindAll(ctx, crud.Specification[entity.Card]{})
+	cards, err := repository.NewCardRepository(s.cards).ListImageIDs(ctx)
 	if err != nil {
 		return err
 	}

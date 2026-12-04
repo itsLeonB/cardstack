@@ -60,6 +60,9 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		}
 		var target entity.Card
 		reason := record.HoldReason()
+		if reason == "metadata-unavailable" {
+			reason = ""
+		}
 		if record.CardID != nil {
 			if record.AcceptedExpansionSetID == nil || *record.AcceptedExpansionSetID != set.ID || !equivalentSourceNumber(record.AcceptedNumber, observation.Number) {
 				reason = "source-identity-changed"

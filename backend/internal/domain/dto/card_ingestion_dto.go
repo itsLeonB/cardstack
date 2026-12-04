@@ -51,4 +51,5 @@ type CardSourceRecord struct {
 	HostedImageKey         string     `json:"hostedImageKey"`
 	Selected               bool       `json:"selected"`
 	Final                  bool       `json:"final"`
+	Work                   string     `json:"work"`
 }
