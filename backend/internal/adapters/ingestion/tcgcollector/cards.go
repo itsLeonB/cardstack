@@ -473,8 +473,9 @@ func (in *Ingester) setCards(
 			continue
 		}
 		retryMetadata := knownSource && record.Reason == "metadata-unavailable"
+		approvedMetadata := retryMetadata && (record.Decision == "same" || record.Decision == "different")
 		card.ReusedNumber = len(numberIDs[key]) > 1
-		if card.ReusedNumber {
+		if card.ReusedNumber && !approvedMetadata {
 			observed = append(observed, card)
 			result.Held++
 			continue
@@ -487,12 +488,12 @@ func (in *Ingester) setCards(
 		}
 		// The skips come before the held check, so a Card skipped for its kind
 		// counts as Skipped even when its number is held.
-		if !newSet && isBasicEnergy(card.Name) {
+		if !newSet && isBasicEnergy(card.Name) && !approvedMetadata {
 			observed = append(observed, card)
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: basic energy in a set that exists", card.Name))
 			continue
 		}
-		if !newSet && card.Name == victorySymbol && (localIDs[listing.Code] || localIDs[set.Code]) {
+		if !newSet && card.Name == victorySymbol && (localIDs[listing.Code] || localIDs[set.Code]) && !approvedMetadata {
 			observed = append(observed, card)
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: the set already has a card with ID %s", card.Name, listing.Code))
 			continue
@@ -500,7 +501,7 @@ func (in *Ingester) setCards(
 		// The integer held map cannot hold a text ID, so it is matched against the
 		// set's local IDs instead.
 		if isText {
-			if seenText[text] {
+			if seenText[text] && !approvedMetadata {
 				result.Failed = append(result.Failed, fmt.Sprintf("%s: number %q is listed more than once in this card list", card.Name, card.Number))
 				continue
 			}
@@ -513,7 +514,7 @@ func (in *Ingester) setCards(
 			todo = append(todo, wanted{listing: card, localID: text})
 			continue
 		}
-		if seenNumbers[number] {
+		if seenNumbers[number] && !approvedMetadata {
 			result.Held++
 			continue
 		}

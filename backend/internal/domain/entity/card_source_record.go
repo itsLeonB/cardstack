@@ -58,6 +58,9 @@ func (record CardSourceRecord) RoutineWork() string {
 	if reason := record.HoldReason(); reason != "" && reason != "metadata-unavailable" && reason != "comparison-image-unavailable" && reason != "comparison-image-failed" {
 		return "review"
 	}
+	if record.Reason == "metadata-unavailable" {
+		return "unfinished"
+	}
 	confirmed := record.CardID != nil && record.Card != nil && record.Card.ID == *record.CardID && record.AcceptedExpansionSetID != nil && *record.AcceptedExpansionSetID == record.ExpansionSetID && record.Card.ExpansionSetID == record.ExpansionSetID && catalogidentity.CardNumberKey(record.Number) == catalogidentity.CardNumberKey(record.AcceptedNumber) && record.AcceptedNumber != ""
 	if confirmed && record.ValidatedImageVersion != "" {
 		if record.ImageState == "hosted" && record.HostedImageKey != "" && record.HostedImageVersion == record.ValidatedImageVersion {

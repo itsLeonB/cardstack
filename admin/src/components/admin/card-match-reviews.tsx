@@ -122,7 +122,16 @@ export function CardMatchReviews({ setId }: { setId: string }) {
     },
   })
   const pending =
-    query.data?.filter((record) => record.reason || !record.cardId) ?? []
+    query.data?.filter(
+      (record) =>
+        record.reason ||
+        !record.cardId ||
+        (!record.decision &&
+          record.candidates?.some(
+            (candidate) =>
+              candidate.cardId && candidate.cardId !== record.cardId
+          ))
+    ) ?? []
   const reviewCount = pending.filter(
     (record) => record.work === "review"
   ).length
@@ -170,7 +179,10 @@ export function CardMatchReviews({ setId }: { setId: string }) {
                             className="flex flex-col gap-3"
                           >
                             <Evidence evidence={candidate} />
-                            {candidate.cardId && !record.cardId ? (
+                            {candidate.cardId &&
+                            candidate.cardId !== record.cardId &&
+                            record.reason !== "card-merge-required" &&
+                            (!record.cardId || !record.decision) ? (
                               <Button
                                 type="button"
                                 disabled={
@@ -229,8 +241,9 @@ export function CardMatchReviews({ setId }: { setId: string }) {
                     </div>
                   ) : (
                     <p>
-                      This linked source needs a separate identity review; do
-                      not reassign it here.
+                      {record.reason === "metadata-unavailable"
+                        ? "Identity approved; source metadata needs a retry."
+                        : "A same-Card proposal needs a guarded Card Merge; it will not move source links."}
                     </p>
                   )}
                   {resolution.isError &&

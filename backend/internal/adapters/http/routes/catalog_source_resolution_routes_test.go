@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
@@ -173,7 +174,7 @@ func TestCatalogResolveLegacyReviewCanResumeMetadataIngestion(t *testing.T) {
 			api := catalogTestAPI(t)
 			c := api.seedAdminCatalog(t)
 			ingestion := resolutionIngester(api)
-			record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "legacy", ExpansionSetID: c.set.ID, Number: "M-P", Name: "Legacy review", Reason: "number-reused-by-source"}
+			record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "legacy", ExpansionSetID: c.set.ID, Number: "M-P", Name: "Legacy review", Reason: "number-reused-by-source", ImageState: "validated", ValidatedImageVersion: "saved-valid-image"}
 			require.NoError(t, api.db.Create(&record).Error)
 			body := map[string]any{"expansionSetId": c.set.ID, "decision": decision}
 			if decision == "same" {
@@ -184,6 +185,11 @@ func TestCatalogResolveLegacyReviewCanResumeMetadataIngestion(t *testing.T) {
 			body["reviewVersion"] = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0].ReviewVersion
 			response := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, body)
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			approved := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Equal(t, "unfinished", approved.Work, "validated images must not skip missing metadata")
+			_, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, LocalID: "M-P"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "legacy", Number: "M-P", ReusedNumber: true}})
+			require.NoError(t, err)
+			assert.Equal(t, "metadata-unavailable", sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0].Reason)
 			result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "M-P", Name: "Recovered metadata", Category: "Trainer"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "legacy", Number: "M-P", ReusedNumber: true}})
 			require.NoError(t, err)
 			require.False(t, result.Card.IsZero())
@@ -248,4 +254,54 @@ func TestCatalogResolveConcurrentArrivalsShareOneSafeIdentity(t *testing.T) {
 		require.NotNil(t, record.CardID)
 		assert.Equal(t, identity, record.CardID.String())
 	}
+}
+
+func TestCatalogResolveReusedSourceNumberIncludesIncomingIdentity(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	ingestion := resolutionIngester(api)
+	old := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "Promoted energy", Category: "Energi", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourcePokemonAsia}
+	require.NoError(t, api.db.Create(&old).Error)
+	source := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: "old-100", ExpansionSetID: c.set.ID, Number: "100", CardID: &old.ID, AcceptedExpansionSetID: &c.set.ID, AcceptedNumber: "100"}
+	require.NoError(t, api.db.Create(&source).Error)
+	other := old
+	other.BaseEntity = crud.BaseEntity{}
+	other.LocalID = "100"
+	require.NoError(t, api.db.Create(&other).Error)
+	result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "100", Name: "New Collector identity", Category: "Energi"}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "new-100", Number: "100"}})
+	require.NoError(t, err)
+	assert.Equal(t, "held", result.State)
+	assert.True(t, result.Card.IsZero())
+}
+
+func TestCatalogResolveCollectorSharedNumberApprovalFetchesMissingMetadata(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	dir := prepareCollectorFixture(t, api)
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"R/RGB", "R/RGB"}, "v1"))
+	ingestion := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
+	_, err := ingestion.Run(t.Context(), tcgcollector.Options{Apply: true})
+	require.NoError(t, err)
+	var set entity.ExpansionSet
+	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
+	for _, upstream := range []string{"1", "2"} {
+		for _, record := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
+			if record.UpstreamID != upstream {
+				continue
+			}
+			response := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": set.ID, "reviewVersion": record.ReviewVersion, "decision": "different"})
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		}
+	}
+	report, err := ingestion.Run(t.Context(), tcgcollector.Options{Apply: true})
+	require.NoError(t, err)
+	sf, cf := report.Failures()
+	require.Zero(t, sf+cf)
+	records := sourceEvidence(t, api, c.bearerHeader, set.ID)
+	require.Len(t, records, 2)
+	for _, record := range records {
+		require.NotNil(t, record.CardID, "approved source must reach detail ingestion")
+		assert.Equal(t, "R/RGB", api.cardRow(t, *record.CardID).LocalID)
+	}
+	assert.NotEqual(t, *records[0].CardID, *records[1].CardID)
 }

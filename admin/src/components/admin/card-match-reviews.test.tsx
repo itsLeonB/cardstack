@@ -33,6 +33,58 @@ function renderReviews() {
   )
 }
 
+it("records a same-Card proposal between existing Cards as merge-required", async () => {
+  let proposed = false
+  const fetcher = vi.fn(
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const record = {
+        id: "linked-source",
+        source: "pokemon-asia",
+        upstreamId: "asia-existing",
+        number: "DAR",
+        name: "Existing energy",
+        cardId: "original-card",
+        decision: proposed ? "same" : "",
+        reason: proposed ? "card-merge-required" : "",
+        work: proposed ? "review" : "unfinished",
+        reviewVersion: "existing-evidence",
+        candidates: [
+          {
+            cardId: "other-card",
+            source: "tcgcollector",
+            upstreamId: "collector-existing",
+            number: "100",
+            name: "Other energy",
+            reason: "similar-image",
+          },
+        ],
+      }
+      if (init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          expansionSetId: "set-1",
+          reviewVersion: "existing-evidence",
+          decision: "same",
+          cardId: "other-card",
+        })
+        proposed = true
+        return json(record)
+      }
+      return json([record])
+    }
+  )
+  vi.stubGlobal("fetch", fetcher)
+  renderReviews()
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Confirm same Card" })
+  )
+  expect(
+    await screen.findByText(
+      "Card Merge required. Both Cards and their holdings stay unchanged."
+    )
+  ).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Confirm same Card" })).toBeNull()
+})
+
 it("keeps a stale review visible and shows the failed decision inline", async () => {
   vi.stubGlobal(
     "fetch",
@@ -127,7 +179,7 @@ it.each([
         return json({})
       }
       return json(
-        resolved
+        resolved && decision !== "pending"
           ? []
           : [
               {
@@ -136,7 +188,8 @@ it.each([
                 upstreamId: "asia-1",
                 number: "DAR",
                 name: "Energy",
-                reason: "likely-duplicate",
+                reason: resolved ? "review-pending" : "likely-duplicate",
+                decision: resolved ? "pending" : "",
                 work: "review",
                 reviewVersion: "current-evidence",
                 candidates: [
@@ -157,9 +210,14 @@ it.each([
   vi.stubGlobal("fetch", fetcher)
   renderReviews()
   fireEvent.click(await screen.findByRole("button", { name: label }))
-  expect(
-    await screen.findByText("No pending source records in this set.")
-  ).toBeTruthy()
+  if (decision === "pending") {
+    expect(await screen.findByText("review-pending")).toBeTruthy()
+    expect(screen.getByText("Asia DAR: Energy")).toBeTruthy()
+  } else {
+    expect(
+      await screen.findByText("No pending source records in this set.")
+    ).toBeTruthy()
+  }
   const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST")
   expect(String(post?.[0])).toContain(
     "/admin/card-source-records/source-1/resolve"
