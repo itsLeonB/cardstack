@@ -13,4 +13,5 @@ export const ResolveCardSourceInputBodyDecision = {
   same: 'same',
   different: 'different',
   pending: 'pending',
+  reopen: 'reopen',
 } as const;

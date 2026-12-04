@@ -74,6 +74,260 @@ func TestCatalogResolveSameSourceRetainsIdentityAndReusesApproval(t *testing.T) 
 	}
 }
 
+func TestCatalogReopenSavedDecisionRetainsEvidence(t *testing.T) {
+	for _, decision := range []string{"same", "different"} {
+		t.Run(decision, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			ingestion := resolutionIngester(api)
+			candidate := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "Candidate", Category: "Energi", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector}
+			require.NoError(t, api.db.Create(&candidate).Error)
+			request := dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "Original evidence", Category: "Energi", Raw: "prior raw evidence"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "reopen", Number: "DAR", ReusedNumber: true}}
+			_, err := ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			path := "/admin/card-source-records/" + record.ID.String() + "/resolve"
+			body := map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": decision}
+			if decision == "same" {
+				body["cardId"] = candidate.ID
+			}
+			response := api.Post(path, c.bearerHeader, body)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			saved := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			require.NotNil(t, saved.CardID)
+			_, err = ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Empty(t, record.Reason, "unchanged reruns must reuse the decision")
+			request.Card.Name, request.Card.Raw = "Current observation", "current raw evidence"
+			_, err = ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			response = api.Post(path, c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": "reopen"})
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			var envelope struct {
+				Data map[string]any `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+			reopened := envelope.Data
+			assert.Equal(t, "Current observation", reopened["name"])
+			assert.Equal(t, "pending", reopened["decision"])
+			assert.Equal(t, "review-pending", reopened["reason"])
+			assert.Equal(t, saved.CardID.String(), reopened["cardId"])
+			history, ok := reopened["decisionHistory"].([]any)
+			require.True(t, ok, "saved evidence must remain visible")
+			require.Len(t, history, 1)
+			prior := history[0].(map[string]any)
+			assert.Equal(t, decision, prior["decision"])
+			assert.Equal(t, "DAR", prior["number"])
+			assert.Equal(t, "Original evidence", prior["name"])
+			assert.NotEmpty(t, prior["candidates"])
+			assert.NotEmpty(t, prior["candidateCards"])
+			assert.Equal(t, "prior raw evidence", prior["observation"].(map[string]any)["Raw"])
+			_, err = ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Equal(t, "pending", record.Decision)
+			assert.Equal(t, "review-pending", record.Reason)
+			assert.Equal(t, saved.CardID, record.CardID)
+		})
+	}
+}
+
+func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
+	for _, protected := range []bool{false, true} {
+		t.Run(map[bool]string{false: "source metadata", true: "Admin metadata"}[protected], func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			ingestion := resolutionIngester(api)
+			request := dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Accepted printing", Category: "Trainer"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "correction", Number: "001"}}
+			first, err := ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			require.False(t, first.Card.IsZero())
+			if protected {
+				code, _ := updateCard(t, api, c, first.Card.ID, c.editBody("Admin name", "Trainer"))
+				require.Equal(t, http.StatusOK, code)
+			}
+			request.Observation.Number, request.Card.LocalID = "1", "1"
+			formatted, err := ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			assert.NotEqual(t, "held", formatted.State, "numeric formatting is not identity evidence")
+			assert.Equal(t, first.Card.ID, formatted.Card.ID)
+			request.Observation.Number, request.Card.LocalID = "002", "002"
+			request.Card.Name = "Changed observation"
+			held, err := ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			assert.Equal(t, "held", held.State)
+			assert.Equal(t, "source-identity-changed", held.Reason)
+			record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Equal(t, &first.Card.ID, record.CardID)
+			assert.Equal(t, "1", record.AcceptedNumber)
+			assert.Equal(t, "002", record.Number)
+			response := api.Get("/admin/cards?expansionSetId="+c.set.ID.String()+"&localId=001", c.bearerHeader)
+			var before struct {
+				Data dto.AdminCard `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &before))
+			assert.Equal(t, "001", before.Data.LocalID)
+			response = api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": "same", "cardId": first.Card.ID})
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			saved, err := ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			assert.Equal(t, first.Card.ID, saved.Card.ID)
+			if protected {
+				assert.Equal(t, "001", saved.Card.LocalID)
+				assert.Equal(t, "Admin name", saved.Card.Name)
+			} else {
+				assert.Equal(t, "002", saved.Card.LocalID)
+			}
+			record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Empty(t, record.Reason)
+			assert.Equal(t, "002", record.AcceptedNumber)
+			require.Len(t, record.DecisionHistory, 1)
+			assert.Equal(t, "1", record.DecisionHistory[0].AcceptedNumber)
+			assert.Equal(t, "002", record.DecisionHistory[0].Number)
+		})
+	}
+}
+
+func TestCatalogReopenRejectsChangedResolvedEvidence(t *testing.T) {
+	for _, change := range []string{"observation", "Admin metadata", "candidate metadata", "accepted link"} {
+		t.Run(change, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			ingestion := resolutionIngester(api)
+			request := dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Evidence", Category: "Trainer"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "stale", Number: "001", ReusedNumber: true}}
+			candidate := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Candidate", Category: "Trainer", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector}
+			require.NoError(t, api.db.Create(&candidate).Error)
+			_, err := ingestion.Save(t.Context(), request)
+			require.NoError(t, err)
+			record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			path := "/admin/card-source-records/" + record.ID.String() + "/resolve"
+			body := map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": "different"}
+			response := api.Post(path, c.bearerHeader, body)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			saved := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			require.NotNil(t, saved.CardID)
+			reopen := map[string]any{"expansionSetId": c.set.ID, "reviewVersion": saved.ReviewVersion, "decision": "reopen"}
+			switch change {
+			case "observation":
+				request.Card.Raw = "new evidence with the same name, number and image"
+				_, err := ingestion.Save(t.Context(), request)
+				require.NoError(t, err)
+			case "Admin metadata":
+				code, _ := updateCard(t, api, c, *saved.CardID, c.editBody("Evidence", "Energi"))
+				require.Equal(t, http.StatusOK, code)
+			case "candidate metadata":
+				code, _ := updateCard(t, api, c, candidate.ID, c.editBody("Candidate", "Energi"))
+				require.Equal(t, http.StatusOK, code)
+			case "accepted link":
+				// Arrange a merge's persisted link change; the merge operation belongs to a later ticket.
+				other := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Survivor", Category: "Trainer", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
+				require.NoError(t, api.db.Create(&other).Error)
+				require.NoError(t, api.db.Model(&entity.CardSourceRecord{}).Where("id = ?", saved.ID).Update("card_id", other.ID).Error)
+			}
+			response = api.Post(path, c.bearerHeader, body)
+			assert.Equal(t, http.StatusConflict, response.Code, "a repeated submission must recheck its evidence: %s", response.Body.String())
+			response = api.Post(path, c.bearerHeader, reopen)
+			assert.Equal(t, http.StatusConflict, response.Code, "reopening must also use current evidence: %s", response.Body.String())
+		})
+	}
+}
+
+func TestCatalogIdentityMoveCreatesDifferentCardWithoutMovingHoldings(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	require.NoError(t, api.db.Model(&c.set).Update("published", true).Error)
+	otherSet := c.set
+	otherSet.BaseEntity = crud.BaseEntity{}
+	otherSet.Code, otherSet.Name = "SECOND", "Second set"
+	require.NoError(t, api.db.Create(&otherSet).Error)
+	ingestion := resolutionIngester(api)
+	request := dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Owned printing", Category: "Trainer"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "moving", Number: "001", ReusedNumber: true}}
+	_, err := ingestion.Save(t.Context(), request)
+	require.NoError(t, err)
+	record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+	path := "/admin/card-source-records/" + record.ID.String() + "/resolve"
+	original := map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": "different"}
+	response := api.Post(path, c.bearerHeader, original)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	record = sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+	require.NotNil(t, record.CardID)
+	ownedCardID := *record.CardID
+	owner := bearer(api.newUserToken(t))
+	response = api.Post("/collections", owner, map[string]any{"title": "Owned cards"})
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	var collection collectionEnvelope
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &collection))
+	response = api.Post("/collections/"+collection.Data.ID+"/entries", owner, map[string]any{"cardId": ownedCardID, "quantity": 4})
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	holdingsPath := "/inventory/cards/" + ownedCardID.String() + "/holdings"
+	before := api.Get(holdingsPath, owner)
+	require.Equal(t, http.StatusOK, before.Code, before.Body.String())
+	request.Card.ExpansionSetID, request.Card.LocalID, request.Card.Name = otherSet.ID, "002", "Different printing"
+	request.Observation.Number = "002"
+	held, err := ingestion.Save(t.Context(), request)
+	require.NoError(t, err)
+	assert.Equal(t, "source-identity-changed", held.Reason)
+	record = sourceEvidence(t, api, c.bearerHeader, otherSet.ID)[0]
+	assert.Equal(t, &ownedCardID, record.CardID)
+	assert.Equal(t, &c.set.ID, record.AcceptedExpansionSetID)
+	assert.Equal(t, "001", record.AcceptedNumber)
+	assert.Equal(t, "002", record.Number)
+	assert.Equal(t, http.StatusNotFound, api.Post(path, c.bearerHeader, original).Code)
+	response = api.Post(path, c.bearerHeader, map[string]any{"expansionSetId": otherSet.ID, "reviewVersion": record.ReviewVersion, "decision": "reopen"})
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	record = sourceEvidence(t, api, c.bearerHeader, otherSet.ID)[0]
+	body := map[string]any{"expansionSetId": otherSet.ID, "reviewVersion": record.ReviewVersion, "decision": "same", "cardId": ownedCardID}
+	response = api.Post(path, c.bearerHeader, body)
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	body["decision"] = "different"
+	delete(body, "cardId")
+	response = api.Post(path, c.bearerHeader, body)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	saved, err := ingestion.Save(t.Context(), request)
+	require.NoError(t, err)
+	assert.NotEqual(t, ownedCardID, saved.Card.ID)
+	assert.Equal(t, otherSet.ID, saved.Card.ExpansionSetID)
+	assert.Equal(t, "002", saved.Card.LocalID)
+	after := api.Get(holdingsPath, owner)
+	require.Equal(t, http.StatusOK, after.Code, after.Body.String())
+	assert.JSONEq(t, before.Body.String(), after.Body.String())
+	response = api.Get("/inventory/cards/"+saved.Card.ID.String()+"/holdings", owner)
+	assert.JSONEq(t, `{"data":[]}`, response.Body.String())
+	record = sourceEvidence(t, api, c.bearerHeader, otherSet.ID)[0]
+	require.Len(t, record.DecisionHistory, 2)
+	assert.Equal(t, "001", record.DecisionHistory[0].Number)
+	assert.Equal(t, &ownedCardID, record.DecisionHistory[0].CardID)
+	assert.Equal(t, &saved.Card.ID, record.DecisionHistory[1].CardID)
+	assert.Equal(t, "Owned printing", record.DecisionHistory[0].Observation.Name)
+	assert.Equal(t, &ownedCardID, record.DecisionHistory[1].AcceptedCardID)
+	assert.Empty(t, record.Reason, "an unchanged rerun must reuse the new non-match")
+}
+
+func TestCatalogResolveConcurrentDecisionsRejectsTheSecond(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	ingestion := resolutionIngester(api)
+	_, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "M-P", Name: "Concurrent review", Category: "Trainer"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "concurrent-review", Number: "M-P", ReusedNumber: true}})
+	require.NoError(t, err)
+	record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+	start := make(chan struct{})
+	statuses := make(chan int, 2)
+	var group errgroup.Group
+	for _, decision := range []string{"different", "pending"} {
+		group.Go(func() error {
+			<-start
+			response := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": decision})
+			statuses <- response.Code
+			return nil
+		})
+	}
+	close(start)
+	require.NoError(t, group.Wait())
+	assert.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-statuses, <-statuses})
+}
+
 func TestCatalogResolveDifferentPrintsWithSharedNumbers(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)

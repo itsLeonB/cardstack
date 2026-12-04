@@ -63,6 +63,13 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 		if fresh {
 			record.Source, record.UpstreamID = observation.Source, observation.UpstreamID
 		}
+		if len(record.DecisionHistory) == 0 && (record.Decision == "same" || record.Decision == "different") {
+			prior, err := s.decisionEvidence(ctx, record)
+			if err != nil {
+				return err
+			}
+			record.DecisionHistory = append(record.DecisionHistory, prior)
+		}
 		reviewedDistinct := record.Decision == "different" && record.ExpansionSetID == set.ID && equivalentSourceNumber(record.Number, observation.Number)
 		card.BaseEntity = crud.BaseEntity{}
 		record.ObservedCard = card
@@ -214,8 +221,11 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 			}
 		}
 		record.ReusedNumber = record.ReusedNumber || reason == "number-reused-by-source" || reason == "multiple-number-matches"
-		if record.CardID != nil && reason == "" {
-			record.ObservedCard = entity.Card{}
+		if record.Decision == "different" && reason == "" && len(record.DecisionHistory) > 0 {
+			prior := &record.DecisionHistory[len(record.DecisionHistory)-1]
+			if prior.CardID == nil {
+				prior.CardID = record.CardID
+			}
 		}
 		record.Reason, result.Reason = reason, reason
 		if reason != "" {
@@ -295,7 +305,7 @@ func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSour
 			}
 		}
 	}
-	cards, err := s.cards.ListIdentitiesInSet(ctx, req.ExpansionSetID, false)
+	cards, err := s.cards.FindAll(ctx, crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: req.ExpansionSetID}})
 	if err != nil {
 		return nil, err
 	}
@@ -373,11 +383,60 @@ func (s *cardIngestionService) ObserveCollector(ctx context.Context, req dto.Obs
 	})
 }
 
+func (s *cardIngestionService) decisionEvidence(ctx context.Context, record entity.CardSourceRecord) (entity.CardSourceDecision, error) {
+	prior := entity.CardSourceDecision{Decision: record.Decision, CardID: record.DecisionCardID, ReviewVersion: record.ReviewedVersion, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, Name: record.Name, ReferenceURL: record.ReferenceURL, ImageURL: record.ImageURL, Reason: record.Reason, Observation: record.ObservedCard, Candidates: record.Candidates, AcceptedCardID: record.CardID, AcceptedExpansionSetID: record.AcceptedExpansionSetID, AcceptedNumber: record.AcceptedNumber}
+	if record.DecisionCardID != nil {
+		card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.DecisionCardID}}})
+		if err != nil {
+			return prior, err
+		}
+		if !card.IsZero() {
+			prior.DecisionCard = &card
+		}
+	}
+	if record.CardID != nil {
+		card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}})
+		if err != nil {
+			return prior, err
+		}
+		if !card.IsZero() {
+			prior.AcceptedCard = &card
+		}
+	}
+	sources, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: record.ExpansionSetID})
+	if err != nil {
+		return prior, err
+	}
+	for _, source := range sources {
+		if source.ID == record.ID {
+			prior.Candidates = source.Candidates
+			break
+		}
+	}
+	prior.ImageState, prior.ValidatedImageVersion, prior.HostedImageVersion, prior.HostedImageKey = record.ImageState, record.ValidatedImageVersion, record.HostedImageVersion, record.HostedImageKey
+	prior.LocalImageVersion, prior.LocalImageEvidence, prior.ReusedNumber = record.LocalImageVersion, record.LocalImageEvidence, record.ReusedNumber
+	for _, candidate := range prior.Candidates {
+		if candidate.CardID == nil {
+			continue
+		}
+		card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *candidate.CardID}}})
+		if err != nil {
+			return prior, err
+		}
+		if !card.IsZero() {
+			prior.CandidateCards = append(prior.CandidateCards, card)
+		}
+	}
+	return prior, nil
+}
+
 func sourceReviewVersion(records []entity.CardSourceRecord, cards []entity.Card) (string, error) {
 	records = append([]entity.CardSourceRecord(nil), records...)
 	cards = append([]entity.Card(nil), cards...)
 	for i := range records {
 		records[i].BaseEntity = crud.BaseEntity{ID: records[i].ID}
+		// The receipt hashes the applied evidence, not itself.
+		records[i].ResolvedVersion = ""
 		if records[i].Card != nil {
 			card := *records[i].Card
 			card.BaseEntity = crud.BaseEntity{ID: card.ID}
@@ -400,8 +459,8 @@ func sourceReviewVersion(records []entity.CardSourceRecord, cards []entity.Card)
 
 func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceResolution) (dto.CardSourceRecord, error) {
 	var out dto.CardSourceRecord
-	if req.ID == uuid.Nil || req.ExpansionSetID == uuid.Nil || req.ReviewVersion == "" || (req.Decision != "same" && req.Decision != "different" && req.Decision != "pending") || (req.Decision == "same" && (req.CardID == nil || *req.CardID == uuid.Nil)) || (req.Decision != "same" && req.CardID != nil) {
-		return out, ungerr.ValidationError("Choose same, different or pending with current source evidence")
+	if req.ID == uuid.Nil || req.ExpansionSetID == uuid.Nil || req.ReviewVersion == "" || (req.Decision != "same" && req.Decision != "different" && req.Decision != "pending" && req.Decision != "reopen") || (req.Decision == "same" && (req.CardID == nil || *req.CardID == uuid.Nil)) || (req.Decision != "same" && req.CardID != nil) {
+		return out, ungerr.ValidationError("Choose same, different, pending or reopen with current source evidence")
 	}
 	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		set, err := s.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: req.ExpansionSetID}}, ForUpdate: true})
@@ -425,32 +484,62 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 		if record.IsZero() || record.ExpansionSetID != set.ID {
 			return ungerr.NotFoundError("Source review not found")
 		}
-		sameTarget := (req.CardID == nil && record.DecisionCardID == nil) || (req.CardID != nil && record.DecisionCardID != nil && *req.CardID == *record.DecisionCardID)
-		if record.Decision == req.Decision && record.ReviewedVersion == req.ReviewVersion && sameTarget {
-			out = mapper.ToCardSourceRecord(record)
-			return nil
+		if record.CardID != nil {
+			// A held observation can belong to a different set from its accepted Card.
+			if _, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, ForUpdate: true}); err != nil {
+				return err
+			}
 		}
 		current, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
 		if err != nil {
 			return err
 		}
+		var version string
 		for _, source := range current {
-			if source.ID == record.ID && source.ReviewVersion != req.ReviewVersion {
-				return ungerr.ConflictError("Source evidence changed; refresh the review before deciding")
+			if source.ID == record.ID {
+				version, out = source.ReviewVersion, source
+				break
 			}
 		}
-		if record.Decision != "" && record.Decision != "pending" {
-			return ungerr.ConflictError("This source decision is already resolved")
+		decision := req.Decision
+		if decision == "reopen" {
+			decision = "pending"
 		}
-		record.Decision, record.DecisionCardID, record.ReviewedVersion = req.Decision, req.CardID, req.ReviewVersion
-		if req.Decision == "pending" {
-			if record.CardID != nil {
-				return ungerr.ConflictError("Only unlinked source records can stay pending")
+		sameTarget := (req.CardID == nil && record.DecisionCardID == nil) || (req.CardID != nil && record.DecisionCardID != nil && *req.CardID == *record.DecisionCardID)
+		if record.Decision == decision && record.ReviewedVersion == req.ReviewVersion && sameTarget && record.ResolvedVersion == version {
+			return nil
+		}
+		if version != req.ReviewVersion {
+			return ungerr.ConflictError("Source evidence changed; refresh the review before deciding")
+		}
+		if req.Decision == "reopen" {
+			if record.Decision != "same" && record.Decision != "different" {
+				return ungerr.ConflictError("Only saved source decisions can be reopened")
 			}
+			if len(record.DecisionHistory) == 0 {
+				prior, err := s.decisionEvidence(ctx, record)
+				if err != nil {
+					return err
+				}
+				record.DecisionHistory = append(record.DecisionHistory, prior)
+			}
+		} else if record.Decision != "" && record.Decision != "pending" {
+			return ungerr.ConflictError("This source decision is already resolved; reopen it first")
+		}
+		if decision == "same" || decision == "different" {
+			record.Decision, record.DecisionCardID, record.ReviewedVersion = decision, req.CardID, req.ReviewVersion
+			prior, err := s.decisionEvidence(ctx, record)
+			if err != nil {
+				return err
+			}
+			record.DecisionHistory = append(record.DecisionHistory, prior)
+		}
+		record.Decision, record.DecisionCardID, record.ReviewedVersion = decision, req.CardID, req.ReviewVersion
+		if decision == "pending" {
 			record.Reason = "review-pending"
 		} else {
 			var target entity.Card
-			if req.Decision == "same" {
+			if decision == "same" {
 				target, err = s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *req.CardID}}, ForUpdate: true})
 				if err != nil {
 					return err
@@ -459,13 +548,23 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 					return ungerr.ConflictError("Choose an existing Card in this Expansion Set")
 				}
 			}
-			if record.CardID != nil {
-				if req.Decision != "same" || *record.CardID == target.ID {
-					return ungerr.ConflictError("Only unlinked source records can be resolved")
-				}
+			if record.CardID != nil && decision == "same" && *record.CardID != target.ID {
 				record.Reason = "card-merge-required"
 			} else {
-				if !target.IsZero() {
+				if record.CardID != nil && decision == "same" {
+					if record.AcceptedExpansionSetID == nil || *record.AcceptedExpansionSetID != set.ID {
+						return ungerr.ConflictError("A source moving between Expansion Sets cannot redefine the accepted Card")
+					}
+					if record.Source == entity.SourcePokemonAsia && target.UpdatedBy != entity.SourceAdmin {
+						target.LocalID = record.Number
+						if _, err := s.cards.Update(ctx, target); err != nil {
+							return err
+						}
+					}
+				}
+				if decision == "different" {
+					record.CardID, record.AcceptedExpansionSetID, record.AcceptedNumber = nil, nil, ""
+				} else {
 					record.CardID, record.AcceptedExpansionSetID, record.AcceptedNumber = &target.ID, &set.ID, record.Number
 				}
 				record.Reason = "metadata-unavailable"
@@ -485,7 +584,19 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 				return err
 			}
 		}
-		out = mapper.ToCardSourceRecord(record)
+		current, err = s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
+		if err != nil {
+			return err
+		}
+		for _, source := range current {
+			if source.ID == record.ID {
+				record.ResolvedVersion, out = source.ReviewVersion, source
+				break
+			}
+		}
+		if _, err := s.sources.Update(ctx, record); err != nil {
+			return err
+		}
 		return nil
 	})
 	return out, err

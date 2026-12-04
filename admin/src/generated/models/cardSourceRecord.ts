@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0
  */
 import type { CardDuplicateCandidate } from './cardDuplicateCandidate.ts';
+import type { CardSourceDecision } from './cardSourceDecision.ts';
 
 export interface CardSourceRecord {
   acceptedExpansionSetId?: string;
@@ -15,6 +16,8 @@ export interface CardSourceRecord {
   cardId?: string;
   decision: string;
   decisionCardId?: string;
+  /** @nullable */
+  decisionHistory: CardSourceDecision[] | null;
   expansionSetId: string;
   final: boolean;
   hostedImageKey: string;

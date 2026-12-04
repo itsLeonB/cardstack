@@ -50,6 +50,7 @@ type CardSourceResolution struct {
 type CardSourceRecord struct {
 	ReviewVersion          string                          `json:"reviewVersion"`
 	Decision               string                          `json:"decision"`
+	DecisionHistory        []entity.CardSourceDecision     `json:"decisionHistory"`
 	DecisionCardID         *uuid.UUID                      `json:"decisionCardId,omitempty"`
 	ID                     uuid.UUID                       `json:"id"`
 	Source                 string                          `json:"source"`

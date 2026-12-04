@@ -14,7 +14,7 @@ import (
 // go-crud has no equivalent for.
 type CardRepository interface {
 	crud.Repository[entity.Card]
-	// ListIdentitiesInSet returns only ID, LocalID and CreatedBy; fetch the matched Card before updating it.
+	// ListIdentitiesInSet returns lightweight identity and revision evidence; fetch the matched Card before updating it.
 	ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error)
 	// ListImageStatesInSet locks identity and image-source fields, without source pages.
 	ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error)

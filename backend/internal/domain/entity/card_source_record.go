@@ -19,6 +19,8 @@ type CardSourceRecord struct {
 	Decision               string
 	DecisionCardID         *uuid.UUID
 	ReviewedVersion        string
+	ResolvedVersion        string
+	DecisionHistory        datatypes.JSONSlice[CardSourceDecision]
 	ReusedNumber           bool
 	LocalImageVersion      string
 	LocalImageEvidence     datatypes.JSONSlice[float32]
@@ -51,6 +53,36 @@ type CardDuplicateCandidate struct {
 	ImageVersion         string     `json:"imageVersion"`
 	ComparedImageVersion string     `json:"comparedImageVersion"`
 	Method               string     `json:"method"`
+}
+
+// CardSourceDecision retains the evidence an Admin used before applying a decision.
+type CardSourceDecision struct {
+	Decision               string                   `json:"decision"`
+	CardID                 *uuid.UUID               `json:"cardId,omitempty"`
+	DecisionCard           *Card                    `json:"decisionCard,omitempty"`
+	ReviewVersion          string                   `json:"reviewVersion"`
+	Source                 string                   `json:"source"`
+	UpstreamID             string                   `json:"upstreamId"`
+	ExpansionSetID         uuid.UUID                `json:"expansionSetId"`
+	Number                 string                   `json:"number"`
+	Name                   string                   `json:"name"`
+	ReferenceURL           string                   `json:"referenceUrl"`
+	ImageURL               string                   `json:"imageUrl"`
+	Reason                 string                   `json:"reason"`
+	Observation            Card                     `json:"observation"`
+	ImageState             string                   `json:"imageState"`
+	ValidatedImageVersion  string                   `json:"validatedImageVersion"`
+	HostedImageVersion     string                   `json:"hostedImageVersion"`
+	HostedImageKey         string                   `json:"hostedImageKey"`
+	LocalImageVersion      string                   `json:"localImageVersion"`
+	LocalImageEvidence     []float32                `json:"localImageEvidence"`
+	ReusedNumber           bool                     `json:"reusedNumber"`
+	CandidateCards         []Card                   `json:"candidateCards"`
+	Candidates             []CardDuplicateCandidate `json:"candidates"`
+	AcceptedCardID         *uuid.UUID               `json:"acceptedCardId,omitempty"`
+	AcceptedExpansionSetID *uuid.UUID               `json:"acceptedExpansionSetId,omitempty"`
+	AcceptedNumber         string                   `json:"acceptedNumber"`
+	AcceptedCard           *Card                    `json:"acceptedCard,omitempty"`
 }
 
 // RoutineWork trusts saved image receipts only for a confirmed, unchanged identity.

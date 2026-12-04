@@ -50,8 +50,8 @@ func (r *cardSourceRepository) ListForSet(ctx context.Context, setID uuid.UUID) 
 		return nil, err
 	}
 	var records []entity.CardSourceRecord
-	if err := db.Omit("ObservedCard").Preload("Card", func(db *gorm.DB) *gorm.DB {
-		return db.Select("id", "expansion_set_id", "image_key", "image_version", "image_upload_pending", "updated_by")
+	if err := db.Preload("Card", func(db *gorm.DB) *gorm.DB {
+		return db.Omit("Raw")
 	}).Where("expansion_set_id = ? OR accepted_expansion_set_id = ?", setID, setID).Order("source, upstream_id").Find(&records).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading Card source records")
 	}

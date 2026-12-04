@@ -587,6 +587,128 @@
         ],
         "type": "object"
       },
+      "Card": {
+        "additionalProperties": false,
+        "properties": {
+          "Attributes": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "Category": {
+            "type": "string"
+          },
+          "CreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "CreatedBy": {
+            "type": "string"
+          },
+          "ExpansionSet": {
+            "$ref": "#/components/schemas/ExpansionSet"
+          },
+          "ExpansionSetID": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string"
+          },
+          "Illustrator": {
+            "type": "string"
+          },
+          "ImageEditRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ImageKey": {
+            "type": "string"
+          },
+          "ImageUploadExpiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ImageUploadPending": {
+            "type": "boolean"
+          },
+          "ImageVersion": {
+            "type": "string"
+          },
+          "LocalID": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "PendingImageVersion": {
+            "type": "string"
+          },
+          "Rarity": {
+            "$ref": "#/components/schemas/Rarity"
+          },
+          "RarityID": {
+            "type": "string"
+          },
+          "Raw": {
+            "type": "string"
+          },
+          "SourceImageURL": {
+            "type": "string"
+          },
+          "Tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "UpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "UpdatedBy": {
+            "type": "string"
+          },
+          "UpstreamImageURL": {
+            "type": "string"
+          },
+          "UpstreamImageVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ExpansionSetID",
+          "LocalID",
+          "Name",
+          "Category",
+          "Illustrator",
+          "Tags",
+          "RarityID",
+          "SourceImageURL",
+          "PendingImageVersion",
+          "ImageEditRevision",
+          "UpstreamImageVersion",
+          "UpstreamImageURL",
+          "ImageVersion",
+          "ImageUploadPending",
+          "ImageUploadExpiresAt",
+          "ImageKey",
+          "Attributes",
+          "Raw",
+          "CreatedBy",
+          "UpdatedBy",
+          "Rarity",
+          "ExpansionSet",
+          "ID",
+          "CreatedAt",
+          "UpdatedAt"
+        ],
+        "type": "object"
+      },
       "CardDuplicateCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -760,6 +882,132 @@
         ],
         "type": "object"
       },
+      "CardSourceDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "acceptedCardId": {
+            "type": "string"
+          },
+          "acceptedExpansionSetId": {
+            "type": "string"
+          },
+          "acceptedNumber": {
+            "type": "string"
+          },
+          "candidateCards": {
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CardDuplicateCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "decisionCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "hostedImageKey": {
+            "type": "string"
+          },
+          "hostedImageVersion": {
+            "type": "string"
+          },
+          "imageState": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "localImageEvidence": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "localImageVersion": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "reusedNumber": {
+            "type": "boolean"
+          },
+          "reviewVersion": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "upstreamId": {
+            "type": "string"
+          },
+          "validatedImageVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reviewVersion",
+          "source",
+          "upstreamId",
+          "expansionSetId",
+          "number",
+          "name",
+          "referenceUrl",
+          "imageUrl",
+          "reason",
+          "observation",
+          "imageState",
+          "validatedImageVersion",
+          "hostedImageVersion",
+          "hostedImageKey",
+          "localImageVersion",
+          "localImageEvidence",
+          "reusedNumber",
+          "candidateCards",
+          "candidates",
+          "acceptedNumber"
+        ],
+        "type": "object"
+      },
       "CardSourceRecord": {
         "additionalProperties": false,
         "properties": {
@@ -786,6 +1034,15 @@
           },
           "decisionCardId": {
             "type": "string"
+          },
+          "decisionHistory": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceDecision"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "expansionSetId": {
             "type": "string"
@@ -842,6 +1099,7 @@
         "required": [
           "reviewVersion",
           "decision",
+          "decisionHistory",
           "id",
           "source",
           "upstreamId",
@@ -1882,6 +2140,88 @@
         },
         "type": "object"
       },
+      "ExpansionSet": {
+        "additionalProperties": false,
+        "properties": {
+          "Code": {
+            "type": "string"
+          },
+          "CoverKey": {
+            "type": "string"
+          },
+          "CreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "CreatedBy": {
+            "type": "string"
+          },
+          "GameID": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string"
+          },
+          "ImageKey": {
+            "type": "string"
+          },
+          "LocaleID": {
+            "type": "string"
+          },
+          "LogoKey": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "Published": {
+            "type": "boolean"
+          },
+          "ReleaseDate": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "SeriesID": {
+            "type": "string"
+          },
+          "SourceImageURL": {
+            "type": "string"
+          },
+          "SourceLogoURL": {
+            "type": "string"
+          },
+          "UpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "UpdatedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "GameID",
+          "Code",
+          "Name",
+          "LocaleID",
+          "SeriesID",
+          "ReleaseDate",
+          "SourceImageURL",
+          "ImageKey",
+          "CoverKey",
+          "CreatedBy",
+          "UpdatedBy",
+          "Published",
+          "SourceLogoURL",
+          "LogoKey",
+          "ID",
+          "CreatedAt",
+          "UpdatedAt"
+        ],
+        "type": "object"
+      },
       "ExpansionSetFacetOption": {
         "additionalProperties": false,
         "properties": {
@@ -2235,6 +2575,40 @@
         ],
         "type": "object"
       },
+      "Rarity": {
+        "additionalProperties": false,
+        "properties": {
+          "Code": {
+            "type": "string"
+          },
+          "CreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "GameID": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "UpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "GameID",
+          "Code",
+          "Name",
+          "ID",
+          "CreatedAt",
+          "UpdatedAt"
+        ],
+        "type": "object"
+      },
       "RarityFacetOption": {
         "additionalProperties": false,
         "properties": {
@@ -2329,7 +2703,8 @@
             "enum": [
               "same",
               "different",
-              "pending"
+              "pending",
+              "reopen"
             ],
             "type": "string"
           },

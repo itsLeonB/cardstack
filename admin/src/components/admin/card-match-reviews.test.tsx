@@ -33,12 +33,154 @@ function renderReviews() {
   )
 }
 
+it.each(["same", "different"])(
+  "reopens a saved %s decision without changing its Card link",
+  async (decision) => {
+    let reopened = false
+    let corrected = false
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          expect(JSON.parse(String(init.body))).toEqual(
+            reopened
+              ? {
+                  expansionSetId: "set-1",
+                  reviewVersion: "reopened-evidence",
+                  decision: "same",
+                  cardId: "accepted-card",
+                }
+              : {
+                  expansionSetId: "set-1",
+                  reviewVersion: "saved-evidence",
+                  decision: "reopen",
+                }
+          )
+          corrected = reopened
+          reopened = true
+          return json({})
+        }
+        if (corrected) return json([])
+        return json([
+          {
+            id: "saved-source",
+            expansionSetId: "set-1",
+            source: "pokemon-asia",
+            upstreamId: "saved-asia",
+            number: "001",
+            name: "Saved energy",
+            cardId: "accepted-card",
+            acceptedNumber: "001",
+            acceptedExpansionSetId: "set-1",
+            decision: reopened ? "pending" : decision,
+            reason: reopened ? "review-pending" : "",
+            work: reopened ? "review" : "final",
+            reviewVersion: reopened ? "reopened-evidence" : "saved-evidence",
+            candidates: [],
+            decisionHistory: [
+              {
+                decision,
+                reviewVersion: "prior-evidence",
+                source: "pokemon-asia",
+                upstreamId: "saved-asia",
+                expansionSetId: "set-1",
+                number: "0001",
+                name: "Prior energy",
+                reason: "similar-image",
+                candidates: [],
+                acceptedCardId: "accepted-card",
+                acceptedNumber: "001",
+                acceptedExpansionSetId: "set-1",
+                acceptedCard: { Name: "Protected energy", LocalID: "001" },
+              },
+            ],
+          },
+        ])
+      })
+    )
+    renderReviews()
+    fireEvent.click(await screen.findByText("Saved decisions (1)"))
+    fireEvent.click(screen.getByRole("button", { name: "Reopen decision" }))
+    expect(await screen.findByText("Awaiting Admin review")).toBeTruthy()
+    fireEvent.click(screen.getByText("Decision history (1)"))
+    expect(screen.getByText("Asia 0001: Prior energy")).toBeTruthy()
+    expect(
+      screen.getByText("Accepted values: Protected energy; number: 001.")
+    ).toBeTruthy()
+    expect(
+      screen.getByText("Accepted Card: accepted-card; set: set-1; number: 001.")
+    ).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Confirm correction to accepted Card",
+      })
+    )
+    expect(
+      await screen.findByText("No pending source records in this set.")
+    ).toBeTruthy()
+  }
+)
+
+it("resolves a moved observation from the accepted Card's set without redefining that Card", async () => {
+  let resolved = false
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          expansionSetId: "set-2",
+          reviewVersion: "moved-evidence",
+          decision: "different",
+        })
+        resolved = true
+        return json({})
+      }
+      return json(
+        resolved
+          ? []
+          : [
+              {
+                id: "moved-source",
+                expansionSetId: "set-2",
+                source: "pokemon-asia",
+                upstreamId: "asia-moved",
+                number: "002",
+                name: "Moved Card",
+                cardId: "old-card",
+                acceptedExpansionSetId: "set-1",
+                acceptedNumber: "001",
+                decision: "pending",
+                reason: "source-identity-changed",
+                work: "review",
+                reviewVersion: "moved-evidence",
+                candidates: [],
+              },
+            ]
+      )
+    })
+  )
+  renderReviews()
+  const different = await screen.findByRole("button", {
+    name: "Create a different Card",
+  })
+  expect(
+    screen.queryByRole("button", {
+      name: "Confirm correction to accepted Card",
+    })
+  ).toBeNull()
+  fireEvent.click(different)
+  expect(
+    await screen.findByText("No pending source records in this set.")
+  ).toBeTruthy()
+})
+
 it("records a same-Card proposal between existing Cards as merge-required", async () => {
   let proposed = false
   const fetcher = vi.fn(
     async (_input: RequestInfo | URL, init?: RequestInit) => {
       const record = {
         id: "linked-source",
+        expansionSetId: "set-1",
         source: "pokemon-asia",
         upstreamId: "asia-existing",
         number: "DAR",
@@ -103,6 +245,7 @@ it("keeps a stale review visible and shows the failed decision inline", async ()
       return json([
         {
           id: "stale",
+          expansionSetId: "set-1",
           source: "pokemon-asia",
           upstreamId: "asia-stale",
           number: "M-P",
@@ -133,6 +276,7 @@ it("shows a required Card Merge without offering source reassignment", async () 
       json([
         {
           id: "merge",
+          expansionSetId: "set-1",
           source: "pokemon-asia",
           upstreamId: "asia-merge",
           number: "001",
@@ -184,6 +328,7 @@ it.each([
           : [
               {
                 id: "source-1",
+                expansionSetId: "set-1",
                 source: "pokemon-asia",
                 upstreamId: "asia-1",
                 number: "DAR",
@@ -232,6 +377,7 @@ it("renders upstream text without HTML and rejects unsafe image and source links
       json([
         {
           id: "unsafe",
+          expansionSetId: "set-1",
           source: "pokemon-asia",
           upstreamId: "untrusted",
           number: "001",
@@ -284,6 +430,7 @@ it("shows held source evidence and candidate images", async () => {
       return json([
         {
           id: "held",
+          expansionSetId: "set-1",
           source: "tcgcollector",
           upstreamId: "123",
           number: "094",
@@ -309,6 +456,7 @@ it("shows held source evidence and candidate images", async () => {
         },
         {
           id: "missing",
+          expansionSetId: "set-1",
           source: "pokemon-asia",
           upstreamId: "789",
           number: "002",
@@ -319,6 +467,7 @@ it("shows held source evidence and candidate images", async () => {
         },
         {
           id: "linked",
+          expansionSetId: "set-1",
           cardId: "ready",
           source: "pokemon-asia",
           upstreamId: "999",

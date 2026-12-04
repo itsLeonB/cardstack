@@ -28,7 +28,7 @@ type resolveCardSourceInput struct {
 	ID   uuid.UUID `path:"id"`
 	Body struct {
 		ExpansionSetID uuid.UUID  `json:"expansionSetId" required:"true"`
-		Decision       string     `json:"decision" required:"true" enum:"same,different,pending"`
+		Decision       string     `json:"decision" required:"true" enum:"same,different,pending,reopen"`
 		CardID         *uuid.UUID `json:"cardId,omitempty"`
 		ReviewVersion  string     `json:"reviewVersion" required:"true" minLength:"1"`
 	}
