@@ -1,4 +1,4 @@
-import { useCallback } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { SignInLink } from "@/components/auth/sign-in-link"
 import { CardTile } from "@/components/catalog/card-tile"
@@ -57,6 +57,18 @@ export function InfiniteCardResults({
     [renderControl]
   )
 
+  const resultsRef = useRef<HTMLDivElement>(null)
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
+  // Replacing the tiles can remove the focused element without firing blur.
+  useEffect(() => {
+    if (
+      keyboardFocus &&
+      !resultsRef.current?.contains(document.activeElement)
+    ) {
+      setKeyboardFocus(false)
+    }
+  })
+
   const canLoadMore = hasNextPage && !isFetching && !guest
   const showList = !isPending && cards.length > 0
   const signInPrompt = (
@@ -98,14 +110,25 @@ export function InfiniteCardResults({
         renderItem={renderCard}
         totalCount={total}
         // A failed page is retried by the button, never by scrolling alone.
-        canLoadMore={canLoadMore && !isError}
+        canLoadMore={canLoadMore && !isError && !keyboardFocus}
         onLoadMore={onLoadMore}
       />
     )
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      ref={resultsRef}
+      className="flex flex-col gap-6"
+      // Keep auto-loading paused when keyboard focus moves from the grid to Load more.
+      onFocusCapture={(event) =>
+        setKeyboardFocus(event.target.matches(":focus-visible"))
+      }
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setKeyboardFocus(false)
+      }}
+    >
       {body}
       {showList &&
         isError &&
