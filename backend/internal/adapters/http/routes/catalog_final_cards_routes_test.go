@@ -33,6 +33,10 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	api := catalogTestAPI(t, config.CatalogWorker{URL: workerServer.URL, Token: "final-test"})
 	c := api.seedAdminCatalog(t)
 	dir := prepareCollectorFixture(t, api)
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", strings.ReplaceAll(strings.ReplaceAll(collectorFixtureList(t, []string{"001/100"}, "v1"), "/cards/1/", "/cards/99/"), `data-card-id="1"`, `data-card-id="99"`))
+	detail, err := os.ReadFile(filepath.Join(dir, "cards-1-fixture.html"))
+	require.NoError(t, err)
+	collectorFixtureFile(t, dir, "cards-99-fixture.html", string(detail))
 	previous := config.Global
 	config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
 	t.Cleanup(func() { config.Global = previous })
@@ -110,7 +114,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	var set entity.ExpansionSet
 	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
 	evidence := sourceEvidence(t, api, c.bearerHeader, set.ID)
-	require.Len(t, evidence, 1)
+	require.Len(t, evidence, 2)
 	require.Equal(t, "validated", evidence[0].ImageState)
 	detailsBefore := count("/id/card-search/detail/101/")
 	require.NoError(t, api.db.Model(&set).Update("source_logo_url", "https://static.tcgcollector.com/fixture/logo").Error)
@@ -186,7 +190,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	collectorImages := count("/fixture/collector-image-v1")
 	assert.Zero(t, count("/fixture/collector-image-v2"))
 	for _, record := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
-		if record.Source == entity.SourceTCGCollector {
+		if record.Source == entity.SourceTCGCollector && record.UpstreamID == "1" {
 			assert.Equal(t, "hosted", record.ImageState)
 			assert.False(t, record.Final)
 		}
@@ -206,7 +210,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	assert.Positive(t, count("/id/card-search/detail/105/"), "a working Collector image cannot suppress the preferred Asia check")
 	assert.Equal(t, collectorImages, count("/fixture/collector-image-v1"))
 	for _, record := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
-		if record.Source == entity.SourceTCGCollector {
+		if record.Source == entity.SourceTCGCollector && record.UpstreamID == "1" {
 			assert.Equal(t, "validated", record.ImageState)
 			assert.Equal(t, "final", record.Work, "the Final Card skips all linked routine source work")
 			assert.False(t, record.Final, "Collector evidence alone never proves Final")

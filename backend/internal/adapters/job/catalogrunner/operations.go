@@ -33,26 +33,10 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 	embeddings := service.NewEmbeddingService(repository.NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db)), embedder, embeddingadapter.NewHTTPImageFetcher(), mapper.NewImageHost(config.Global.BaseURL), config.Global.Model)
 	images := service.NewCatalogImageService(crud.NewTransactor(db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), source, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)))
 	assets := service.NewCatalogAssetService(crud.NewTransactor(db), crud.NewRepository[entity.Series](db), crud.NewRepository[entity.ExpansionSet](db), service.NewAssetImageService(store, imagetool.Resize), source)
+	identity := service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](db), store)
 	return []Step{
-		{Name: "ingest-asia", Run: func(ctx context.Context) error {
-			summary, err := source.Run(ctx, "", "")
-			if err != nil {
-				return err
-			}
-			if len(summary.Failures) > 0 {
-				return ungerr.Unknown("Asia ingestion has failures; completed rows were kept")
-			}
-			return ctx.Err()
-		}},
-		{Name: "ingest-collector", Run: func(ctx context.Context) error {
-			report, err := collector.Run(ctx, tcgcollector.Options{Apply: true, Refresh: true})
-			if err != nil {
-				return err
-			}
-			if sets, cards := report.Failures(); sets+cards > 0 {
-				return ungerr.Unknown("Collector ingestion has failures; completed rows were kept")
-			}
-			return ctx.Err()
+		{Name: "ingest-asia", ResumeFrom: "ingest-collector", Run: func(ctx context.Context) error {
+			return identity.RepairFirst(ctx, service.CardIngestionRun{Sources: []service.CardDiscoverySource{source, collector}, Images: images})
 		}},
 		{Name: "host-images", Run: func(ctx context.Context) error {
 			return errors.Join(source.HostSetLogos(ctx), images.Refresh(ctx))

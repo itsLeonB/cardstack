@@ -124,6 +124,21 @@ func (in *Ingester) Run(ctx context.Context, opts Options) (Report, error) {
 	return report, err
 }
 
+// Discover uses normal source eligibility without creating Cards. Like Run, it is serial per Ingester.
+func (in *Ingester) Discover(ctx context.Context, writer service.CardIngestionService) error {
+	previous := in.identity
+	in.identity = writer
+	defer func() { in.identity = previous }()
+	report, err := in.Run(ctx, Options{Apply: true, Refresh: true})
+	if err != nil {
+		return err
+	}
+	if sets, cards := report.Failures(); sets+cards > 0 {
+		return ungerr.Unknown("Collector ingestion has failures; completed rows were kept")
+	}
+	return ctx.Err()
+}
+
 func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 	if opts.Refresh {
 		ctx = withRefresh(ctx)

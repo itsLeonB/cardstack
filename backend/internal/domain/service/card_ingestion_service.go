@@ -21,6 +21,7 @@ import (
 )
 
 type CardIngestionService interface {
+	RepairFirst(context.Context, CardIngestionRun) error
 	Resolve(context.Context, dto.CardSourceResolution) (dto.CardSourceRecord, error)
 	Save(context.Context, dto.IngestCardRequest) (dto.IngestCardResult, error)
 	ObserveCollector(context.Context, dto.ObserveCollectorRequest) error
@@ -211,6 +212,10 @@ func (s *cardIngestionService) writeCard(ctx context.Context, assessment sourceA
 }
 
 func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
+	return s.save(ctx, req, true)
+}
+
+func (s *cardIngestionService) save(ctx context.Context, req dto.IngestCardRequest, create bool) (dto.IngestCardResult, error) {
 	result := dto.IngestCardResult{State: "held"}
 	card, observation := req.Card, req.Observation
 	if card.ExpansionSetID == uuid.Nil || card.LocalID == "" || observation.UpstreamID == "" || observation.Number == "" || (observation.Source != entity.SourcePokemonAsia && observation.Source != entity.SourceTCGCollector) {
@@ -233,7 +238,9 @@ func (s *cardIngestionService) Save(ctx context.Context, req dto.IngestCardReque
 			return err
 		}
 		record, reason := assessment.record, assessment.reason
-		if reason == "" {
+		if reason == "" && assessment.target.IsZero() && !create {
+			result.State = "deferred"
+		} else if reason == "" {
 			result, err = s.writeCard(ctx, assessment)
 			if err != nil {
 				return err

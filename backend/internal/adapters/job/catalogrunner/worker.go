@@ -17,7 +17,9 @@ import (
 // Step uses the same operations as the manual commands, without item-progress tables.
 type Step struct {
 	Name string
-	Run  func(context.Context) error
+	// ResumeFrom accepts a saved checkpoint from before steps were combined.
+	ResumeFrom string
+	Run        func(context.Context) error
 }
 
 type Worker struct {
@@ -85,7 +87,7 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 	}
 	start := -1
 	for i, step := range w.steps {
-		if step.Name == run.Step {
+		if step.Name == run.Step || (step.ResumeFrom != "" && step.ResumeFrom == run.Step) {
 			start = i
 			break
 		}
@@ -115,6 +117,7 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
 	for i := start; i < len(w.steps); i++ {
 		step := w.steps[i]
+		run.Step = step.Name
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
 		err := ctx.Err()
 		if err == nil {

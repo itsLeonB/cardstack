@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
-	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
@@ -65,20 +64,14 @@ func TestCatalogCollectorExplicitWorkRefreshesCachedPages(t *testing.T) {
 	config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
 	t.Cleanup(func() { config.Global = previous })
 
-	var collector catalogrunner.Step
+	var collector *tcgcollector.Ingester
 	for run := 1; run <= 3; run++ {
 		if run != 2 {
 			// Rebuild Operations after a worker restart, keeping the disk cache.
 			pages := tcgcollector.NewCacheSource(cache, tcgcollector.NewDirSource(dir))
-			steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, pages)
-			require.NoError(t, err)
-			for _, step := range steps {
-				if step.Name == "ingest-collector" {
-					collector = step
-				}
-			}
+			collector = tcgcollector.NewIngester(api.db, api.store, pages)
 		}
-		require.NotNil(t, collector.Run)
+		require.NotNil(t, collector)
 		var numbers []string
 		for i := 1; i <= run; i++ {
 			numbers = append(numbers, fmt.Sprintf("%03d/100", i))
@@ -90,7 +83,10 @@ func TestCatalogCollectorExplicitWorkRefreshesCachedPages(t *testing.T) {
 			collectorFixtureFile(t, dir, "sets-id.html", sets)
 			collectorFixtureFile(t, dir, "sets-2-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
 		}
-		require.NoError(t, collector.Run(t.Context()))
+		report, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true, Refresh: true})
+		require.NoError(t, err)
+		sets, cards := report.Failures()
+		require.Zero(t, sets+cards)
 		var set entity.ExpansionSet
 		require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
 		var count int64

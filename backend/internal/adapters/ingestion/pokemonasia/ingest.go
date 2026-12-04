@@ -15,6 +15,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
+	"github.com/itsLeonB/ungerr"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 )
@@ -170,6 +171,21 @@ func (in *Ingester) Run(ctx context.Context, seriesFilter, setFilter string) (Su
 		return err
 	})
 	return summary, err
+}
+
+// Discover uses normal source eligibility without creating Cards. Like Run, it is serial per Ingester.
+func (in *Ingester) Discover(ctx context.Context, writer service.CardIngestionService) error {
+	previous := in.identity
+	in.identity = writer
+	defer func() { in.identity = previous }()
+	summary, err := in.Run(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	if len(summary.Failures) > 0 {
+		return ungerr.Unknown("Asia ingestion has failures; completed rows were kept")
+	}
+	return ctx.Err()
 }
 
 // SyncExpansionSets is Run with card crawling disabled, so it can backfill
