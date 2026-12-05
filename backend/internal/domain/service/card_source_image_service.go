@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+
 	"errors"
 	"sort"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -49,7 +52,7 @@ func (s *cardImageService) refreshSources(ctx context.Context, req dto.CardSourc
 						state = imageErr.State
 					}
 					if state == "fetch-failed" {
-						failures = errors.Join(failures, err)
+						failures = errors.Join(failures, &apperr.CatalogPartialError{Err: err})
 					}
 				}
 			}
@@ -76,7 +79,7 @@ func (s *cardImageService) refreshSources(ctx context.Context, req dto.CardSourc
 		}
 		if !hosted {
 			if err := s.host.StoreCardImage(ctx, image); err != nil {
-				return out, errors.Join(failures, err)
+				return out, errors.Join(failures, &apperr.CatalogPartialError{Err: err})
 			}
 		}
 		saved, err := s.saveSourceImage(ctx, dto.CardSourceImageSave{Card: card, Record: record, Image: image, State: "hosted"})

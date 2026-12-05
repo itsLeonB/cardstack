@@ -1242,7 +1242,7 @@ export const getRetryCatalogRunUrl = (id: string,) => {
 }
 
 /**
- * @summary Restart the same run from its saved step; earlier steps are not repeated
+ * @summary Restart the same run; reselect unfinished work and keep completed outer steps
  */
 export const retryCatalogRun = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<retryCatalogRunResponse> => {
 
@@ -1294,7 +1294,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RetryCatalogRunMutationVariables = {id: string}
 
     /**
- * @summary Restart the same run from its saved step; earlier steps are not repeated
+ * @summary Restart the same run; reselect unfinished work and keep completed outer steps
  */
 export const useRetryCatalogRun = <TError = ErrorModel,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryCatalogRun>>, TError,RetryCatalogRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

@@ -132,8 +132,11 @@ function CatalogWorkflowPage() {
             Run {selected.id}
           </Link>
           <p role="status">
-            {selected.state.replaceAll("-", " ")} ·{" "}
-            {steps.get(selected.step) ?? selected.step}
+            {selected.state.replaceAll("-", " ")}
+            {selected.state === "success" && selected.outcomes.missingImages > 0
+              ? " with warnings"
+              : ""}{" "}
+            · {steps.get(selected.step) ?? selected.step}
           </p>
           {selected.error && <p role="alert">{selected.error}</p>}
           <section
@@ -141,6 +144,9 @@ function CatalogWorkflowPage() {
             className="flex flex-col gap-2"
           >
             <h2>Latest ingestion attempt</h2>
+            <p>Missing source images: {selected.outcomes.missingImages}</p>
+            <p>Hosting only: {selected.outcomes.hostingOnly}</p>
+            <p>Retryable error groups: {selected.outcomes.retryableErrors}</p>
             <p>Image repairs: {selected.outcomes.imageRepairs}</p>
             <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
             <p>New Cards: {selected.outcomes.newCards}</p>
@@ -148,7 +154,9 @@ function CatalogWorkflowPage() {
             <p>Pending review: {selected.outcomes.pendingReview}</p>
             <p>
               Image repairs do not change metadata ownership or publish
-              Expansion Sets. These counts are not a full Restart report.
+              Expansion Sets. Missing images remain unfinished. Error groups
+              count failed source passes, image repair passes, or comparisons;
+              they are not a count of failed Cards.
             </p>
             <Link to="/expansion-sets" className="text-foreground underline">
               Open Expansion Sets for Card Match Reviews
@@ -157,9 +165,10 @@ function CatalogWorkflowPage() {
           {selected.state !== "success" && (
             <>
               <p>
-                Restart uses this run and its saved step. It skips earlier steps
-                and will not interrupt a live worker. After a worker stops or a
-                trigger is lost, Restart is manual.
+                Restart uses this run and its saved step. It keeps completed
+                outer steps and reselects current source and image work. It will
+                not interrupt a live worker. After a worker stops or a trigger
+                is lost, Restart is manual.
               </p>
               <p>
                 If embedding acceptance is unknown, manual Restart may create

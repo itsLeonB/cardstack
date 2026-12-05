@@ -60,6 +60,7 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 	if !comparable {
 		return record, "comparison-image-unavailable", nil
 	}
+	failed := false
 	evidence := func(current entity.CardSourceRecord, card entity.Card) (entity.CardSourceRecord, bool) {
 		if (current.ImageState == "validated" || current.ImageState == "hosted") && current.ValidatedImageVersion != "" && current.LocalImageVersion == localEvidenceModel+":"+current.ValidatedImageVersion && validLocalEvidence(current.LocalImageEvidence) {
 			return current, true
@@ -71,15 +72,18 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 			}
 			body, err := s.store.Get(ctx, current.HostedImageKey)
 			if err != nil {
+				failed = true
 				logger.Error(err)
 				return current, false
 			}
 			if fmt.Sprintf("%x", sha256.Sum256(body)) != current.ValidatedImageVersion {
+				failed = true
 				logger.Error(ungerr.ValidationError("Hosted comparison image does not match its validated version"))
 				return current, false
 			}
 			local, err := localImageEvidence(body)
 			if err != nil {
+				failed = true
 				logger.Error(err)
 				return current, false
 			}
@@ -99,6 +103,7 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 				current.ImageState = imageErr.State
 			}
 			if current.ImageState == "fetch-failed" {
+				failed = true
 				logger.Error(fetchErr)
 			}
 			return current, false
@@ -200,6 +205,9 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 			candidate.ComparedImageVersion = existing.ValidatedImageVersion
 			record.Candidates = append(record.Candidates, candidate)
 		}
+	}
+	if failed {
+		return record, "comparison-image-failed", nil
 	}
 	if len(record.Candidates) > 0 {
 		return record, "likely-duplicate", nil

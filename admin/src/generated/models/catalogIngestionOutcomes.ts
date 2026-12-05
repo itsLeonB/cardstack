@@ -7,9 +7,12 @@
  */
 
 export interface CatalogIngestionOutcomes {
+  hostingOnly: number;
   imageRepairs: number;
   metadataTakeovers: number;
+  missingImages: number;
   newCards: number;
   pendingReview: number;
+  retryableErrors: number;
   skipped: number;
 }

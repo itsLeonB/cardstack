@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+
 	"errors"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -35,15 +38,19 @@ func NewCatalogImageService(tx crud.Transactor, cards repository.CardRepository,
 
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
-	_, err := s.Repair(ctx)
+	_, err := s.Repair(ctx, dto.CatalogImagesRepair{})
 	return err
 }
 
-func (s *CatalogImageService) Repair(ctx context.Context) (int, error) {
+func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesRepair) (int, error) {
 	repaired := 0
-	cards, err := s.cards.ListImageIDs(ctx)
-	if err != nil {
-		return repaired, err
+	cards := req.Cards
+	if cards == nil {
+		var err error
+		cards, err = s.cards.ListImageIDs(ctx)
+		if err != nil {
+			return repaired, err
+		}
 	}
 	var failures error
 	for i, card := range cards {
@@ -55,6 +62,9 @@ func (s *CatalogImageService) Repair(ctx context.Context) (int, error) {
 			repaired++
 		}
 		if err != nil {
+			if !apperr.IsCatalogPartial(err) {
+				return repaired, errors.Join(failures, err)
+			}
 			failures = errors.Join(failures, err)
 			logger.Errorf("[%d/%d] card image failed", i+1, len(cards))
 			continue

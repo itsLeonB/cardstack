@@ -2,8 +2,10 @@ package routes
 
 import (
 	"context"
+
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/http/ratelimit"
@@ -189,6 +193,64 @@ func TestCatalogHTTPBoundaryAndSavedStepRestart(t *testing.T) {
 	assert.Equal(t, int32(2), later.Load())
 	require.NoError(t, api.db.Model(&entity.CatalogRun{}).Count(&count).Error)
 	assert.Equal(t, int64(1), count, "Restart must reuse the same row")
+}
+
+func TestCatalogPartialFailuresKeepEmbeddingWarningsAndCheckpoints(t *testing.T) {
+	for _, hard := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hard=%t", hard), func(t *testing.T) {
+			var handler http.Handler
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+			defer server.Close()
+			api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: "partial-test"})
+			c := api.seedAdminCatalog(t)
+			broken := true
+			submissions, collections := 0, 0
+			worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{
+				{Name: "ingest-asia", Run: func(context.Context) error {
+					if !broken {
+						return nil
+					}
+					partial := &apperr.CatalogPartialError{Err: errors.New("private source failure")}
+					if hard {
+						return errors.Join(partial, errors.New("persistence failure"))
+					}
+					return partial
+				}},
+				{Name: "submit-embeddings", Run: func(context.Context) error {
+					submissions++
+					if broken {
+						return &apperr.CatalogPartialError{Err: errors.New("private unknown acceptance")}
+					}
+					return nil
+				}},
+				{Name: "collect-embeddings", Run: func(context.Context) error { collections++; return nil }},
+			}, "partial-test")
+			handler = worker.Handler()
+			run := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+			require.True(t, run.Admitted)
+			worker.Wait()
+			failed := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected
+			require.Equal(t, "failed", failed.State)
+			assert.Equal(t, "ingest-asia", failed.Step)
+			assert.NotContains(t, failed.Error, "private")
+			if hard {
+				assert.Zero(t, submissions)
+				assert.Zero(t, collections)
+				return
+			}
+			assert.Contains(t, failed.Error, "Partial failure")
+			assert.Contains(t, failed.Error, "another billable job")
+			assert.Equal(t, 1, submissions, "unknown acceptance must not automatically resubmit")
+			assert.Equal(t, 1, collections, "known jobs still need collection")
+			broken = false
+			restart := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs/"+run.Run.ID.String()+"/retry")
+			require.True(t, restart.Admitted)
+			worker.Wait()
+			assert.Equal(t, "success", catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.State)
+			assert.Equal(t, 2, submissions, "only explicit Restart retries the uncertain submission")
+			assert.Equal(t, 2, collections, "Restart collects newly eligible work and reuses saved provider jobs")
+		})
+	}
 }
 
 func TestCatalogLostTriggerKeepsRestartableRow(t *testing.T) {

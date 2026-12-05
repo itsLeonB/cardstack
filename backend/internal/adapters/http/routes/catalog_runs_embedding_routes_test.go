@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/core/embedding"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -54,7 +55,12 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	job := service.NewEmbeddingService(repo, provider, images, mapper.NewImageHost("https://fixture-images.test"), api.model)
 	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
 	worker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{
-		{Name: "ingest-asia", Run: func(context.Context) error { return nil }},
+		{Name: "ingest-asia", Run: func(context.Context) error {
+			if paidCreates.Load() == 0 {
+				return &apperr.CatalogPartialError{Err: errors.New("private source outage")}
+			}
+			return nil
+		}},
 		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
 			_, err := job.SubmitCatalog(ctx, dto.SubmitCatalogRequest{Set: c.set.Code})
 			return err
@@ -67,6 +73,8 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	worker.Wait()
 	failed := catalogView(t, api, c.bearerHeader, admission.Run.ID).Selected
 	assert.Equal(t, "failed", failed.State)
+	assert.Equal(t, "ingest-asia", failed.Step)
+	assert.Contains(t, failed.Error, "Partial failure")
 	assert.Contains(t, failed.Error, "Manual Restart")
 	assert.NotContains(t, failed.Error, "private upstream body")
 	replay := httptest.NewRecorder()

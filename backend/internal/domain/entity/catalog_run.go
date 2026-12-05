@@ -6,6 +6,9 @@ import (
 )
 
 type CatalogIngestionOutcomes struct {
+	MissingImages     int `json:"missingImages"`
+	HostingOnly       int `json:"hostingOnly"`
+	RetryableErrors   int `json:"retryableErrors"`
 	ImageRepairs      int `json:"imageRepairs"`
 	MetadataTakeovers int `json:"metadataTakeovers"`
 	NewCards          int `json:"newCards"`

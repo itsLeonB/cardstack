@@ -14,6 +14,11 @@ type SourceCardImage struct {
 	Key         string
 }
 
+// CatalogImagesRepair limits post-discovery hosting to newly created Cards; nil selects the catalog.
+type CatalogImagesRepair struct {
+	Cards []entity.Card
+}
+
 type CardImageRefresh struct {
 	CardID uuid.UUID
 	Source string

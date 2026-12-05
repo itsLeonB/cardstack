@@ -2,8 +2,14 @@ package service
 
 import (
 	"context"
+
 	"errors"
 	"sync"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+
+	"github.com/google/uuid"
+	"github.com/itsLeonB/ungerr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 
@@ -35,11 +41,13 @@ type cardDiscovery struct {
 	mu       sync.Mutex
 	pending  []dto.IngestCardRequest
 	outcomes map[string]string
+	sets     map[uuid.UUID]bool
 }
 
 func (d *cardDiscovery) Save(_ context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.sets[req.Card.ExpansionSetID] = true
 	d.pending = append(d.pending, req)
 	return dto.IngestCardResult{State: "deferred"}, nil
 }
@@ -61,6 +69,7 @@ func (d *cardDiscovery) ListSources(ctx context.Context, req dto.CardSourceListR
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.sets[req.ExpansionSetID] = true
 	for _, record := range records {
 		switch record.Work {
 		case "final":
@@ -81,7 +90,7 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 }
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
-	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
+	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}, sets: map[uuid.UUID]bool{}}
 	defer func() {
 		for _, outcome := range discovery.outcomes {
 			switch outcome {
@@ -95,14 +104,41 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 				outcomes.PendingReview++
 			}
 		}
+		seen := map[uuid.UUID]bool{}
+		for setID := range discovery.sets {
+			records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: setID})
+			if readErr != nil {
+				err = errors.Join(err, readErr)
+				return
+			}
+			for _, record := range records {
+				if seen[record.ID] {
+					continue
+				}
+				seen[record.ID] = true
+				if record.Work == "hosting-only" {
+					outcomes.HostingOnly++
+				}
+				if record.ImageState == "missing" || record.ImageState == "invalid" {
+					outcomes.MissingImages++
+				}
+			}
+		}
 	}()
 	var failures error
 	for _, source := range s.sources {
 		if err := ctx.Err(); err != nil {
 			return outcomes, errors.Join(failures, err)
 		}
-		failures = errors.Join(failures, source.Discover(ctx, discovery))
+		if err := source.Discover(ctx, discovery); err != nil {
+			if !apperr.IsCatalogPartial(err) {
+				return outcomes, errors.Join(failures, err)
+			}
+			outcomes.RetryableErrors++
+			failures = errors.Join(failures, err)
+		}
 	}
+	incompleteDiscovery := failures != nil
 	var creates []dto.IngestCardRequest
 	for i, req := range discovery.pending {
 		if err := ctx.Err(); err != nil {
@@ -116,15 +152,26 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			creates = append(creates, req)
 		}
 		discovery.record(req, result)
+		if result.Reason == "comparison-image-failed" {
+			outcomes.RetryableErrors++
+			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
+		}
 		logger.Infof("[%d/%d] source %s/%s: %s", i+1, len(discovery.pending), req.Observation.Source, req.Observation.UpstreamID, result.State)
 	}
 	// Resolve both sources before hosting so Asia wins and Collector remains a fallback.
-	outcomes.ImageRepairs, err = s.images.Repair(ctx)
+	outcomes.ImageRepairs, err = s.images.Repair(ctx, dto.CatalogImagesRepair{})
+	if err != nil {
+		if !apperr.IsCatalogPartial(err) {
+			return outcomes, errors.Join(failures, err)
+		}
+		outcomes.RetryableErrors++
+	}
 	failures = errors.Join(failures, err)
 	// Keep successful observations and repairs, but incomplete discovery cannot authorize creates.
-	if failures != nil {
+	if incompleteDiscovery {
 		return outcomes, failures
 	}
+	var created []entity.Card
 	for i, req := range creates {
 		if err := ctx.Err(); err != nil {
 			return outcomes, err
@@ -135,7 +182,25 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			return outcomes, err
 		}
 		discovery.record(req, result)
+		if result.Reason == "comparison-image-failed" {
+			outcomes.RetryableErrors++
+			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
+		}
+		if result.Outcome == "created" {
+			created = append(created, result.Card)
+		}
 		logger.Infof("[%d/%d] deferred source %s/%s: %s", i+1, len(creates), req.Observation.Source, req.Observation.UpstreamID, result.State)
 	}
-	return outcomes, nil
+	if len(created) > 0 {
+		repaired, repairErr := s.images.Repair(ctx, dto.CatalogImagesRepair{Cards: created})
+		outcomes.ImageRepairs += repaired
+		if repairErr != nil {
+			if !apperr.IsCatalogPartial(repairErr) {
+				return outcomes, errors.Join(failures, repairErr)
+			}
+			outcomes.RetryableErrors++
+		}
+		failures = errors.Join(failures, repairErr)
+	}
+	return outcomes, failures
 }

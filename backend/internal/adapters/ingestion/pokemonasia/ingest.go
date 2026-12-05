@@ -2,9 +2,13 @@ package pokemonasia
 
 import (
 	"context"
+
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -15,7 +19,6 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
-	"github.com/itsLeonB/ungerr"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 )
@@ -183,8 +186,12 @@ func (in *Ingester) Discover(ctx context.Context, writer service.CardIngestionSe
 	if err != nil {
 		return err
 	}
-	if len(summary.Failures) > 0 {
-		return ungerr.Unknown("Asia ingestion has failures; completed rows were kept")
+	var failures error
+	for _, failure := range summary.Failures {
+		failures = errors.Join(failures, failure.Err)
+	}
+	if failures != nil {
+		return failures
 	}
 	return ctx.Err()
 }
@@ -223,7 +230,7 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 
 	listings, err := in.enumerateExpansions(ctx, seriesFilter, setFilter)
 	if err != nil {
-		return Summary{}, fmt.Errorf("enumerating expansions: %w", err)
+		return Summary{}, &apperr.CatalogPartialError{Err: fmt.Errorf("enumerating expansions: %w", err)}
 	}
 	logger.Infof("enumerated %d expansion set(s) to ingest", len(listings))
 
@@ -261,10 +268,11 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 		logger.Infof("[%d/%d] ingesting set %s (%s, series %s)...", i+1, len(listings), listing.Code, listing.Name, listing.Series)
 		n, err := in.ingestSet(ctx, set.ID, listing.Code)
 		if err != nil {
-			// ingestSet only returns an error for a caller-driven context
-			// cancellation (see its doc comment) - every other failure is
-			// recorded and ingestion of the set continues.
-			return summary, fmt.Errorf("ingesting set %s: %w", listing.Code, err)
+			if !apperr.IsCatalogPartial(err) {
+				return summary, err
+			}
+			in.recordFailure(IngestFailure{ExpansionCode: listing.Code, Stage: "ingesting set", Err: err})
+			continue
 		}
 		summary.Cards += n
 		logger.Infof("[%d/%d] finished set %s: %d card(s) ingested", i+1, len(listings), listing.Code, n)
@@ -341,7 +349,7 @@ func (in *Ingester) enumerateExpansions(ctx context.Context, seriesFilter, setFi
 func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, expansionCode string) (int, error) {
 	ids, rarityOptions, err := in.enumerateSetCardIDs(ctx, expansionCode)
 	if err != nil {
-		return 0, err
+		return 0, &apperr.CatalogPartialError{Err: err}
 	}
 	records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: expansionSetID})
 	if err != nil {
@@ -413,7 +421,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 					ExpansionCode: expansionCode,
 					CardID:        id,
 					Stage:         "resolving rarity",
-					Err:           fmt.Errorf("%s", reason),
+					Err:           &apperr.CatalogPartialError{Err: fmt.Errorf("%s", reason)},
 				})
 				return nil
 			}
@@ -533,7 +541,7 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 				in.recordFailure(IngestFailure{
 					ExpansionCode: expansionCode,
 					Stage:         fmt.Sprintf("fetching rarity %s results page %d", code, pageNo),
-					Err:           err,
+					Err:           &apperr.CatalogPartialError{Err: err},
 				})
 				incomplete = true
 				break
@@ -557,11 +565,11 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id, rarityCode string) (dto.IngestCardRequest, error) {
 	doc, raw, err := in.client.cardDetail(ctx, id)
 	if err != nil {
-		return dto.IngestCardRequest{}, fmt.Errorf("fetching card detail: %w", err)
+		return dto.IngestCardRequest{}, &apperr.CatalogPartialError{Err: fmt.Errorf("fetching card detail: %w", err)}
 	}
 	detail := parseCardDetail(doc)
 	if detail.LocalID == "" {
-		return dto.IngestCardRequest{}, fmt.Errorf("card %s: missing local id", id)
+		return dto.IngestCardRequest{}, &apperr.CatalogPartialError{Err: fmt.Errorf("card %s: missing local id", id)}
 	}
 	var rarityID uuid.UUID
 	if rarityCode != "" {

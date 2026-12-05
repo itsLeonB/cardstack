@@ -29,6 +29,9 @@ const run = {
   step: "host-images",
   error: "",
   outcomes: {
+    missingImages: 0,
+    hostingOnly: 0,
+    retryableErrors: 0,
     imageRepairs: 0,
     metadataTakeovers: 0,
     newCards: 0,
@@ -150,6 +153,9 @@ it("shows saved outcomes without offering Restart for a finished run", async () 
       ...run,
       state: "success",
       outcomes: {
+        missingImages: 2,
+        hostingOnly: 1,
+        retryableErrors: 0,
         imageRepairs: 2,
         metadataTakeovers: 1,
         newCards: 3,
@@ -162,6 +168,9 @@ it("shows saved outcomes without offering Restart for a finished run", async () 
   expect((await screen.findByRole("status")).textContent).toContain("success")
   expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
   const outcomes = screen.getByRole("region", { name: "Ingestion outcomes" })
+  expect(outcomes.textContent).toContain("Missing source images: 2")
+  expect(outcomes.textContent).toContain("Hosting only: 1")
+  expect(outcomes.textContent).toContain("Retryable error groups: 0")
   expect(outcomes.textContent).toContain("Image repairs: 2")
   expect(outcomes.textContent).toContain("Metadata takeovers: 1")
   expect(outcomes.textContent).toContain("New Cards: 3")

@@ -2,8 +2,11 @@ package catalogrunner
 
 import (
 	"context"
+
 	"errors"
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	embeddingadapter "github.com/itsLeonB/cardstack/backend/internal/adapters/embedding"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/imagetool"
@@ -47,7 +50,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 				return err
 			}
 			if summary.Failed > 0 {
-				return ungerr.Unknown("Some embedding inputs could not be prepared")
+				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Some embedding inputs could not be prepared")}
 			}
 			return nil
 		}},

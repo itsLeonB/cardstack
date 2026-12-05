@@ -108,7 +108,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 		return requests[path]
 	}
 
-	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(assert.AnError).Once()
+	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(assert.AnError).Twice()
 	first := run("/admin/catalog-runs")
 	require.Equal(t, "failed", catalogView(t, api, c.bearerHeader, first.Run.ID).Selected.State)
 	var set entity.ExpansionSet

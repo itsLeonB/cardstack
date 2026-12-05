@@ -2,7 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
+
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -92,7 +97,12 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 	}
 	image, err := s.host.FetchCardImage(ctx, card)
 	if err != nil {
-		return out, err
+		var imageErr *objectstore.ImageError
+		if errors.As(err, &imageErr) && imageErr.Permanent {
+			out.State, out.Warning = "warning", "No usable upstream image; the current image was preserved."
+			return out, nil
+		}
+		return out, &apperr.CatalogPartialError{Err: err}
 	}
 	out.UpstreamVersion = image.Version
 	var observed entity.Card
@@ -131,7 +141,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 	}
 	// Immutable keys keep a delayed PUT from changing either an Admin or source photo.
 	if err := s.host.StoreCardImage(ctx, image); err != nil {
-		return out, err
+		return out, &apperr.CatalogPartialError{Err: err}
 	}
 	err = s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		current, err := s.cards.FindFirst(ctx, spec)

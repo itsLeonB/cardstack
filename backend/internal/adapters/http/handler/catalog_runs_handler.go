@@ -38,6 +38,6 @@ func (h *CatalogRunsHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
 		endpoint.New(endpoint.Endpoint[catalogRunStartInput, dto.CatalogRunAdmission]{OperationID: "start-catalog-run", Method: http.MethodPost, Path: "/admin/catalog-runs", Summary: "Start the catalog commands, or return the active run if the worker is busy", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.start}),
 		endpoint.New(endpoint.Endpoint[catalogRunViewInput, dto.CatalogRunView]{OperationID: "get-catalog-run", Method: http.MethodGet, Path: "/admin/catalog-runs", Summary: "Read the active and selected catalog run (latest when run is absent)", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.view}),
-		endpoint.New(endpoint.Endpoint[catalogRunRetryInput, dto.CatalogRunAdmission]{OperationID: "retry-catalog-run", Method: http.MethodPost, Path: "/admin/catalog-runs/{id}/retry", Summary: "Restart the same run from its saved step; earlier steps are not repeated", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.retry}),
+		endpoint.New(endpoint.Endpoint[catalogRunRetryInput, dto.CatalogRunAdmission]{OperationID: "retry-catalog-run", Method: http.MethodPost, Path: "/admin/catalog-runs/{id}/retry", Summary: "Restart the same run; reselect unfinished work and keep completed outer steps", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.retry}),
 	}
 }

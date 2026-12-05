@@ -3,8 +3,11 @@ package tcgcollector
 import (
 	"bytes"
 	"context"
+
 	"fmt"
 	"strings"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/google/uuid"
@@ -542,6 +545,9 @@ func (in *Ingester) setCards(
 		label := fmt.Sprintf("%s %s", item.localID, item.listing.Name)
 		card, err := in.newCard(ctx, item.localID, item.listing, run)
 		if err != nil {
+			if in.discovering && !apperr.IsCatalogPartial(err) {
+				return result, err
+			}
 			result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", label, err))
 			continue
 		}
@@ -600,7 +606,7 @@ func (in *Ingester) newCard(
 ) (entity.Card, error) {
 	page, err := in.pages.Fetch(ctx, listing.PageURL)
 	if err != nil {
-		return entity.Card{}, err
+		return entity.Card{}, &apperr.CatalogPartialError{Err: err}
 	}
 	return in.cardFromPage(ctx, localID, listing, run, page)
 }
@@ -608,7 +614,7 @@ func (in *Ingester) newCard(
 func (in *Ingester) cardFromPage(ctx context.Context, localID string, listing cardListing, run setRun, page []byte) (entity.Card, error) {
 	detail, err := parseCardPage(page)
 	if err != nil {
-		return entity.Card{}, err
+		return entity.Card{}, &apperr.CatalogPartialError{Err: err}
 	}
 	rarityID, err := in.rarityFor(ctx, run, detail.Rarity)
 	if err != nil {
