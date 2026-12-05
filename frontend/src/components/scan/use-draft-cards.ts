@@ -46,9 +46,30 @@ export function useDraftCards(
         loaded.current.set(card.id, card)
     }
   }
+  // A batch cannot link a retired ID to its replacement; resolve only those missing IDs alone.
+  const unresolved = chunked(ids).flatMap((chunk, index) => {
+    const response = results[index].data
+    return response?.status === 200
+      ? chunk.filter(
+          (id) => !(response.data.data ?? []).some((card) => card.id === id)
+        )
+      : []
+  })
+  const resolved = useQueries({
+    queries: unresolved.map((id) =>
+      getSearchCatalogCardsQueryOptions({ cardId: [id], limit: 1 })
+    ),
+  })
+  resolved.forEach((result, index) => {
+    if (result.data?.status === 200) {
+      const card = result.data.data.data?.[0]
+      if (card) loaded.current.set(unresolved[index], card)
+    }
+  })
   const cards = new Map([...seen, ...loaded.current])
-  const failed = results.filter((r) => !r.isPending && r.data?.status !== 200)
-  const missing: Missing = results.some((r) => r.isPending)
+  const lookups = [...results, ...resolved]
+  const failed = lookups.filter((r) => !r.isPending && r.data?.status !== 200)
+  const missing: Missing = lookups.some((r) => r.isPending)
     ? "loading"
     : failed.length > 0
       ? "failed"
