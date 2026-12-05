@@ -152,14 +152,16 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			creates = append(creates, req)
 		}
 		discovery.record(req, result)
-		if result.Reason == "comparison-image-failed" {
+		if result.RetryableError {
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}
 		logger.Infof("[%d/%d] source %s/%s: %s", i+1, len(discovery.pending), req.Observation.Source, req.Observation.UpstreamID, result.State)
 	}
 	// Resolve both sources before hosting so Asia wins and Collector remains a fallback.
-	outcomes.ImageRepairs, err = s.images.Repair(ctx, dto.CatalogImagesRepair{})
+	imageRepairs, err := s.images.Repair(ctx, dto.CatalogImagesRepair{})
+	outcomes.ImageRepairs = imageRepairs.Repaired
+	outcomes.MissingImages = imageRepairs.MissingLegacy
 	if err != nil {
 		if !apperr.IsCatalogPartial(err) {
 			return outcomes, errors.Join(failures, err)
@@ -182,7 +184,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			return outcomes, err
 		}
 		discovery.record(req, result)
-		if result.Reason == "comparison-image-failed" {
+		if result.RetryableError {
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}
@@ -193,7 +195,8 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	}
 	if len(created) > 0 {
 		repaired, repairErr := s.images.Repair(ctx, dto.CatalogImagesRepair{Cards: created})
-		outcomes.ImageRepairs += repaired
+		outcomes.ImageRepairs += repaired.Repaired
+		outcomes.MissingImages += repaired.MissingLegacy
 		if repairErr != nil {
 			if !apperr.IsCatalogPartial(repairErr) {
 				return outcomes, errors.Join(failures, repairErr)

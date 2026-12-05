@@ -93,6 +93,10 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		return s.refreshSources(ctx, dto.CardSourceImagesRefresh{Card: card, Records: records, Source: req.Source})
 	}
 	if card.SourceImageURL == "" {
+		out.MissingImage = card.ImageKey == ""
+		if out.MissingImage {
+			out.State, out.Warning = "warning", "No upstream or hosted image is available."
+		}
 		return out, nil
 	}
 	image, err := s.host.FetchCardImage(ctx, card)
@@ -100,6 +104,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		var imageErr *objectstore.ImageError
 		if errors.As(err, &imageErr) && imageErr.Permanent {
 			out.State, out.Warning = "warning", "No usable upstream image; the current image was preserved."
+			out.MissingImage = true
 			return out, nil
 		}
 		return out, &apperr.CatalogPartialError{Err: err}

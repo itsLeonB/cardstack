@@ -53,6 +53,10 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 		var response string
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/fixture/"):
+			if r.URL.Path == "/fixture/legacy-missing" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			content := body
 			if r.URL.Path == "/fixture/collector-image-v3" {
 				content = changedCollectorBody
@@ -221,4 +225,11 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 			assert.Equal(t, collector.Card.ID, *record.CardID)
 		}
 	}
+	missing := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "999", Name: "Legacy missing image", SourceImageURL: "https://asia.pokemon-card.com/fixture/legacy-missing", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
+	require.NoError(t, api.db.Create(&missing).Error)
+	warnings := run("/admin/catalog-runs")
+	warningView := catalogView(t, api, c.bearerHeader, warnings.Run.ID).Selected
+	assert.Equal(t, "success", warningView.State)
+	assert.Positive(t, warningView.Outcomes.MissingImages, "legacy Cards without source records still need missing-image warnings")
+	assert.Empty(t, api.cardRow(t, missing.ID).ImageKey)
 }

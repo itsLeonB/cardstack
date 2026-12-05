@@ -49,6 +49,7 @@ type sourceAssessment struct {
 	target           entity.Card
 	reason           string
 	reviewedDistinct bool
+	imageFailed      bool
 }
 
 func (s *cardIngestionService) observeSource(ctx context.Context, assessment sourceAssessment) (sourceAssessment, error) {
@@ -137,6 +138,7 @@ func (s *cardIngestionService) assessSource(ctx context.Context, assessment sour
 		if target.IsZero() && (reason == "" || reason == "number-reused-by-source") {
 			numberReason := reason
 			record, reason, err = s.checkDuplicates(ctx, dto.CardDuplicateCheck{Card: card, Record: record, Cards: cards})
+			assessment.imageFailed = reason == "comparison-image-failed"
 			if numberReason != "" {
 				reason = numberReason
 			}
@@ -282,6 +284,8 @@ func (s *cardIngestionService) save(ctx context.Context, req dto.IngestCardReque
 			}
 		}
 		record.Reason, result.Reason = reason, reason
+		result.RetryableError = assessment.imageFailed
+		record.ComparisonFailed = assessment.imageFailed
 		if reason != "" {
 			result.State = "held"
 		}

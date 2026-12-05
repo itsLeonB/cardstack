@@ -192,7 +192,7 @@ func TestCatalogDuplicateReviewBuildsLegacyFinalEvidenceFromHostedImage(t *testi
 	}{
 		{"duplicate", "darkness-collector.png", "held", "likely-duplicate", false},
 		{"distinct", "fire-collector.png", "success", "", false},
-		{"wrong hosted version", "darkness-collector.png", "held", "comparison-image-unavailable", true},
+		{"wrong hosted version", "darkness-collector.png", "held", "comparison-image-failed", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := catalogTestAPI(t)

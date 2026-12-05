@@ -155,8 +155,8 @@ function CatalogWorkflowPage() {
             <p>
               Image repairs do not change metadata ownership or publish
               Expansion Sets. Missing images remain unfinished. Error groups
-              count failed source passes, image repair passes, or comparisons;
-              they are not a count of failed Cards.
+              count failed source, image, or embedding operations; they are not
+              a count of failed Cards.
             </p>
             <Link to="/expansion-sets" className="text-foreground underline">
               Open Expansion Sets for Card Match Reviews

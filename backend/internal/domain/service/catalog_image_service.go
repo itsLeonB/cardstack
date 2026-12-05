@@ -42,8 +42,8 @@ func (s *CatalogImageService) Refresh(ctx context.Context) error {
 	return err
 }
 
-func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesRepair) (int, error) {
-	repaired := 0
+func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesRepair) (dto.CatalogImageRepairs, error) {
+	var repaired dto.CatalogImageRepairs
 	cards := req.Cards
 	if cards == nil {
 		var err error
@@ -59,7 +59,10 @@ func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesR
 		}
 		result, err := NewCardImageService(s.tx, s.cards, s.host, s.sources).Refresh(ctx, dto.CardImageRefresh{CardID: card.ID})
 		if result.State == "success" {
-			repaired++
+			repaired.Repaired++
+		}
+		if result.MissingImage {
+			repaired.MissingLegacy++
 		}
 		if err != nil {
 			if !apperr.IsCatalogPartial(err) {

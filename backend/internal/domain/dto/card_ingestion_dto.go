@@ -30,10 +30,11 @@ type ObserveCollectorRequest struct {
 }
 
 type IngestCardResult struct {
-	Outcome string
-	Card    entity.Card
-	State   string
-	Reason  string
+	RetryableError bool
+	Outcome        string
+	Card           entity.Card
+	State          string
+	Reason         string
 }
 
 type CardSourceListRequest struct {

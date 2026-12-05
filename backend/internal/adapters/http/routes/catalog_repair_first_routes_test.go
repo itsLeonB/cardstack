@@ -38,6 +38,9 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 		{name: "missing Collector image"},
 		{name: "partial discovery keeps repairs", workingImage: true, failedDetail: true},
 		{name: "storage failure recovers on same run", workingImage: true, mode: "storage"},
+		{name: "logo outage keeps later asset hosting", workingImage: true, mode: "logo-outage"},
+		{name: "cover outage keeps independent discovery", workingImage: true, mode: "cover-outage"},
+		{name: "reused number keeps fetch failure visible", workingImage: true, mode: "reused-outage"},
 		{name: "Asia outage keeps completed Collector image repair", mode: "fallback-outage"},
 		{name: "retains Collector fallback when Asia is absent", workingImage: true, mode: "fallback"},
 		{name: "missing image tries Asia then Collector", mode: "fallback"},
@@ -55,7 +58,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			prepareCollectorFixture(t, api)
 			var game entity.Game
 			require.NoError(t, api.db.Where("slug = ?", "pokemon-tcg").First(&game).Error)
-			set := entity.ExpansionSet{GameID: game.ID, LocaleID: c.set.LocaleID, Code: "AS4D", Name: "Collector set", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector, Published: true}
+			set := entity.ExpansionSet{GameID: game.ID, LocaleID: c.set.LocaleID, Code: "AS4D", Name: "Collector set", SourceLogoURL: "https://static.tcgcollector.com/fixture/set-logo", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector, Published: true}
 			require.NoError(t, api.db.Create(&set).Error)
 			body, err := os.ReadFile("testdata/duplicate-reviews/darkness-asia.png")
 			require.NoError(t, err)
@@ -92,8 +95,14 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
 			t.Cleanup(func() { config.Global = previous })
 
-			api.store.EXPECT().Get(mock.Anything, "working-fallback").Return(body, nil).Maybe()
 			recovered := false
+			api.store.EXPECT().Get(mock.Anything, "working-fallback").RunAndReturn(func(context.Context, string) ([]byte, error) {
+				if tc.mode == "reused-outage" && !recovered {
+					return nil, errors.New("private comparison storage outage")
+				}
+				return body, nil
+			}).Maybe()
+			api.store.EXPECT().Get(mock.Anything, "expansion-sets/"+set.ID.String()).Return(body, nil).Maybe()
 			var mu sync.Mutex
 			requests := map[string]int{}
 			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +113,10 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				response := ""
 				switch {
 				case strings.HasPrefix(r.URL.Path, "/fixture/"):
+					if r.URL.Path == "/fixture/asia-101" && tc.mode == "reused-outage" && !recovered {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
 					if r.URL.Path == "/fixture/asia-102" {
 						if tc.mode == "fallback-outage" {
 							w.WriteHeader(http.StatusServiceUnavailable)
@@ -133,7 +146,11 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					}
 					response = collectorFixture(t, "catalog-asia-card.html")
 					if strings.Contains(r.URL.Path, "/104/") {
-						response = strings.ReplaceAll(strings.ReplaceAll(response, "001/100", "004/100"), "asia-101", "asia-104")
+						number := "004/100"
+						if tc.mode == "reused-outage" {
+							number = "001/100"
+						}
+						response = strings.ReplaceAll(strings.ReplaceAll(response, "001/100", number), "asia-101", "asia-104")
 					}
 					if strings.Contains(r.URL.Path, "/102/") {
 						response = strings.ReplaceAll(strings.ReplaceAll(response, "001/100", "002/100"), "asia-101", "asia-102")
@@ -141,7 +158,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				case strings.Contains(r.URL.Path, "/list/") && r.URL.Query().Get("pageNo") == "1":
 					first := collectorFixture(t, "catalog-asia-list.html")
 					response = first + strings.ReplaceAll(first, "/101/", "/102/")
-					if !tc.workingImage && tc.mode != "fallback-outage" {
+					if (!tc.workingImage && tc.mode != "fallback-outage") || tc.mode == "reused-outage" {
 						response += strings.ReplaceAll(first, "/101/", "/104/")
 					}
 					if tc.failedDetail {
@@ -149,6 +166,9 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					}
 				case r.URL.Query().Get("pageNo") == "1":
 					response = collectorFixture(t, "catalog-asia-expansions.html")
+					if tc.mode == "cover-outage" {
+						response = strings.Replace(response, `<span class="series">`, `<div class="leftColumn"><div class="imageContainer"><img src="https://asia.pokemon-card.com/fixture/set-cover"></div></div><span class="series">`, 1)
+					}
 				}
 				_, err := w.Write([]byte(response))
 				assert.NoError(t, err)
@@ -197,18 +217,19 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			require.NoError(t, err)
 			var selected []catalogrunner.Step
 			for _, step := range steps {
-				if step.Name == "ingest-asia" || step.Name == "ingest-collector" || step.Name == "host-images" {
+				if step.Name == "ingest-asia" || step.Name == "ingest-collector" || step.Name == "host-images" || step.Name == "host-assets" {
 					selected = append(selected, step)
 				}
 			}
-			downstream := 0
-			selected = append(selected, catalogrunner.Step{Name: "downstream", Run: func(context.Context) error {
-				downstream++
-				return nil
-			}})
 			worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), selected, "repair-test")
 			handler = worker.Handler()
-			api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", mock.Anything).RunAndReturn(func(_ context.Context, key, _ string, _ []byte) error {
+			api.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, key, _ string, _ []byte) error {
+				if tc.mode == "cover-outage" && !recovered && strings.HasPrefix(key, "expansion-sets/") {
+					return errors.New("private cover storage outage")
+				}
+				if tc.mode == "logo-outage" && !recovered && strings.HasPrefix(key, "expansion-set-logos/") {
+					return errors.New("private logo storage outage")
+				}
 				if tc.mode == "storage" && !recovered && strings.HasPrefix(key, "cards/"+card.ID.String()+"/") {
 					return errors.New("private storage outage")
 				}
@@ -221,10 +242,17 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				require.True(t, run.Admitted)
 				lastID = run.Run.ID
 				worker.Wait()
-				if tc.failedDetail || tc.mode == "fallback-outage" || tc.mode == "storage" {
-					assert.Equal(t, 1, downstream, "safe later work must finish after a source error")
+				if tc.failedDetail || tc.mode == "fallback-outage" || tc.mode == "storage" || tc.mode == "logo-outage" || tc.mode == "reused-outage" || tc.mode == "cover-outage" {
 					failed := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected
-					assert.Equal(t, "ingest-asia", failed.Step)
+					wantStep := "ingest-asia"
+					if tc.mode == "logo-outage" {
+						wantStep = "host-images"
+					}
+					assert.Equal(t, wantStep, failed.Step)
+					var hostedSeries int64
+					require.NoError(t, api.db.Model(&entity.Series{}).Where("image_key <> ?", "").Count(&hostedSeries).Error)
+					assert.Positive(t, hostedSeries, "production asset hosting must finish despite the earlier error")
+					assert.Positive(t, failed.Outcomes.RetryableErrors)
 					assert.Contains(t, failed.Error, "Partial failure")
 					if tc.mode == "fallback-outage" {
 						assert.Equal(t, 2, catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.Outcomes.ImageRepairs)
@@ -237,15 +265,25 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						assert.Positive(t, failed.Outcomes.HostingOnly)
 						assert.Equal(t, card.ImageKey, api.cardRow(t, card.ID).ImageKey)
 					}
-					require.Len(t, evidence, 3, "successful observations must persist even when creation waits")
+					wantEvidence := 3
+					if tc.mode == "reused-outage" {
+						wantEvidence = 4
+						assert.Positive(t, failed.Outcomes.PendingReview, "review holds must not hide network errors")
+					}
+					require.Len(t, evidence, wantEvidence, "successful observations must persist even when creation waits")
 					for _, source := range evidence {
-						if source.UpstreamID == "101" && tc.failedDetail {
+						if tc.mode == "reused-outage" && source.UpstreamID == "104" {
+							assert.Equal(t, "number-reused-by-source", source.Reason)
+							assert.Equal(t, "validated", source.ImageState)
+							assert.Equal(t, "unfinished", source.Work, "failed comparison evidence still needs retry despite the review hold")
+						}
+						if source.UpstreamID == "101" && (tc.failedDetail || tc.mode == "cover-outage") {
 							assert.Nil(t, source.CardID)
 						}
 					}
 					var count int64
 					require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
-					if tc.failedDetail {
+					if tc.failedDetail || tc.mode == "reused-outage" || tc.mode == "cover-outage" {
 						assert.Equal(t, int64(1), count, "incomplete discovery must not authorize new identities")
 					} else {
 						assert.Equal(t, int64(2), count, "storage failure must not stop safe new Card ingestion")
@@ -267,7 +305,6 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					edit["rarityId"] = api.cardRow(t, editedCardID).RarityID.String()
 					require.Equal(t, http.StatusOK, api.Put("/admin/cards/"+editedCardID.String(), c.bearerHeader, edit).Code)
 					recovered = true
-					tc.failedDetail = false
 					if tc.mode == "fallback-outage" {
 						tc.mode = ""
 					}
@@ -277,6 +314,14 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					worker.Wait()
 					assert.Equal(t, "success", catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.State)
 					assert.Equal(t, "Admin after failure", api.cardRow(t, editedCardID).Name)
+					if tc.mode == "reused-outage" {
+						for _, source := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
+							if source.UpstreamID == "104" {
+								assert.Equal(t, "review", source.Work, "successful comparison leaves only the Admin review")
+								assert.Equal(t, "number-reused-by-source", source.Reason)
+							}
+						}
+					}
 					if tc.mode == "storage" {
 						for _, source := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
 							if source.Source == entity.SourcePokemonAsia && source.UpstreamID == "102" {
@@ -284,7 +329,6 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 							}
 						}
 					}
-					assert.Equal(t, 2, downstream, "later work must process newly eligible state after Restart")
 					mu.Lock()
 					if tc.mode == "storage" || tc.failedDetail {
 						assert.Equal(t, details, requests["/id/card-search/detail/102/?"], "saved validation retries hosting without source detail ingestion")

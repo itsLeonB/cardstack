@@ -169,10 +169,13 @@ func (in *Ingester) HostSetLogos(ctx context.Context) error {
 	}
 	before := in.failureCount()
 	in.hostSetLogos(ctx, sets)
-	if in.failureCount() != before {
-		return ungerr.Unknown("Set logo hosting has failures; completed rows were kept")
+	in.failuresMu.Lock()
+	defer in.failuresMu.Unlock()
+	var failures error
+	for _, failure := range in.failures[before:] {
+		failures = errors.Join(failures, failure.Err)
 	}
-	return ctx.Err()
+	return errors.Join(failures, ctx.Err())
 }
 
 // hostSetLogos records asset failures in the same summary as Card image work.

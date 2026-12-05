@@ -138,6 +138,9 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			err = ctx.Err()
 		}
 		if err != nil {
+			if step.Ingest == nil && apperr.IsCatalogPartial(err) {
+				run.Outcomes.RetryableErrors++
+			}
 			logger.Errorf("catalog run %s failed at %s: %v", run.ID, step.Name, err)
 			if failedStep == "" {
 				failedStep = step.Name

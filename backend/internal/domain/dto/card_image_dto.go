@@ -19,12 +19,18 @@ type CatalogImagesRepair struct {
 	Cards []entity.Card
 }
 
+type CatalogImageRepairs struct {
+	Repaired      int
+	MissingLegacy int
+}
+
 type CardImageRefresh struct {
 	CardID uuid.UUID
 	Source string
 }
 
 type CardImageResult struct {
+	MissingImage    bool
 	State           string
 	Warning         string
 	UpstreamVersion string

@@ -2,12 +2,15 @@ package pokemonasia
 
 import (
 	"context"
+
 	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -164,13 +167,13 @@ func (in *Ingester) hostImage(ctx context.Context, fetch imageFetcher, key, sour
 	}
 	body, contentType, err := fetch(ctx, sourceURL)
 	if err != nil {
-		return fmt.Errorf("downloading %s: %w", sourceURL, err)
+		return &apperr.CatalogPartialError{Err: fmt.Errorf("downloading %s: %w", sourceURL, err)}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := in.store.Put(ctx, key, contentType, body); err != nil {
-		return fmt.Errorf("uploading %s: %w", key, err)
+		return &apperr.CatalogPartialError{Err: fmt.Errorf("uploading %s: %w", key, err)}
 	}
 	in.imagesHosted.Add(1)
 	return nil
