@@ -239,8 +239,12 @@ func (s *cardAdminService) getCard(ctx context.Context, id uuid.UUID, forUpdate 
 	if id == uuid.Nil {
 		return entity.Card{}, ungerr.NotFoundError(adminCardNotFoundMsg)
 	}
+	resolved, err := s.cards.ResolveID(ctx, id)
+	if err != nil {
+		return entity.Card{}, err
+	}
 	card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{
-		Model:     entity.Card{BaseEntity: crud.BaseEntity{ID: id}},
+		Model:     entity.Card{BaseEntity: crud.BaseEntity{ID: resolved}},
 		ForUpdate: forUpdate,
 	})
 	if err != nil {
@@ -283,6 +287,7 @@ func (s *cardAdminService) ConfirmImage(ctx context.Context, req dto.CardImageCo
 	if err != nil {
 		return dto.AdminCard{}, err
 	}
+	req.CardID = snapshot.ID
 	key := cardImageKey(req.CardID)
 
 	// Read bounded full content, not just a signature: the upload key can keep its name while bytes change.

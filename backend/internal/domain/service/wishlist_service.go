@@ -102,6 +102,11 @@ func (s *wishlistService) ListFacets(ctx context.Context, req dto.WishlistListRe
 }
 
 func (s *wishlistService) SetQuantity(ctx context.Context, req dto.WishlistItemRequest) error {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return err
+	}
+	req.CardID = cardID
 	if req.Quantity <= 0 {
 		return ungerr.BadRequestError(wishlistQuantityNotPositiveMsg)
 	}
@@ -133,6 +138,11 @@ func (s *wishlistService) SetQuantity(ctx context.Context, req dto.WishlistItemR
 }
 
 func (s *wishlistService) Remove(ctx context.Context, req dto.WishlistItemLookup) error {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return err
+	}
+	req.CardID = cardID
 	return s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		if err := s.lockOwner(ctx, req.ProfileID); err != nil {
 			return err

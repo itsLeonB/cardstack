@@ -43,6 +43,7 @@ func newBinderFixture(t *testing.T) binderFixture {
 	f.slots = mocks.NewMockBinderSlotRepository(t)
 	f.pages = mocks.NewMockBinderPageService(t)
 	f.cards = mocks.NewMockCardRepository(t)
+	f.cards.EXPECT().ResolveID(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id uuid.UUID) (uuid.UUID, error) { return id, nil }).Maybe()
 	f.entries = mocks.NewMockRepository[entity.InventoryEntry](t)
 	transactor := mocks.NewMockTransactor(t)
 	transactor.EXPECT().WithinTransaction(f.ctx, mock.Anything).

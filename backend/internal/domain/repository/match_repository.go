@@ -92,12 +92,13 @@ func (r *matchRepository) ReprintsOf(ctx context.Context, model string, source u
 		Select("cards.id AS card_id, MIN(ce.embedding <=> se.embedding) AS distance").
 		Joins("JOIN expansion_sets ON expansion_sets.id = cards.expansion_set_id AND expansion_sets.published = true").
 		Joins("JOIN card_embeddings ce ON ce.card_id = cards.id AND ce.model = ? AND ce.source = 'catalog'", model).
-		Joins("JOIN cards src ON src.id = ?", source).
+		Joins("JOIN cards src ON src.id = COALESCE((SELECT card_id FROM card_id_aliases WHERE retired_id = ?), ?::uuid)", source, source).
+		Joins("JOIN expansion_sets src_set ON src_set.id = src.expansion_set_id AND src_set.published = true").
 		Joins("JOIN card_embeddings se ON se.card_id = src.id AND se.model = ? AND se.source = 'catalog'", model).
 		Where(currentCatalogImage("cards", "ce")).
 		Where(currentCatalogImage("src", "se")).
 		Where(normalizedName("cards.name")+" = "+normalizedName("src.name")).
-		Where("cards.id NOT IN ?", exclude)
+		Where("cards.id NOT IN ? AND cards.id NOT IN (SELECT card_id FROM card_id_aliases WHERE retired_id IN ?)", exclude, exclude)
 	err = scopeScanFilter(query, filter).
 		Group("cards.id, expansion_sets.release_date").
 		Having("MIN(ce.embedding <=> se.embedding) <= ?", maxDistance).

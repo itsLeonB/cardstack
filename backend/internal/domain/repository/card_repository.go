@@ -29,6 +29,8 @@ type CardRepository interface {
 	// user, so a Card of an unpublished set counts as absent. It counts rows
 	// instead of loading one, so the Card's raw HTML is never read.
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
+	// ResolveID leaves live and unknown IDs unchanged; callers must still check access.
+	ResolveID(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 }
 
 // CardCounts is one Expansion Set's Card totals.
@@ -43,6 +45,18 @@ type cardRepository struct {
 
 func NewCardRepository(base crud.Repository[entity.Card]) CardRepository {
 	return &cardRepository{Repository: base}
+}
+
+func (r *cardRepository) ResolveID(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var row struct{ ID uuid.UUID }
+	if err := db.Raw("SELECT COALESCE((SELECT card_id FROM card_id_aliases WHERE retired_id = ?), ?::uuid) AS id", id, id).Scan(&row).Error; err != nil {
+		return uuid.Nil, ungerr.Wrap(err, "resolving Card identity")
+	}
+	return row.ID, nil
 }
 
 func (r *cardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error) {

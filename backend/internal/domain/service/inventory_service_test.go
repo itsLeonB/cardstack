@@ -44,6 +44,7 @@ func newInventoryFixture(t *testing.T, limit int) inventoryFixture {
 	f.entries = mocks.NewMockInventoryRepository(t)
 	f.catalog = mocks.NewMockCatalogRepository(t)
 	f.cards = mocks.NewMockCardRepository(t)
+	f.cards.EXPECT().ResolveID(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id uuid.UUID) (uuid.UUID, error) { return id, nil }).Maybe()
 	transactor := mocks.NewMockTransactor(t)
 	transactor.EXPECT().WithinTransaction(f.ctx, mock.Anything).
 		RunAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }).Maybe()

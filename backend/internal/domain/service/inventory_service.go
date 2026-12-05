@@ -85,6 +85,11 @@ func NewInventoryService(
 }
 
 func (s *inventoryService) TransferQuantity(ctx context.Context, req dto.InventoryTransferRequest) error {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return err
+	}
+	req.CardID = cardID
 	if req.Quantity <= 0 || req.CardID == uuid.Nil || req.SourceID == req.DestinationID {
 		return ungerr.BadRequestError("invalid inventory transfer")
 	}
@@ -246,6 +251,11 @@ func (s *inventoryService) ListMasterFacets(ctx context.Context, req dto.MasterI
 }
 
 func (s *inventoryService) ListCardHoldings(ctx context.Context, req dto.CardHoldingsRequest) ([]dto.CardHolding, error) {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return nil, err
+	}
+	req.CardID = cardID
 	holdings, err := s.entries.ListHoldings(ctx, req.ProfileID, req.CardID)
 	if err != nil {
 		return nil, err
@@ -323,12 +333,17 @@ func (s *inventoryService) checkCapacity(ctx context.Context, c entity.Collectio
 }
 
 func (s *inventoryService) Add(ctx context.Context, req dto.InventoryEntryRequest) (dto.InventoryEntry, error) {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return dto.InventoryEntry{}, err
+	}
+	req.CardID = cardID
 	if req.Quantity <= 0 {
 		return dto.InventoryEntry{}, ungerr.BadRequestError(quantityNotPositiveMsg)
 	}
 
 	var written entity.InventoryEntry
-	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+	err = s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
 		if err != nil {
 			return err
@@ -376,12 +391,17 @@ func (s *inventoryService) Add(ctx context.Context, req dto.InventoryEntryReques
 }
 
 func (s *inventoryService) UpdateQuantity(ctx context.Context, req dto.InventoryEntryRequest) (dto.InventoryEntry, error) {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return dto.InventoryEntry{}, err
+	}
+	req.CardID = cardID
 	if req.Quantity <= 0 {
 		return dto.InventoryEntry{}, ungerr.BadRequestError(quantityNotPositiveMsg)
 	}
 
 	var written entity.InventoryEntry
-	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+	err = s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
 		if err != nil {
 			return err
@@ -414,6 +434,11 @@ func (s *inventoryService) UpdateQuantity(ctx context.Context, req dto.Inventory
 }
 
 func (s *inventoryService) Remove(ctx context.Context, req dto.InventoryEntryLookup) error {
+	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	if err != nil {
+		return err
+	}
+	req.CardID = cardID
 	return s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
 		if err != nil {
@@ -436,6 +461,14 @@ func (s *inventoryService) Remove(ctx context.Context, req dto.InventoryEntryLoo
 }
 
 func (s *inventoryService) Move(ctx context.Context, req dto.InventoryMoveRequest) (dto.InventoryMoveResult, error) {
+	var err error
+	req.CardIDs = append([]uuid.UUID(nil), req.CardIDs...)
+	for i := range req.CardIDs {
+		req.CardIDs[i], err = s.cards.ResolveID(ctx, req.CardIDs[i])
+		if err != nil {
+			return dto.InventoryMoveResult{}, err
+		}
+	}
 	if (len(req.CardIDs) > 0) == (req.Filter != nil) {
 		return dto.InventoryMoveResult{}, ungerr.BadRequestError(moveSelectionMsg)
 	}
@@ -447,7 +480,7 @@ func (s *inventoryService) Move(ctx context.Context, req dto.InventoryMoveReques
 	}
 
 	var result dto.InventoryMoveResult
-	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+	err = s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		// Both rows are locked in one order, so two Moves in opposite
 		// directions cannot deadlock on each other.
 		lockOrder := []uuid.UUID{req.SourceID, req.DestinationID}
@@ -591,13 +624,21 @@ func rejectDuplicateCards(cardIDs []uuid.UUID) error {
 }
 
 func (s *inventoryService) BulkUpdate(ctx context.Context, req dto.InventoryBulkUpdateRequest) ([]dto.InventoryChangeResult, error) {
+	var err error
+	req.Items = append([]dto.InventoryQuantityChange(nil), req.Items...)
+	for i := range req.Items {
+		req.Items[i].CardID, err = s.cards.ResolveID(ctx, req.Items[i].CardID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	cardIDs := ezutil.MapSlice(req.Items, func(item dto.InventoryQuantityChange) uuid.UUID { return item.CardID })
 	if err := rejectDuplicateCards(cardIDs); err != nil {
 		return nil, err
 	}
 
 	var results []dto.InventoryChangeResult
-	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+	err = s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		results = make([]dto.InventoryChangeResult, 0, len(req.Items))
 		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
 		if err != nil {

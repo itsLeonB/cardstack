@@ -14,6 +14,7 @@ const cardNotFoundMsg = "card not found"
 // binder services. A nil id matches no Card, so it is never sent to the database,
 // and a Card of an unpublished Expansion Set counts as absent.
 type CardLookup interface {
+	ResolveID(ctx context.Context, cardID uuid.UUID) (uuid.UUID, error)
 	// CardExists reports whether the Card exists and is visible to a user.
 	CardExists(ctx context.Context, cardID uuid.UUID) (bool, error)
 	// RequireCard is CardExists, with the not-found AppError for a Card that does not exist.
@@ -26,6 +27,10 @@ type cardLookup struct {
 
 func NewCardLookup(cards repository.CardRepository) CardLookup {
 	return &cardLookup{cards: cards}
+}
+
+func (s *cardLookup) ResolveID(ctx context.Context, cardID uuid.UUID) (uuid.UUID, error) {
+	return s.cards.ResolveID(ctx, cardID)
 }
 
 func (s *cardLookup) CardExists(ctx context.Context, cardID uuid.UUID) (bool, error) {

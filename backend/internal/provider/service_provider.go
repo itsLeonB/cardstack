@@ -137,7 +137,7 @@ func ProvideTradeService(ds *DataSources, images mapper.ImageHost) service.Trade
 		catalogrepository.NewCollectionRepository(crud.NewRepository[entity.Collection](ds.Gorm)),
 		catalogrepository.NewInventoryRepository(crud.NewRepository[entity.InventoryEntry](ds.Gorm)),
 		ProvideInventoryService(ds, images),
-		crud.NewRepository[entity.Card](ds.Gorm),
+		service.NewCardLookup(catalogrepository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm))),
 		crud.NewRepository[entity.UserProfile](ds.Gorm),
 		images,
 	)

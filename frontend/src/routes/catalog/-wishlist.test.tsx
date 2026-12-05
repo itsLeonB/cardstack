@@ -347,16 +347,23 @@ describe("Add to Wishlist from the catalog", () => {
     expect(screen.queryByRole("button", { name: /Wishlist/ })).toBeNull()
   })
 
-  it("adds a Card from its catalog page", async () => {
-    const { writes } = await visitCatalog("/catalog/cards/card-1", {
-      signedIn: true,
-    })
+  it("adds the canonical Card after opening a retired Card link", async () => {
+    const { router, writes } = await visitCatalog(
+      "/catalog/cards/retired-card-1",
+      {
+        signedIn: true,
+      }
+    )
 
     await userEvent.click(
       await screen.findByRole("button", {
         name: /^Edit Wishlist quantity for Card 1(?:, wanted \d+)?$/,
       })
     )
+    expect(router.state.location.pathname).toBe("/catalog/cards/card-1")
+    expect(
+      screen.getByRole("link", { name: "Card 1" }).getAttribute("href")
+    ).toBe("/catalog/cards/card-1")
     screen.getByRole("heading", { name: "Wishlist for Card 1", level: 2 })
     expect(screen.getByText("Wanted quantity: 1")).toBeTruthy()
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
@@ -367,13 +374,14 @@ describe("Add to Wishlist from the catalog", () => {
     ])
   })
 
-  it("prompts a Guest on the Card's page to sign in", async () => {
-    const { router } = await visitCatalog("/catalog/cards/card-1", {
+  it("returns a Guest to the canonical Card after sign in", async () => {
+    const { router } = await visitCatalog("/catalog/cards/retired-card-1", {
       signedIn: false,
     })
 
-    const back = router.state.location.href
     const prompts = await screen.findAllByRole("link", { name: "Sign in" })
+    const back = router.state.location.href
+    expect(back).toBe("/catalog/cards/card-1")
     expect(prompts).toHaveLength(2)
     for (const prompt of prompts) {
       expect(prompt.getAttribute("href")).toBe(
