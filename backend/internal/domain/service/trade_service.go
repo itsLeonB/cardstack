@@ -333,7 +333,7 @@ func (s *tradeService) Join(ctx context.Context, req dto.TradeJoinRequest) (dto.
 }
 
 func (s *tradeService) AddItem(ctx context.Context, req dto.TradeItemRequest) (dto.TradeView, error) {
-	cardID, resolveErr := s.cards.ResolveID(ctx, req.CardID)
+	cardID, resolveErr := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if resolveErr != nil {
 		return dto.TradeView{}, resolveErr
 	}

@@ -150,7 +150,7 @@ func TestCatalogDuplicateReviewComparesLocallyWithoutRefetchingFinalImages(t *te
 	require.NoError(t, err)
 	require.Equal(t, "success", first.State)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(nil).Once()
-	_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: first.Card.ID})
+	_, err = service.NewCardImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: first.Card.ID})
 	require.NoError(t, err)
 	require.True(t, sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0].Final)
 	baseline := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0].ValidatedImageVersion
@@ -447,7 +447,7 @@ func TestCatalogDuplicateReviewPreservesHostingCompletedDuringComparison(t *test
 		return
 	}
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(nil).Once()
-	_, hostErr := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(ctx, dto.CardImageRefresh{CardID: first.Card.ID})
+	_, hostErr := service.NewCardImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(ctx, dto.CardImageRefresh{CardID: first.Card.ID})
 	close(release)
 	require.NoError(t, hostErr)
 	require.NoError(t, <-done)

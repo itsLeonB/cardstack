@@ -85,7 +85,7 @@ func NewInventoryService(
 }
 
 func (s *inventoryService) TransferQuantity(ctx context.Context, req dto.InventoryTransferRequest) error {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func (s *inventoryService) ListMasterFacets(ctx context.Context, req dto.MasterI
 }
 
 func (s *inventoryService) ListCardHoldings(ctx context.Context, req dto.CardHoldingsRequest) ([]dto.CardHolding, error) {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +333,7 @@ func (s *inventoryService) checkCapacity(ctx context.Context, c entity.Collectio
 }
 
 func (s *inventoryService) Add(ctx context.Context, req dto.InventoryEntryRequest) (dto.InventoryEntry, error) {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return dto.InventoryEntry{}, err
 	}
@@ -391,7 +391,7 @@ func (s *inventoryService) Add(ctx context.Context, req dto.InventoryEntryReques
 }
 
 func (s *inventoryService) UpdateQuantity(ctx context.Context, req dto.InventoryEntryRequest) (dto.InventoryEntry, error) {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return dto.InventoryEntry{}, err
 	}
@@ -434,7 +434,7 @@ func (s *inventoryService) UpdateQuantity(ctx context.Context, req dto.Inventory
 }
 
 func (s *inventoryService) Remove(ctx context.Context, req dto.InventoryEntryLookup) error {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return err
 	}
@@ -464,7 +464,7 @@ func (s *inventoryService) Move(ctx context.Context, req dto.InventoryMoveReques
 	var err error
 	req.CardIDs = append([]uuid.UUID(nil), req.CardIDs...)
 	for i := range req.CardIDs {
-		req.CardIDs[i], err = s.cards.ResolveID(ctx, req.CardIDs[i])
+		req.CardIDs[i], err = s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardIDs[i]})
 		if err != nil {
 			return dto.InventoryMoveResult{}, err
 		}
@@ -627,7 +627,7 @@ func (s *inventoryService) BulkUpdate(ctx context.Context, req dto.InventoryBulk
 	var err error
 	req.Items = append([]dto.InventoryQuantityChange(nil), req.Items...)
 	for i := range req.Items {
-		req.Items[i].CardID, err = s.cards.ResolveID(ctx, req.Items[i].CardID)
+		req.Items[i].CardID, err = s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.Items[i].CardID})
 		if err != nil {
 			return nil, err
 		}

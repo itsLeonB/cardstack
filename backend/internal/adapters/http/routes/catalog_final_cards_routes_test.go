@@ -174,7 +174,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	collector, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: confirmed, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100", ReferenceURL: "https://www.tcgcollector.com/cards/1/fixture"}})
 	require.NoError(t, err)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(assert.AnError).Once()
-	imageService := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
+	imageService := service.NewCardImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	_, err = imageService.Refresh(t.Context(), dto.CardImageRefresh{CardID: collector.Card.ID})
 	require.Error(t, err)
 	// The saved valid observation, not a changed listing or a cached detail page, owns the upload retry.

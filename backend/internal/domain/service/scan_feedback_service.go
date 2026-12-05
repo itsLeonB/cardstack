@@ -92,7 +92,7 @@ func (s *scanFeedbackService) Record(ctx context.Context, req dto.ScanFeedbackBa
 	return s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		for _, row := range rows {
 			if row.CardID != nil {
-				id, err := s.cards.ResolveID(ctx, *row.CardID)
+				id, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: *row.CardID})
 				if err != nil {
 					return err
 				}

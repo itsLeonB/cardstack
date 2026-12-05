@@ -27,8 +27,8 @@ type cardImageService struct {
 	sources repository.CardSourceRepository
 }
 
-func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost, sources repository.CardSourceRepository) CardImageService {
-	return &cardImageService{tx, repository.NewCardRepository(cards), host, sources}
+func NewCardImageService(tx crud.Transactor, cards repository.CardRepository, host CardImageHost, sources repository.CardSourceRepository) CardImageService {
+	return &cardImageService{tx, cards, host, sources}
 }
 func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh) (dto.CardImageResult, error) {
 	if req.CardID == uuid.Nil {

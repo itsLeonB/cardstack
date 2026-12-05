@@ -87,7 +87,7 @@ func (s *binderSlotService) WriteSlot(ctx context.Context, req dto.BinderSlotWri
 			return err
 		}
 		if req.State == dto.BinderSlotCard {
-			req.CardID, err = s.cards.ResolveID(ctx, req.CardID)
+			req.CardID, err = s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 			if err != nil {
 				return err
 			}
@@ -101,7 +101,7 @@ func (s *binderSlotService) WriteSlot(ctx context.Context, req dto.BinderSlotWri
 }
 
 func (s *binderSlotService) ClearQuantity(ctx context.Context, req dto.BinderCardsClearQuantity) error {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (s *binderSlotService) ClearQuantity(ctx context.Context, req dto.BinderCar
 func (s *binderSlotService) ClearCards(ctx context.Context, req dto.BinderCardsClear) error {
 	req.CardIDs = append([]uuid.UUID(nil), req.CardIDs...)
 	for i := range req.CardIDs {
-		id, err := s.cards.ResolveID(ctx, req.CardIDs[i])
+		id, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardIDs[i]})
 		if err != nil {
 			return err
 		}
@@ -284,7 +284,7 @@ func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageR
 func (s *binderSlotService) PlaceCards(ctx context.Context, req dto.BinderPlacementRequest) ([]dto.BinderPlacementResult, error) {
 	req.Items = append([]dto.BinderPlacementItem(nil), req.Items...)
 	for i := range req.Items {
-		id, err := s.cards.ResolveID(ctx, req.Items[i].CardID)
+		id, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.Items[i].CardID})
 		if err != nil {
 			return nil, err
 		}
@@ -493,7 +493,7 @@ func (s *binderSlotService) storedSlotState(ctx context.Context, want dto.Binder
 		return want.State, nil, "", nil
 	}
 
-	cardID, err := s.cards.ResolveID(ctx, want.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: want.CardID})
 	if err != nil {
 		return "", nil, "", err
 	}

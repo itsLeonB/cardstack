@@ -48,6 +48,9 @@ func NewCardRepository(base crud.Repository[entity.Card]) CardRepository {
 }
 
 func (r *cardRepository) ResolveID(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	if id == uuid.Nil {
+		return id, nil
+	}
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
 		return uuid.Nil, err

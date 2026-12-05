@@ -39,7 +39,7 @@ func newWishlistFixture(t *testing.T) wishlistFixture {
 	}
 	f.transactor.EXPECT().WithinTransaction(mock.Anything, mock.Anything).
 		RunAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }).Maybe()
-	f.cards.EXPECT().ResolveID(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id uuid.UUID) (uuid.UUID, error) { return id, nil }).Maybe()
+	f.cards.EXPECT().ResolveID(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req dto.CardIDLookup) (uuid.UUID, error) { return req.ID, nil }).Maybe()
 	f.svc = NewWishlistService(f.transactor, f.profiles, f.wishlists, f.items, f.cards, mapper.NewImageHost(""))
 
 	return f

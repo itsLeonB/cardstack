@@ -102,7 +102,7 @@ func (s *wishlistService) ListFacets(ctx context.Context, req dto.WishlistListRe
 }
 
 func (s *wishlistService) SetQuantity(ctx context.Context, req dto.WishlistItemRequest) error {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (s *wishlistService) SetQuantity(ctx context.Context, req dto.WishlistItemR
 }
 
 func (s *wishlistService) Remove(ctx context.Context, req dto.WishlistItemLookup) error {
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
+	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
 	if err != nil {
 		return err
 	}

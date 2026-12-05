@@ -95,6 +95,10 @@ type CatalogAccess struct {
 	Admin bool
 }
 
+type CardIDLookup struct {
+	ID uuid.UUID
+}
+
 // ExpansionSetFacetOption is one Expansion Set choice in GET
 // /catalog/facets. Available is false when the set is selected but no Card
 // matching the other filters belongs to it.
