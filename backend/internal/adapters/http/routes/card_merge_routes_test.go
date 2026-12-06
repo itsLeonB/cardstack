@@ -27,6 +27,126 @@ func mergePair(t *testing.T, api testAPI, c adminCatalog) (entity.Card, entity.C
 	return api.cardRow(t, first.Data.ID), api.cardRow(t, second.Data.ID)
 }
 
+func TestCardMerge_CombinesHoldingsAndPreservesSlots(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	owner, profile := feedbackCaller(t, api)
+	collection := feedbackCollection(t, api, owner)
+	require.NoError(t, api.db.Model(&entity.Collection{}).Where("id = ?", collection).Update("max_card_count", 5).Error)
+	base := "/collections/" + collection + "/entries"
+	for i, card := range []entity.Card{a, b} {
+		response := api.Post(base, bearer(owner), map[string]any{"cardId": card.ID, "quantity": 3 - i})
+		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+		response = api.Put("/wishlist/items/"+card.ID.String(), bearer(owner), map[string]any{"quantity": 3 - i})
+		require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	}
+	binder := newBinderCollection(t, api, owner)
+	createBinder(t, api, owner, binder, 2, 2, 1)
+	decodeBinderPage(t, placeCardAt(api, owner, binder, 1, 1, 1, a.ID))
+	decodeBinderPage(t, placeCardAt(api, owner, binder, 1, 2, 2, b.ID))
+	decodeBinderPage(t, placeCardAt(api, owner, binder, 2, 1, 2, b.ID))
+	beforeFront, beforeBack := getPage(t, api, owner, binder, 1), getPage(t, api, owner, binder, 2)
+	// Slot counts remain authoritative even if old inventory totals drifted.
+	require.NoError(t, api.db.Model(&entity.InventoryEntry{}).Where("collection_id = ?", binder).Update("quantity", 99).Error)
+	otherOwner := api.newUserToken(t)
+	otherCollection := feedbackCollection(t, api, otherOwner)
+	response := api.Post("/collections/"+otherCollection+"/entries", bearer(otherOwner), map[string]any{"cardId": b.ID, "quantity": 4})
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	response = api.Put("/wishlist/items/"+b.ID.String(), bearer(otherOwner), map[string]any{"quantity": 7})
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	require.Empty(t, preview.BlockedReasons)
+	assert.EqualValues(t, 5, preview.ReferenceCounts["inventory_entries"])
+	assert.EqualValues(t, 3, preview.ReferenceCounts["binder_slots"])
+	assert.EqualValues(t, 3, preview.ReferenceCounts["wishlist_items"])
+	for _, private := range []string{profile, collection, binder} {
+		assert.NotContains(t, string(mustJSON(t, preview)), private)
+	}
+	response = api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, 8, masterQuantity(t, api, owner, a.ID))
+	assert.Equal(t, 4, masterQuantity(t, api, otherOwner, a.ID))
+	otherItems, otherTotal := api.wishlist(t, otherOwner, "")
+	require.Equal(t, 1, otherTotal)
+	require.Len(t, otherItems, 1)
+	assert.Equal(t, a.ID.String(), otherItems[0].Card.ID)
+	assert.Equal(t, 7, otherItems[0].WantedQuantity)
+	items, total := api.wishlist(t, owner, "")
+	require.Equal(t, 1, total)
+	require.Len(t, items, 1)
+	assert.Equal(t, a.ID.String(), items[0].Card.ID)
+	assert.Equal(t, 5, items[0].WantedQuantity)
+	assert.Equal(t, 8, items[0].OwnedQuantity)
+	front, back := getPage(t, api, owner, binder, 1), getPage(t, api, owner, binder, 2)
+	for _, pair := range [][2]binderPageEnvelope{{beforeFront, front}, {beforeBack, back}} {
+		for i, slot := range pair[0].Data.Slots {
+			assert.Equal(t, slot.Row, pair[1].Data.Slots[i].Row)
+			assert.Equal(t, slot.Column, pair[1].Data.Slots[i].Column)
+			if slot.Card != nil {
+				assert.Equal(t, a.ID.String(), pair[1].Data.Slots[i].Card.ID)
+			}
+		}
+	}
+	assert.Equal(t, 3, front.Data.CardTotal)
+	assert.Equal(t, 3, back.Data.CardTotal)
+	assert.Equal(t, http.StatusNotFound, api.Get(base, c.bearerHeader).Code)
+	response = api.Put(base+"/"+a.ID.String(), bearer(owner), map[string]any{"quantity": 6})
+	assert.Equal(t, http.StatusUnprocessableEntity, response.Code)
+	response = api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, 8, masterQuantity(t, api, owner, a.ID))
+}
+
+func TestCardMerge_OverflowAbortsAllHoldingsChanges(t *testing.T) {
+	api := catalogTestAPI(t)
+	for _, kind := range []string{"inventory", "wishlist"} {
+		t.Run(kind, func(t *testing.T) {
+			c := api.seedAdminCatalog(t)
+			a, b := mergePair(t, api, c)
+			owner, profile := feedbackCaller(t, api)
+			collection := feedbackCollection(t, api, owner)
+			binder := newBinderCollection(t, api, owner)
+			createBinder(t, api, owner, binder, 1, 1, 1)
+			decodeBinderPage(t, placeCardAt(api, owner, binder, 1, 1, 1, b.ID))
+			for i, card := range []entity.Card{a, b} {
+				quantity := 1
+				if i == 0 {
+					quantity = 2147483647
+				}
+				inventory, wanted := 1, 1
+				if kind == "inventory" {
+					inventory = quantity
+				} else {
+					wanted = quantity
+				}
+				require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(collection), CardID: card.ID, Quantity: inventory}).Error)
+				require.NoError(t, api.db.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: card.ID, WantedQuantity: wanted}).Error)
+			}
+			page := getPage(t, api, owner, binder, 1)
+			items, total := api.wishlist(t, owner, "")
+			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			preview := previewMerge(t, api, c, body)
+			require.Empty(t, preview.BlockedReasons)
+			response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+			require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
+			assert.Equal(t, a, api.cardRow(t, a.ID))
+			assert.Equal(t, b, api.cardRow(t, b.ID))
+			assert.Equal(t, page, getPage(t, api, owner, binder, 1))
+			after, afterTotal := api.wishlist(t, owner, "")
+			assert.Equal(t, total, afterTotal)
+			assert.Equal(t, items, after)
+			assert.Equal(t, 2, masterQuantity(t, api, owner, b.ID))
+			if kind == "inventory" {
+				assert.Equal(t, 2147483647, masterQuantity(t, api, owner, a.ID))
+			} else {
+				assert.Equal(t, 1, masterQuantity(t, api, owner, a.ID))
+			}
+		})
+	}
+}
+
 func TestCardMerge_CompletesTheSavedSameCardReview(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
@@ -309,6 +429,16 @@ func TestCardMerge_RollsBackAllChangesWhenRepairHistoryFails(t *testing.T) {
 	a, b := mergePair(t, api, c)
 	source := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "100", AcceptedNumber: "100", AcceptedExpansionSetID: &c.set.ID, CardID: &b.ID}
 	require.NoError(t, api.db.Create(&source).Error)
+	owner, profile := feedbackCaller(t, api)
+	collection := feedbackCollection(t, api, owner)
+	binder := newBinderCollection(t, api, owner)
+	createBinder(t, api, owner, binder, 1, 2, 1)
+	for i, card := range []entity.Card{a, b} {
+		require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(collection), CardID: card.ID, Quantity: i + 1}).Error)
+		require.NoError(t, api.db.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: card.ID, WantedQuantity: i + 1}).Error)
+		decodeBinderPage(t, placeCardAt(api, owner, binder, 1, 1, i+1, card.ID))
+	}
+	page := getPage(t, api, owner, binder, 1)
 	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
 	preview := previewMerge(t, api, c, body)
 	require.NoError(t, api.db.Exec("ALTER TABLE card_merge_repairs ADD CONSTRAINT test_merge_history_failure CHECK (completed_at IS NULL)").Error)
@@ -326,6 +456,16 @@ func TestCardMerge_RollsBackAllChangesWhenRepairHistoryFails(t *testing.T) {
 	require.NoError(t, api.db.First(&repair, "id = ?", preview.PreviewToken).Error)
 	assert.Nil(t, repair.CompletedAt)
 	assert.Empty(t, repair.After)
+	assert.Equal(t, page, getPage(t, api, owner, binder, 1))
+	assert.Equal(t, 2, masterQuantity(t, api, owner, a.ID))
+	assert.Equal(t, 3, masterQuantity(t, api, owner, b.ID))
+	items, total := api.wishlist(t, owner, "")
+	require.Equal(t, 2, total)
+	wanted := map[string]int{}
+	for _, item := range items {
+		wanted[item.Card.ID] = item.WantedQuantity
+	}
+	assert.Equal(t, map[string]int{a.ID.String(): 1, b.ID.String(): 2}, wanted)
 	require.NoError(t, api.db.Exec("ALTER TABLE card_merge_repairs DROP CONSTRAINT test_merge_history_failure").Error)
 	retry := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
 	assert.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
@@ -335,11 +475,16 @@ func TestCardMerge_ConcurrentReferenceWritersCannotPassTheCheck(t *testing.T) {
 	api := catalogTestAPI(t)
 	owner, profile := feedbackCaller(t, api)
 	collection := feedbackCollection(t, api, owner)
-	for _, kind := range []string{"wishlist_items", "scan_feedback", "embedding_batches"} {
+	for _, kind := range []string{"inventory_entries", "binder_slots", "wishlist_items", "scan_feedback", "embedding_batches"} {
 		t.Run(kind, func(t *testing.T) {
 			c := api.seedAdminCatalog(t)
 			a, b := mergePair(t, api, c)
 			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(collection), CardID: b.ID, Quantity: 2}).Error)
+			require.NoError(t, api.db.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: b.ID, WantedQuantity: 2}).Error)
+			binder := newBinderCollection(t, api, owner)
+			createBinder(t, api, owner, binder, 1, 1, 1)
+			placeSlot(t, api, binder, 1, 1, 1, &b.ID, false)
 			preview := previewMerge(t, api, c, body)
 			tx := api.db.Begin()
 			require.NoError(t, tx.Error)
@@ -350,8 +495,12 @@ func TestCardMerge_ConcurrentReferenceWritersCannotPassTheCheck(t *testing.T) {
 				}
 			})
 			switch kind {
+			case "inventory_entries":
+				require.NoError(t, tx.Model(&entity.InventoryEntry{}).Where("collection_id = ? AND card_id = ?", collection, b.ID).Update("quantity", 3).Error)
+			case "binder_slots":
+				require.NoError(t, tx.Model(&entity.BinderSlot{}).Where("collection_id = ? AND card_id = ?", binder, b.ID).Update("card_id", a.ID).Error)
 			case "wishlist_items":
-				require.NoError(t, tx.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: b.ID, WantedQuantity: 1}).Error)
+				require.NoError(t, tx.Model(&entity.WishlistItem{}).Where("profile_id = ? AND card_id = ?", profile, b.ID).Update("wanted_quantity", 3).Error)
 			case "scan_feedback":
 				require.NoError(t, tx.Exec(`INSERT INTO scan_feedback (profile_id,collection_id,source,kind,detection) VALUES (?,?, 'card_scan','unidentified',?::jsonb)`, profile, collection, `{"candidates":[{"card":{"id":"`+b.ID.String()+`"}}]}`).Error)
 			case "embedding_batches":
@@ -459,7 +608,7 @@ func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
 	api := catalogTestAPI(t)
 	owner, profile := feedbackCaller(t, api)
 	collection := feedbackCollection(t, api, owner)
-	for _, kind := range []string{"inventory_entries", "binder_slots", "wishlist_items", "trade_items", "scan_feedback", "scan_detection", "card_embeddings", "batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work"} {
+	for _, kind := range []string{"trade_items", "scan_feedback", "scan_detection", "card_embeddings", "batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work"} {
 		for _, side := range []string{"survivor", "retired"} {
 			t.Run(kind+"/"+side, func(t *testing.T) {
 				c := api.seedAdminCatalog(t)
@@ -469,19 +618,12 @@ func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
 					card = a
 				}
 				body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+				require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(collection), CardID: card.ID, Quantity: 2}).Error)
+				require.NoError(t, api.db.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: card.ID, WantedQuantity: 2}).Error)
 				original := previewMerge(t, api, c, body)
 				require.Empty(t, original.BlockedReasons)
 				var model any
 				switch kind {
-				case "inventory_entries":
-					model = &entity.InventoryEntry{CollectionID: uuid.MustParse(collection), CardID: card.ID, Quantity: 2}
-				case "binder_slots":
-					binder := newBinderCollection(t, api, owner)
-					createBinder(t, api, owner, binder, 1, 1, 1)
-					placeSlot(t, api, binder, 1, 1, 1, &card.ID, false)
-				case "wishlist_items":
-					response := api.Put("/wishlist/items/"+card.ID.String(), bearer(owner), map[string]any{"quantity": 2})
-					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
 				case "trade_items":
 					slug := createTrade(t, api, owner)
 					var trade entity.Trade
@@ -539,6 +681,10 @@ func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
 				assert.NotContains(t, string(mustJSON(t, blocked)), profile)
 				assert.Equal(t, a, api.cardRow(t, a.ID))
 				assert.Equal(t, b, api.cardRow(t, b.ID))
+				assert.Equal(t, 2, masterQuantity(t, api, owner, card.ID))
+				items, total := api.wishlist(t, owner, "?cardId="+card.ID.String())
+				require.Equal(t, 1, total)
+				assert.Equal(t, 2, items[0].WantedQuantity)
 			})
 		}
 	}

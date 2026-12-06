@@ -15,6 +15,9 @@ type CardMergeState struct {
 	Sets       []entity.ExpansionSet
 	Sources    []entity.CardSourceRecord
 	References map[string]int64
+	Inventory  []entity.InventoryEntry
+	Slots      []entity.BinderSlot
+	Wishlist   []entity.WishlistItem
 }
 
 type CardMergeRepository interface {
@@ -41,7 +44,7 @@ func (r *cardMergeRepository) Lock(ctx context.Context) error {
 	}
 	// JSON manifests and scan detections have no Card FK. Lock their writers too, before taking row locks.
 	// shortcut: brief table locks serialize catalog writes, use shared per-Card writer locks if merge volume grows.
-	if err := db.Exec(`LOCK TABLE expansion_sets, cards, card_source_records, inventory_entries, binder_slots,
+	if err := db.Exec(`LOCK TABLE expansion_sets, cards, card_source_records, collections, collection_layouts, binder_leaves, inventory_entries, binder_slots,
  wishlist_items, trade_items, scan_feedback, card_embeddings, embedding_batches, embedding_batch_cards,
  card_merge_repairs IN SHARE ROW EXCLUSIVE MODE`).Error; err != nil {
 		return ungerr.Wrap(err, "locking Card merge state")
@@ -88,11 +91,20 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 		return state, ungerr.Wrap(err, "counting paid merge work")
 	}
 	state.References["embedding_batches"] = batches
+	if err := r.loadHoldings(ctx, ids, &state); err != nil {
+		return state, err
+	}
 	return state, nil
 }
 
 func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entity.Card, sources []entity.CardSourceRecord) (CardMergeState, error) {
 	after := CardMergeState{References: map[string]int64{}}
+	if err := r.mergeHoldings(ctx, survivor.ID, retired.ID); err != nil {
+		return after, err
+	}
+	if err := r.loadHoldings(ctx, []uuid.UUID{survivor.ID}, &after); err != nil {
+		return after, err
+	}
 	for i := range sources {
 		source := &sources[i]
 		if source.CardID != nil && *source.CardID == retired.ID {
@@ -135,4 +147,59 @@ func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entit
 	}
 	after.Cards, after.Sources = []entity.Card{survivor}, sources
 	return after, nil
+}
+
+// Holdings stay in repair evidence and the fingerprint, never in the Admin response.
+func (r *cardMergeRepository) loadHoldings(ctx context.Context, ids []uuid.UUID, state *CardMergeState) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	for _, rows := range []any{&state.Inventory, &state.Slots, &state.Wishlist} {
+		if err := db.Where("card_id IN ?", ids).Order("id").Find(rows).Error; err != nil {
+			return ungerr.Wrap(err, "reading merge holdings evidence")
+		}
+	}
+	state.References["inventory_entries"] = int64(len(state.Inventory))
+	state.References["binder_slots"] = int64(len(state.Slots))
+	state.References["wishlist_items"] = int64(len(state.Wishlist))
+	return nil
+}
+
+func (r *cardMergeRepository) mergeHoldings(ctx context.Context, survivor, retired uuid.UUID) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	// PostgreSQL sums in bigint and rejects an out-of-range integer cast; the whole merge rolls back.
+	if err := db.Exec(`INSERT INTO inventory_entries (collection_id, card_id, quantity)
+ SELECT collection_id, ?, sum(quantity)::integer FROM inventory_entries e
+ WHERE card_id IN ? AND NOT EXISTS (SELECT 1 FROM collection_layouts l WHERE l.collection_id = e.collection_id)
+ GROUP BY collection_id
+ ON CONFLICT (collection_id, card_id) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now()`, survivor, []uuid.UUID{survivor, retired}).Error; err != nil {
+		return ungerr.Wrap(err, "combining merge Inventory Entries")
+	}
+	if err := db.Exec(`UPDATE binder_slots SET card_id = ?, updated_at = now() WHERE card_id = ?`, survivor, retired).Error; err != nil {
+		return ungerr.Wrap(err, "moving merge binder Slots")
+	}
+	// Binder entries are a view of Slots, not extra copies to add to the Slot count.
+	if err := db.Exec(`INSERT INTO inventory_entries (collection_id, card_id, quantity)
+ SELECT collection_id, ?, count(*)::integer FROM binder_slots WHERE card_id = ? GROUP BY collection_id
+ ON CONFLICT (collection_id, card_id) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now()`, survivor, survivor).Error; err != nil {
+		return ungerr.Wrap(err, "deriving merge binder quantities")
+	}
+	if err := db.Exec(`DELETE FROM inventory_entries e WHERE card_id = ? OR (card_id = ?
+ AND EXISTS (SELECT 1 FROM collection_layouts l WHERE l.collection_id = e.collection_id)
+ AND NOT EXISTS (SELECT 1 FROM binder_slots s WHERE s.collection_id = e.collection_id AND s.card_id = ?))`, retired, survivor, survivor).Error; err != nil {
+		return ungerr.Wrap(err, "removing combined merge Inventory Entries")
+	}
+	if err := db.Exec(`INSERT INTO wishlist_items (profile_id, card_id, wanted_quantity)
+ SELECT profile_id, ?, sum(wanted_quantity)::integer FROM wishlist_items WHERE card_id IN ? GROUP BY profile_id
+ ON CONFLICT (profile_id, card_id) DO UPDATE SET wanted_quantity = EXCLUDED.wanted_quantity, updated_at = now()`, survivor, []uuid.UUID{survivor, retired}).Error; err != nil {
+		return ungerr.Wrap(err, "combining merge wishlist requests")
+	}
+	if err := db.Exec(`DELETE FROM wishlist_items WHERE card_id = ?`, retired).Error; err != nil {
+		return ungerr.Wrap(err, "removing combined merge wishlist requests")
+	}
+	return nil
 }

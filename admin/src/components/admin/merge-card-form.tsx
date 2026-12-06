@@ -98,8 +98,10 @@ export function MergeCardForm() {
           <FieldDescription>
             Merge only duplicate records of one printed design in the same Game,
             print edition and Expansion Set. A shared name, number or similar
-            image is not proof. Cards with user, scan or embedding references
-            cannot merge yet. Retired IDs will not redirect.
+            image is not proof. Collection quantities and wishlist requests add
+            together; binder Slots keep their locations. Trade, scan and
+            embedding references still block merging. Retired IDs will not
+            redirect.
           </FieldDescription>
           <Field>
             <FieldLabel htmlFor={`${id}-first`}>First Card ID</FieldLabel>

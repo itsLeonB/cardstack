@@ -175,7 +175,7 @@ func mergePlan(state repository.CardMergeState, req dto.CardMergeRequest) (entit
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if state.References[key] > 0 {
+		if state.References[key] > 0 && key != "inventory_entries" && key != "binder_slots" && key != "wishlist_items" {
 			reasons = append(reasons, "Unsupported references: "+key)
 		}
 	}
