@@ -61,6 +61,48 @@ function renderForm() {
   })
 }
 
+it("shows evidence impacts and defers paid work without blocking another pair", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body))
+      return json(
+        preview({
+          reference_counts: {
+            scan_feedback: 2,
+            card_embeddings: 3,
+            embedding_batch_cards: 2,
+          },
+          blocked_reasons:
+            request.card_b_id === collectorID
+              ? ["Paid embedding work is unfinished or unresolved"]
+              : [],
+        })
+      )
+    })
+  )
+  renderForm()
+  fireEvent.click(screen.getByRole("button", { name: "Preview merge" }))
+  await screen.findByText("Paid embedding work is unfinished or unresolved")
+  expect(
+    screen.getByText(/Scan feedback keeps its owners and private photo links/)
+  ).toBeTruthy()
+  expect(
+    screen.getByText(/Valid embeddings keep their image and model/)
+  ).toBeTruthy()
+  expect(screen.getByText("scan feedback")).toBeTruthy()
+  expect(screen.getByText("embedding batch cards")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Confirm merge" })).toBeNull()
+  fireEvent.change(screen.getByLabelText("Second Card ID"), {
+    target: { value: "01900000-0000-7000-8000-000000000003" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Preview merge" }))
+  await screen.findByRole("button", { name: "Confirm merge" })
+  expect(
+    screen.queryByText("Paid embedding work is unfinished or unresolved")
+  ).toBeNull()
+})
+
 it("requires a new preview after a stale confirmation and keeps the entered IDs", async () => {
   vi.stubGlobal(
     "fetch",

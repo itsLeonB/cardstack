@@ -433,7 +433,7 @@ func TestAdminCards_DeleteRemovesRowObjectEmbeddingsAndBatchMembership(t *testin
 	api.storeEmbedding(t, kept.Data.ID, api.model, axisVector(0))
 	batch := entity.EmbeddingBatch{JobName: "job-" + uuid.NewString(), Model: api.model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
 	require.NoError(t, api.db.Create(&batch).Error)
-	require.NoError(t, api.db.Create(&[]entity.EmbeddingBatchCard{{BatchID: batch.ID, CardID: card.Data.ID}, {BatchID: batch.ID, CardID: kept.Data.ID}}).Error)
+	require.NoError(t, api.db.Create(&[]entity.EmbeddingBatchCard{{BatchID: batch.ID, CardID: card.Data.ID, RequestCardID: card.Data.ID}, {BatchID: batch.ID, CardID: kept.Data.ID, RequestCardID: kept.Data.ID}}).Error)
 	api.store.EXPECT().Delete(mock.Anything, "cards/"+card.Data.ID.String()).Return(nil).Once()
 	api.store.EXPECT().Delete(mock.Anything, "cards/fixture/"+card.Data.ID.String()).Return(nil).Once()
 

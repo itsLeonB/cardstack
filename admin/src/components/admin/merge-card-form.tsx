@@ -99,9 +99,9 @@ export function MergeCardForm() {
             Merge only duplicate records of one printed design in the same Game,
             print edition and Expansion Set. A shared name, number or similar
             image is not proof. Collection quantities and wishlist requests add
-            together; binder Slots keep their locations. Trade, scan and
-            embedding references still block merging. Retired IDs will not
-            redirect.
+            together; binder Slots keep their locations. Supported Trade
+            references follow the survivor. Unfinished paid embedding work
+            defers only the affected pair. Retired IDs will not redirect.
           </FieldDescription>
           <Field>
             <FieldLabel htmlFor={`${id}-first`}>First Card ID</FieldLabel>
@@ -210,6 +210,12 @@ export function MergeCardForm() {
           )}
           <details open>
             <summary>Reference impacts (counts only)</summary>
+            <p className="text-sm">
+              Scan feedback keeps its owners and private photo links. Valid
+              embeddings keep their image and model; unrelated catalog vectors
+              are removed. Completed batches keep their original requests,
+              images and results.
+            </p>
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
               {Object.entries(snapshot.reference_counts ?? {}).map(
                 ([name, count]) => (

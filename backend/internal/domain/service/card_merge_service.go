@@ -175,7 +175,13 @@ func mergePlan(state repository.CardMergeState, req dto.CardMergeRequest) (entit
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if state.References[key] > 0 && key != "inventory_entries" && key != "binder_slots" && key != "wishlist_items" && key != "trade_items" {
+		if key == "unfinished_embedding_batches" {
+			if state.References[key] > 0 {
+				reasons = append(reasons, "Paid embedding work is unfinished or unresolved")
+			}
+			continue
+		}
+		if state.References[key] > 0 && key != "inventory_entries" && key != "binder_slots" && key != "wishlist_items" && key != "trade_items" && key != "scan_feedback" && key != "card_embeddings" && key != "embedding_batches" && key != "embedding_batch_cards" {
 			reasons = append(reasons, "Unsupported references: "+key)
 		}
 	}

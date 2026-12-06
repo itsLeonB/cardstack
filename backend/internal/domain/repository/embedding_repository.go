@@ -311,7 +311,7 @@ func (r *embeddingRepository) CreateBatch(ctx context.Context, batch *entity.Emb
 		}
 		links := make([]entity.EmbeddingBatchCard, len(cardIDs))
 		for i, id := range cardIDs {
-			links[i] = entity.EmbeddingBatchCard{BatchID: batch.ID, CardID: id, ImageVersion: batch.ImageVersions[id.String()]}
+			links[i] = entity.EmbeddingBatchCard{BatchID: batch.ID, CardID: id, RequestCardID: id, ImageVersion: batch.ImageVersions[id.String()]}
 		}
 		return tx.Create(&links).Error
 	})
@@ -349,7 +349,7 @@ func (r *embeddingRepository) ListBatchCardIDs(ctx context.Context, batchID uuid
 	err = db.
 		Model(&entity.EmbeddingBatchCard{}).
 		Where("batch_id = ?", batchID).
-		Pluck("card_id", &cardIDs).
+		Pluck("request_card_id", &cardIDs).
 		Error
 	if err != nil {
 		return nil, ungerr.Wrap(err, "listing embedding batch cards")

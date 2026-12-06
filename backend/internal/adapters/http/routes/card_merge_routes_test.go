@@ -28,6 +28,38 @@ func mergePair(t *testing.T, api testAPI, c adminCatalog) (entity.Card, entity.C
 	return api.cardRow(t, first.Data.ID), api.cardRow(t, second.Data.ID)
 }
 
+func TestCardMerge_PreservesFeedbackAndPrivatePhotoAssociations(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	owner, profile := feedbackCaller(t, api)
+	collection := feedbackCollection(t, api, owner)
+	key := profile + "/" + uuid.NewString() + ".jpg"
+	expectJPEG(api, key)
+	row := withCard(cardScanRow(collection, "switched"), b.ID, 1, "top")
+	row["imageKey"] = key
+	row["detection"] = map[string]any{"confident": false, "empty": false, "candidates": []any{map[string]any{"card": map[string]any{"id": strings.ToUpper(b.ID.String())}, "score": 0.8}}}
+	response := api.Post("/scan/feedback", bearer(owner), feedbackBatch(row))
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	var before entity.ScanFeedback
+	require.NoError(t, api.db.First(&before, "card_id = ?", b.ID).Error)
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	require.Empty(t, preview.BlockedReasons)
+	assert.Equal(t, int64(1), preview.ReferenceCounts["scan_feedback"])
+	assert.NotContains(t, string(mustJSON(t, preview)), profile)
+	assert.NotContains(t, string(mustJSON(t, preview)), key)
+	response = api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var after entity.ScanFeedback
+	require.NoError(t, api.db.First(&after, "id = ?", before.ID).Error)
+	assert.Equal(t, &a.ID, after.CardID)
+	assert.NotContains(t, strings.ToLower(string(after.Detection)), b.ID.String())
+	assert.Contains(t, string(after.Detection), a.ID.String())
+	before.CardID, before.Detection = after.CardID, after.Detection
+	assert.Equal(t, before, after, "owner, Collection, photo, scores and review fields stay unchanged")
+}
+
 func TestCardMerge_CombinesHoldingsAndPreservesSlots(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
@@ -675,11 +707,11 @@ func TestCardMerge_PreservesProtectedMetadataImagesAndRepairEvidence(t *testing.
 	}
 }
 
-func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
+func TestCardMerge_DefersUnfinishedPaidWorkOnEitherCard(t *testing.T) {
 	api := catalogTestAPI(t)
 	owner, profile := feedbackCaller(t, api)
 	collection := feedbackCollection(t, api, owner)
-	for _, kind := range []string{"scan_feedback", "scan_detection", "card_embeddings", "batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work"} {
+	for _, kind := range []string{"batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work", "collected_without_application"} {
 		for _, side := range []string{"survivor", "retired"} {
 			t.Run(kind+"/"+side, func(t *testing.T) {
 				c := api.seedAdminCatalog(t)
@@ -693,53 +725,29 @@ func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
 				require.NoError(t, api.db.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: card.ID, WantedQuantity: 2}).Error)
 				original := previewMerge(t, api, c, body)
 				require.Empty(t, original.BlockedReasons)
-				var model any
+				batch := entity.EmbeddingBatch{JobName: "merge-" + uuid.NewString(), Model: api.model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
 				switch kind {
-				case "scan_feedback":
-					response := api.Post("/scan/feedback", bearer(owner), feedbackBatch(withCard(cardScanRow(collection, "confirmed"), card.ID, 1, "top")))
-					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
-				case "scan_detection":
-					row := cardScanRow(collection, "unidentified")
-					row["detection"] = map[string]any{"confident": false, "empty": false, "candidates": []any{map[string]any{"card": map[string]any{"id": strings.ToUpper(card.ID.String())}, "score": 0.8}}}
-					response := api.Post("/scan/feedback", bearer(owner), feedbackBatch(row))
-					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
-				case "card_embeddings":
-					api.storeEmbedding(t, card.ID, api.model, axisVector(0))
-				default:
-					batch := entity.EmbeddingBatch{JobName: "merge-" + uuid.NewString(), Model: api.model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
-					switch kind {
-					case "batch_manifest":
-						batch.Manifest = map[string]entity.EmbeddingBatchImage{card.ID.String(): {Key: card.ImageKey}}
-					case "batch_versions":
-						batch.ImageVersions = map[string]string{card.ID.String(): "paid-version"}
-					case "batch_outcomes":
-						batch.Outcomes = map[string]string{card.ID.String(): "pending"}
-					case "unknown_paid_work":
-						batch.State = "uncertain"
-					}
-					require.NoError(t, api.db.Create(&batch).Error)
-					t.Cleanup(func() { require.NoError(t, api.db.Delete(&batch).Error) })
-					if kind == "batch_member" {
-						model = &entity.EmbeddingBatchCard{BatchID: batch.ID, CardID: card.ID}
-					}
+				case "batch_manifest":
+					batch.Manifest = map[string]entity.EmbeddingBatchImage{card.ID.String(): {Key: card.ImageKey}}
+				case "batch_versions":
+					batch.ImageVersions = map[string]string{card.ID.String(): "paid-version"}
+				case "batch_outcomes":
+					batch.Outcomes = map[string]string{card.ID.String(): "pending"}
+				case "unknown_paid_work":
+					batch.State = "uncertain"
+				case "collected_without_application":
+					now := time.Now()
+					batch.State, batch.CollectedAt = entity.EmbeddingBatchCollected, &now
+					batch.Manifest = map[string]entity.EmbeddingBatchImage{card.ID.String(): {Key: card.ImageKey}}
 				}
-				if model != nil {
-					require.NoError(t, api.db.Create(model).Error)
+				require.NoError(t, api.db.Create(&batch).Error)
+				t.Cleanup(func() { require.NoError(t, api.db.Delete(&batch).Error) })
+				if kind == "batch_member" {
+					require.NoError(t, api.db.Create(&entity.EmbeddingBatchCard{BatchID: batch.ID, CardID: card.ID, RequestCardID: card.ID}).Error)
 				}
-				a, b = api.cardRow(t, a.ID), api.cardRow(t, b.ID)
 				blocked := previewMerge(t, api, c, body)
-				require.NotEmpty(t, blocked.BlockedReasons)
-				key := kind
-				if strings.HasPrefix(kind, "batch_") || kind == "unknown_paid_work" {
-					key = "embedding_batches"
-					if kind == "batch_member" {
-						key = "embedding_batch_cards"
-					}
-				}
-				if kind == "scan_detection" {
-					key = "scan_feedback"
-				}
-				assert.Positive(t, blocked.ReferenceCounts[key])
+				assert.Contains(t, blocked.BlockedReasons, "Paid embedding work is unfinished or unresolved")
+				assert.Positive(t, blocked.ReferenceCounts["unfinished_embedding_batches"])
 				response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, blocked))
 				require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
 				stale := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, original))

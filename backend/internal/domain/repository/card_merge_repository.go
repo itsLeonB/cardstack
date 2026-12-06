@@ -20,6 +20,10 @@ type CardMergeState struct {
 	Wishlist   []entity.WishlistItem
 	TradeItems []entity.TradeItem
 	Trades     []entity.Trade
+	Feedback   []entity.ScanFeedback
+	Embeddings []entity.CardEmbedding
+	Batches    []entity.EmbeddingBatch
+	BatchCards []entity.EmbeddingBatchCard
 }
 
 type CardMergeRepository interface {
@@ -83,24 +87,9 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 	if err := db.Preload("Card").Where("card_id IN ? OR decision_card_id IN ? OR candidates @> ?::jsonb OR candidates @> ?::jsonb", ids, ids, candidateA, candidateB).Order("id").Find(&state.Sources).Error; err != nil {
 		return state, ungerr.Wrap(err, "reading merge source evidence")
 	}
-	for _, table := range []string{"card_embeddings", "embedding_batch_cards"} {
-		var count int64
-		if err := db.Table(table).Where("card_id IN ?", ids).Count(&count).Error; err != nil {
-			return state, ungerr.Wrap(err, "counting merge references")
-		}
-		state.References[table] = count
+	if err := r.loadEvidence(ctx, ids, &state); err != nil {
+		return state, err
 	}
-	// Detection candidates and reprints retain Card IDs even when the final choice is empty.
-	var feedback int64
-	if err := db.Raw(`SELECT count(*) FROM scan_feedback WHERE card_id IN ? OR detection::text ILIKE ? OR detection::text ILIKE ?`, ids, "%"+ids[0].String()+"%", "%"+ids[1].String()+"%").Scan(&feedback).Error; err != nil {
-		return state, ungerr.Wrap(err, "counting scan merge references")
-	}
-	state.References["scan_feedback"] = feedback
-	var batches int64
-	if err := db.Raw(`SELECT count(*) FROM embedding_batches WHERE jsonb_exists_any(manifest,ARRAY[?,?]) OR jsonb_exists_any(image_versions,ARRAY[?,?]) OR jsonb_exists_any(outcomes,ARRAY[?,?]) OR (state NOT IN ('collected','failed') AND manifest = '{}'::jsonb AND image_versions = '{}'::jsonb AND NOT EXISTS (SELECT 1 FROM embedding_batch_cards WHERE batch_id = embedding_batches.id))`, ids[0].String(), ids[1].String(), ids[0].String(), ids[1].String(), ids[0].String(), ids[1].String()).Scan(&batches).Error; err != nil {
-		return state, ungerr.Wrap(err, "counting paid merge work")
-	}
-	state.References["embedding_batches"] = batches
 	if err := r.loadHoldings(ctx, ids, &state); err != nil {
 		return state, err
 	}
@@ -112,6 +101,9 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 
 func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entity.Card, sources []entity.CardSourceRecord) (CardMergeState, error) {
 	after := CardMergeState{References: map[string]int64{}}
+	if err := r.mergeEvidence(ctx, survivor, retired); err != nil {
+		return after, err
+	}
 	if err := r.mergeHoldings(ctx, survivor.ID, retired.ID); err != nil {
 		return after, err
 	}
@@ -122,6 +114,9 @@ func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entit
 		return after, err
 	}
 	if err := r.loadTrades(ctx, []uuid.UUID{survivor.ID}, &after); err != nil {
+		return after, err
+	}
+	if err := r.loadEvidence(ctx, []uuid.UUID{survivor.ID}, &after); err != nil {
 		return after, err
 	}
 	for i := range sources {

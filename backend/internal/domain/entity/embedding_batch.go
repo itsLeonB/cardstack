@@ -49,11 +49,13 @@ type EmbeddingBatchImage struct {
 	EditRevision int64
 }
 
-// EmbeddingBatchCard links a card to the batch that embeds it.
+// EmbeddingBatchCard links a current Card to its immutable provider request key.
+// RequestCardID is historical, not a Card FK: two requests can now refer to one Card.
 type EmbeddingBatchCard struct {
-	BatchID      uuid.UUID `gorm:"type:uuid;primaryKey"`
-	CardID       uuid.UUID `gorm:"type:uuid;primaryKey"`
-	ImageVersion string    `gorm:"not null;default:''"`
+	BatchID       uuid.UUID `gorm:"type:uuid;primaryKey"`
+	CardID        uuid.UUID `gorm:"type:uuid;not null"`
+	RequestCardID uuid.UUID `gorm:"type:uuid;primaryKey"`
+	ImageVersion  string    `gorm:"not null;default:''"`
 }
 
 func (EmbeddingBatch) TableName() string { return "embedding_batches" }
