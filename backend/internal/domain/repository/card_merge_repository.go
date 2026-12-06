@@ -42,9 +42,13 @@ func (r *cardMergeRepository) Lock(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Stop Collection writers before their read phase; a Slot clear can otherwise reconcile a retired Card.
+	if err := db.Exec(`LOCK TABLE collections IN EXCLUSIVE MODE`).Error; err != nil {
+		return ungerr.Wrap(err, "locking merge Collections")
+	}
 	// JSON manifests and scan detections have no Card FK. Lock their writers too, before taking row locks.
 	// shortcut: brief table locks serialize catalog writes, use shared per-Card writer locks if merge volume grows.
-	if err := db.Exec(`LOCK TABLE expansion_sets, cards, card_source_records, collections, collection_layouts, binder_leaves, inventory_entries, binder_slots,
+	if err := db.Exec(`LOCK TABLE expansion_sets, cards, card_source_records, collection_layouts, binder_leaves, inventory_entries, binder_slots,
  wishlist_items, trade_items, scan_feedback, card_embeddings, embedding_batches, embedding_batch_cards,
  card_merge_repairs IN SHARE ROW EXCLUSIVE MODE`).Error; err != nil {
 		return ungerr.Wrap(err, "locking Card merge state")
@@ -73,7 +77,7 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 	if err := db.Preload("Card").Where("card_id IN ? OR decision_card_id IN ? OR candidates @> ?::jsonb OR candidates @> ?::jsonb", ids, ids, candidateA, candidateB).Order("id").Find(&state.Sources).Error; err != nil {
 		return state, ungerr.Wrap(err, "reading merge source evidence")
 	}
-	for _, table := range []string{"inventory_entries", "binder_slots", "wishlist_items", "trade_items", "card_embeddings", "embedding_batch_cards"} {
+	for _, table := range []string{"trade_items", "card_embeddings", "embedding_batch_cards"} {
 		var count int64
 		if err := db.Table(table).Where("card_id IN ?", ids).Count(&count).Error; err != nil {
 			return state, ungerr.Wrap(err, "counting merge references")
@@ -155,6 +159,7 @@ func (r *cardMergeRepository) loadHoldings(ctx context.Context, ids []uuid.UUID,
 	if err != nil {
 		return err
 	}
+	// crud.Specification cannot express the multi-Card IN filter.
 	for _, rows := range []any{&state.Inventory, &state.Slots, &state.Wishlist} {
 		if err := db.Where("card_id IN ?", ids).Order("id").Find(rows).Error; err != nil {
 			return ungerr.Wrap(err, "reading merge holdings evidence")

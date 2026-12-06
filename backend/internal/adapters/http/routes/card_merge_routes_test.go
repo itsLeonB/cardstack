@@ -16,6 +16,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func mergePair(t *testing.T, api testAPI, c adminCatalog) (entity.Card, entity.Card) {
@@ -526,6 +527,76 @@ func TestCardMerge_ConcurrentReferenceWritersCannotPassTheCheck(t *testing.T) {
 			assert.Equal(t, b, api.cardRow(t, b.ID))
 		})
 	}
+}
+
+func TestCardMerge_WaitsForBinderClearThatHasReadItsSlot(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	owner := api.newUserToken(t)
+	binder := newBinderCollection(t, api, owner)
+	createBinder(t, api, owner, binder, 1, 2, 1)
+	decodeBinderPage(t, placeCardAt(api, owner, binder, 1, 1, 1, a.ID))
+	decodeBinderPage(t, placeCardAt(api, owner, binder, 1, 1, 2, b.ID))
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	paused, resume := make(chan int, 1), make(chan struct{})
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(resume) }) })
+	// Pause the real clear after its reads, before PostgreSQL sees its first write.
+	require.NoError(t, api.db.Callback().Delete().Before("gorm:delete").Register("pause-merge-slot-clear", func(tx *gorm.DB) {
+		if tx.Statement.Table != "binder_slots" {
+			return
+		}
+		var pid int
+		if err := tx.Session(&gorm.Session{NewDB: true}).Raw("SELECT pg_backend_pid()").Scan(&pid).Error; err != nil {
+			tx.Error = err
+		}
+		paused <- pid
+		<-resume
+	}))
+	t.Cleanup(func() { assert.NoError(t, api.db.Callback().Delete().Remove("pause-merge-slot-clear")) })
+	cleared := make(chan *httptest.ResponseRecorder, 1)
+	go func() { cleared <- clearSlotAt(api, owner, binder, 1, 1, 2) }()
+	var writerPID int
+	select {
+	case writerPID = <-paused:
+	case <-time.After(3 * time.Second):
+		t.Fatal("binder clear did not reach its first write")
+	}
+	require.Positive(t, writerPID)
+	result := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		result <- api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	}()
+	var response *httptest.ResponseRecorder
+	require.Eventually(t, func() bool {
+		select {
+		case response = <-result:
+			return true
+		default:
+		}
+		var waiting int64
+		require.NoError(t, api.db.Raw("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", writerPID).Scan(&waiting).Error)
+		return waiting > 0
+	}, 3*time.Second, 10*time.Millisecond)
+	release.Do(func() { close(resume) })
+	clearResponse := <-cleared
+	require.Equal(t, http.StatusOK, clearResponse.Code, clearResponse.Body.String())
+	if response == nil {
+		response = <-result
+	}
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	assert.Equal(t, 1, masterQuantity(t, api, owner, a.ID))
+	assert.Zero(t, masterQuantity(t, api, owner, b.ID))
+	assert.Equal(t, a, api.cardRow(t, a.ID))
+	assert.Equal(t, b, api.cardRow(t, b.ID))
+	preview = previewMerge(t, api, c, body)
+	response = api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, 1, masterQuantity(t, api, owner, a.ID))
+	page := getPage(t, api, owner, binder, 1)
+	assert.Equal(t, "empty", page.Data.Slots[1].State)
 }
 
 func TestCardMerge_PreservesProtectedMetadataImagesAndRepairEvidence(t *testing.T) {
