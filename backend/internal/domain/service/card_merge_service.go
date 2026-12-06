@@ -175,8 +175,24 @@ func mergePlan(state repository.CardMergeState, req dto.CardMergeRequest) (entit
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if state.References[key] > 0 && key != "inventory_entries" && key != "binder_slots" && key != "wishlist_items" {
+		if state.References[key] > 0 && key != "inventory_entries" && key != "binder_slots" && key != "wishlist_items" && key != "trade_items" {
 			reasons = append(reasons, "Unsupported references: "+key)
+		}
+	}
+	type tradeOfferKey struct {
+		tradeID, collectionID uuid.UUID
+		side                  int
+	}
+	quantities := make(map[tradeOfferKey]int64)
+	for _, item := range state.TradeItems {
+		if item.SourceCollectionID == nil {
+			continue
+		}
+		key := tradeOfferKey{item.TradeID, *item.SourceCollectionID, item.Side}
+		quantities[key] += int64(item.Quantity)
+		if quantities[key] > 2147483647 {
+			reasons = append(reasons, "Trade quantities exceed the supported range")
+			break
 		}
 	}
 	for _, source := range state.Sources {

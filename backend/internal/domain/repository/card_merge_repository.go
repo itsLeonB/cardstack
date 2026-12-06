@@ -18,6 +18,8 @@ type CardMergeState struct {
 	Inventory  []entity.InventoryEntry
 	Slots      []entity.BinderSlot
 	Wishlist   []entity.WishlistItem
+	TradeItems []entity.TradeItem
+	Trades     []entity.Trade
 }
 
 type CardMergeRepository interface {
@@ -41,6 +43,10 @@ func (r *cardMergeRepository) Lock(ctx context.Context) error {
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
 		return err
+	}
+	// Trade execution locks its Trade before reading holdings. Stop it before taking Collection locks.
+	if err := db.Exec(`LOCK TABLE trades IN EXCLUSIVE MODE`).Error; err != nil {
+		return ungerr.Wrap(err, "locking merge Trades")
 	}
 	// Stop Collection writers before their read phase; a Slot clear can otherwise reconcile a retired Card.
 	if err := db.Exec(`LOCK TABLE collections IN EXCLUSIVE MODE`).Error; err != nil {
@@ -77,7 +83,7 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 	if err := db.Preload("Card").Where("card_id IN ? OR decision_card_id IN ? OR candidates @> ?::jsonb OR candidates @> ?::jsonb", ids, ids, candidateA, candidateB).Order("id").Find(&state.Sources).Error; err != nil {
 		return state, ungerr.Wrap(err, "reading merge source evidence")
 	}
-	for _, table := range []string{"trade_items", "card_embeddings", "embedding_batch_cards"} {
+	for _, table := range []string{"card_embeddings", "embedding_batch_cards"} {
 		var count int64
 		if err := db.Table(table).Where("card_id IN ?", ids).Count(&count).Error; err != nil {
 			return state, ungerr.Wrap(err, "counting merge references")
@@ -98,6 +104,9 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 	if err := r.loadHoldings(ctx, ids, &state); err != nil {
 		return state, err
 	}
+	if err := r.loadTrades(ctx, ids, &state); err != nil {
+		return state, err
+	}
 	return state, nil
 }
 
@@ -106,7 +115,13 @@ func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entit
 	if err := r.mergeHoldings(ctx, survivor.ID, retired.ID); err != nil {
 		return after, err
 	}
+	if err := r.mergeTrades(ctx, survivor.ID, retired.ID); err != nil {
+		return after, err
+	}
 	if err := r.loadHoldings(ctx, []uuid.UUID{survivor.ID}, &after); err != nil {
+		return after, err
+	}
+	if err := r.loadTrades(ctx, []uuid.UUID{survivor.ID}, &after); err != nil {
 		return after, err
 	}
 	for i := range sources {
@@ -205,6 +220,43 @@ func (r *cardMergeRepository) mergeHoldings(ctx context.Context, survivor, retir
 	}
 	if err := db.Exec(`DELETE FROM wishlist_items WHERE card_id = ?`, retired).Error; err != nil {
 		return ungerr.Wrap(err, "removing combined merge wishlist requests")
+	}
+	return nil
+}
+
+func (r *cardMergeRepository) loadTrades(ctx context.Context, ids []uuid.UUID, state *CardMergeState) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	if err := db.Where("card_id IN ?", ids).Order("id").Find(&state.TradeItems).Error; err != nil {
+		return ungerr.Wrap(err, "reading merge Trade items")
+	}
+	if err := db.Where("id IN (SELECT trade_id FROM trade_items WHERE card_id IN ?)", ids).Order("id").Find(&state.Trades).Error; err != nil {
+		return ungerr.Wrap(err, "reading merge Trades")
+	}
+	state.References["trade_items"] = int64(len(state.TradeItems))
+	return nil
+}
+
+func (r *cardMergeRepository) mergeTrades(ctx context.Context, survivor, retired uuid.UUID) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	// Only equal, non-null source Collections collide; preserve unknown sources as separate offers.
+	if err := db.Exec(`UPDATE trade_items s SET quantity = (s.quantity::bigint + r.quantity)::integer, updated_at = now()
+ FROM trade_items r WHERE s.card_id = ? AND r.card_id = ? AND s.trade_id = r.trade_id
+ AND s.side = r.side AND s.source_collection_id = r.source_collection_id`, survivor, retired).Error; err != nil {
+		return ungerr.Wrap(err, "combining merge Trade quantities")
+	}
+	if err := db.Exec(`DELETE FROM trade_items r USING trade_items s
+ WHERE r.card_id = ? AND s.card_id = ? AND r.trade_id = s.trade_id
+ AND r.side = s.side AND r.source_collection_id = s.source_collection_id`, retired, survivor).Error; err != nil {
+		return ungerr.Wrap(err, "removing combined merge Trade items")
+	}
+	if err := db.Exec(`UPDATE trade_items SET card_id = ?, updated_at = now() WHERE card_id = ?`, survivor, retired).Error; err != nil {
+		return ungerr.Wrap(err, "moving merge Trade references")
 	}
 	return nil
 }

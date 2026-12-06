@@ -679,7 +679,7 @@ func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
 	api := catalogTestAPI(t)
 	owner, profile := feedbackCaller(t, api)
 	collection := feedbackCollection(t, api, owner)
-	for _, kind := range []string{"trade_items", "scan_feedback", "scan_detection", "card_embeddings", "batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work"} {
+	for _, kind := range []string{"scan_feedback", "scan_detection", "card_embeddings", "batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work"} {
 		for _, side := range []string{"survivor", "retired"} {
 			t.Run(kind+"/"+side, func(t *testing.T) {
 				c := api.seedAdminCatalog(t)
@@ -695,11 +695,6 @@ func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
 				require.Empty(t, original.BlockedReasons)
 				var model any
 				switch kind {
-				case "trade_items":
-					slug := createTrade(t, api, owner)
-					var trade entity.Trade
-					require.NoError(t, api.db.Where("slug = ?", slug).First(&trade).Error)
-					model = &entity.TradeItem{TradeID: trade.ID, Side: 0, CardID: card.ID, Quantity: 2}
 				case "scan_feedback":
 					response := api.Post("/scan/feedback", bearer(owner), feedbackBatch(withCard(cardScanRow(collection, "confirmed"), card.ID, 1, "top")))
 					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
