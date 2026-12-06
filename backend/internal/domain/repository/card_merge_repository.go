@@ -229,6 +229,7 @@ func (r *cardMergeRepository) loadTrades(ctx context.Context, ids []uuid.UUID, s
 	if err != nil {
 		return err
 	}
+	// crud.Specification cannot express the multi-Card IN filter or its related Trade selection.
 	if err := db.Where("card_id IN ?", ids).Order("id").Find(&state.TradeItems).Error; err != nil {
 		return ungerr.Wrap(err, "reading merge Trade items")
 	}
