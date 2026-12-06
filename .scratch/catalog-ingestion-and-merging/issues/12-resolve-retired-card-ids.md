@@ -4,7 +4,9 @@
 
 **Blocked by:** 01: Open Cards by ID.
 
-**Status:** ready-for-agent
+**Status:** wontfix
+
+**Decision:** Saved Card-ID links do not exist in production yet, so retired-ID compatibility is not needed. Do not add an alias table or retired-ID resolution. Card Merge work must still move stored holdings, wishlist, binder, Trade and feedback references to the surviving Card safely.
 
 **Spec coverage:** User stories 66, 68, 71 from Source-aware Card ingestion and safe duplicate merging. Follow ADR-0030 and ADR-0031.
 
