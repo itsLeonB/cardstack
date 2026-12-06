@@ -120,6 +120,8 @@ Use Collector images as fallback while keeping confirmed Asia metadata and exist
 
 ## Implementation Decisions
 
+**Current scope decision:** Issue 12 is `wontfix`: no retired-ID alias table or lookup. The operator confirmed this exclusion for issue 17. This supersedes retired-ID compatibility requirements below; Card Merge must still move every stored reference safely.
+
 ### Domain and module ownership
 
 - Follow the approved Card, Card Source Record, Card Match Review, Card Merge and Final Card definitions, with ADR-0030 and ADR-0031 as the accepted design decisions. They describe intended behavior, not already-implemented functionality.
