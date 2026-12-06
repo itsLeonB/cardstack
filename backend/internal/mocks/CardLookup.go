@@ -5,7 +5,6 @@ package mocks
 import (
 	context "context"
 
-	dto "github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	mock "github.com/stretchr/testify/mock"
 
 	uuid "github.com/google/uuid"
@@ -124,65 +123,6 @@ func (_c *MockCardLookup_RequireCard_Call) Return(_a0 error) *MockCardLookup_Req
 }
 
 func (_c *MockCardLookup_RequireCard_Call) RunAndReturn(run func(context.Context, uuid.UUID) error) *MockCardLookup_RequireCard_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ResolveID provides a mock function with given fields: ctx, req
-func (_m *MockCardLookup) ResolveID(ctx context.Context, req dto.CardIDLookup) (uuid.UUID, error) {
-	ret := _m.Called(ctx, req)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ResolveID")
-	}
-
-	var r0 uuid.UUID
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, dto.CardIDLookup) (uuid.UUID, error)); ok {
-		return rf(ctx, req)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, dto.CardIDLookup) uuid.UUID); ok {
-		r0 = rf(ctx, req)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(uuid.UUID)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, dto.CardIDLookup) error); ok {
-		r1 = rf(ctx, req)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockCardLookup_ResolveID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResolveID'
-type MockCardLookup_ResolveID_Call struct {
-	*mock.Call
-}
-
-// ResolveID is a helper method to define mock.On call
-//   - ctx context.Context
-//   - req dto.CardIDLookup
-func (_e *MockCardLookup_Expecter) ResolveID(ctx interface{}, req interface{}) *MockCardLookup_ResolveID_Call {
-	return &MockCardLookup_ResolveID_Call{Call: _e.mock.On("ResolveID", ctx, req)}
-}
-
-func (_c *MockCardLookup_ResolveID_Call) Run(run func(ctx context.Context, req dto.CardIDLookup)) *MockCardLookup_ResolveID_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(dto.CardIDLookup))
-	})
-	return _c
-}
-
-func (_c *MockCardLookup_ResolveID_Call) Return(_a0 uuid.UUID, _a1 error) *MockCardLookup_ResolveID_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockCardLookup_ResolveID_Call) RunAndReturn(run func(context.Context, dto.CardIDLookup) (uuid.UUID, error)) *MockCardLookup_ResolveID_Call {
 	_c.Call.Return(run)
 	return _c
 }

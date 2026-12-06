@@ -158,11 +158,7 @@ function stubApi(wishlist = new Map<string, number>()) {
           const cardId = url.searchParams.get("cardId")
           if (cardId) {
             return json(200, {
-              data: [
-                cardOf(
-                  Number(cardId.replace(/^retired-/, "").replace("card-", ""))
-                ),
-              ],
+              data: [cardOf(Number(cardId.replace("card-", "")))],
               meta: { total: 1, page: 1, limit: 1 },
             })
           }

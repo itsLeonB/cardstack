@@ -38,7 +38,6 @@ func ProvideScanFeedbackService(ds *DataSources, store ScanPhotoStore) service.S
 		crud.NewTransactor(ds.Gorm),
 		catalogrepository.NewCollectionRepository(crud.NewRepository[entity.Collection](ds.Gorm)),
 		crud.NewRepository[entity.ScanFeedback](ds.Gorm),
-		service.NewCardLookup(catalogrepository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm))),
 		store,
 	)
 }

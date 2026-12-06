@@ -372,7 +372,7 @@ func visibleCards(query *gorm.DB, includeUnpublished bool) *gorm.DB {
 // to that base set.
 func applyCardFilters(query *gorm.DB, filter CardFilter) *gorm.DB {
 	if len(filter.CardIDs) > 0 {
-		query = query.Where("(cards.id IN ? OR cards.id IN (SELECT card_id FROM card_id_aliases WHERE retired_id IN ?))", filter.CardIDs, filter.CardIDs)
+		query = query.Where("cards.id IN ?", filter.CardIDs)
 	}
 	if filter.Name != "" {
 		query = query.Where("cards.name ILIKE ?", "%"+likeEscaper.Replace(filter.Name)+"%")

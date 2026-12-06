@@ -22,23 +22,18 @@ type CardImageService interface {
 }
 type cardImageService struct {
 	tx      crud.Transactor
-	cards   repository.CardRepository
+	cards   crud.Repository[entity.Card]
 	host    CardImageHost
 	sources repository.CardSourceRepository
 }
 
-func NewCardImageService(tx crud.Transactor, cards repository.CardRepository, host CardImageHost, sources repository.CardSourceRepository) CardImageService {
+func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost, sources repository.CardSourceRepository) CardImageService {
 	return &cardImageService{tx, cards, host, sources}
 }
 func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh) (dto.CardImageResult, error) {
 	if req.CardID == uuid.Nil {
 		return dto.CardImageResult{State: "skipped", Warning: "Card is no longer available."}, nil
 	}
-	cardID, err := s.cards.ResolveID(ctx, req.CardID)
-	if err != nil {
-		return dto.CardImageResult{}, err
-	}
-	req.CardID = cardID
 	records, err := s.sources.ListForCard(ctx, req.CardID)
 	if err != nil {
 		return dto.CardImageResult{}, err

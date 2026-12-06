@@ -72,7 +72,7 @@ type tradeService struct {
 	collections repository.CollectionRepository
 	inventory   repository.InventoryRepository
 	transfers   inventoryTransfer
-	cards       CardLookup
+	cards       crud.Repository[entity.Card]
 	profiles    crud.Repository[entity.UserProfile]
 	images      mapper.ImageHost
 }
@@ -83,7 +83,7 @@ func NewTradeService(
 	collections repository.CollectionRepository,
 	inventory repository.InventoryRepository,
 	transfers inventoryTransfer,
-	cards CardLookup,
+	cards crud.Repository[entity.Card],
 	profiles crud.Repository[entity.UserProfile],
 	images mapper.ImageHost,
 ) TradeService {
@@ -333,11 +333,6 @@ func (s *tradeService) Join(ctx context.Context, req dto.TradeJoinRequest) (dto.
 }
 
 func (s *tradeService) AddItem(ctx context.Context, req dto.TradeItemRequest) (dto.TradeView, error) {
-	cardID, resolveErr := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
-	if resolveErr != nil {
-		return dto.TradeView{}, resolveErr
-	}
-	req.CardID = cardID
 	if req.CardID == uuid.Nil {
 		return dto.TradeView{}, ungerr.NotFoundError("card not found")
 	}
@@ -368,8 +363,12 @@ func (s *tradeService) AddItem(ctx context.Context, req dto.TradeItemRequest) (d
 		if source.TradeID != nil {
 			return ungerr.ConflictError("trade inbox cannot be offered")
 		}
-		if err := s.cards.RequireCard(ctx, req.CardID); err != nil {
+		card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: req.CardID}}})
+		if err != nil {
 			return err
+		}
+		if card.IsZero() {
+			return ungerr.NotFoundError("card not found")
 		}
 		collectionID := req.SourceCollectionID
 		return s.trades.AddItem(ctx, entity.TradeItem{TradeID: trade.ID, Side: side, CardID: req.CardID, SourceCollectionID: &collectionID, Quantity: req.Quantity})

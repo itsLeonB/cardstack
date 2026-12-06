@@ -545,13 +545,6 @@ func sourceReviewVersion(records []entity.CardSourceRecord, cards []entity.Card)
 }
 
 func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceResolution) (dto.CardSourceRecord, error) {
-	if req.CardID != nil {
-		id, err := s.cards.ResolveID(ctx, *req.CardID)
-		if err != nil {
-			return dto.CardSourceRecord{}, err
-		}
-		req.CardID = &id
-	}
 	var out dto.CardSourceRecord
 	if req.ID == uuid.Nil || req.ExpansionSetID == uuid.Nil || req.ReviewVersion == "" || (req.Decision != "same" && req.Decision != "different" && req.Decision != "pending" && req.Decision != "reopen") || (req.Decision == "same" && (req.CardID == nil || *req.CardID == uuid.Nil)) || (req.Decision != "same" && req.CardID != nil) {
 		return out, ungerr.ValidationError("Choose same, different, pending or reopen with current source evidence")

@@ -87,10 +87,6 @@ func (s *binderSlotService) WriteSlot(ctx context.Context, req dto.BinderSlotWri
 			return err
 		}
 		if req.State == dto.BinderSlotCard {
-			req.CardID, err = s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
-			if err != nil {
-				return err
-			}
 			if err := s.cards.RequireCard(ctx, req.CardID); err != nil {
 				return err
 			}
@@ -101,11 +97,6 @@ func (s *binderSlotService) WriteSlot(ctx context.Context, req dto.BinderSlotWri
 }
 
 func (s *binderSlotService) ClearQuantity(ctx context.Context, req dto.BinderCardsClearQuantity) error {
-	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardID})
-	if err != nil {
-		return err
-	}
-	req.CardID = cardID
 	if req.Quantity <= 0 {
 		return ungerr.BadRequestError(quantityNotPositiveMsg)
 	}
@@ -133,14 +124,6 @@ func (s *binderSlotService) ClearQuantity(ctx context.Context, req dto.BinderCar
 }
 
 func (s *binderSlotService) ClearCards(ctx context.Context, req dto.BinderCardsClear) error {
-	req.CardIDs = append([]uuid.UUID(nil), req.CardIDs...)
-	for i := range req.CardIDs {
-		id, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.CardIDs[i]})
-		if err != nil {
-			return err
-		}
-		req.CardIDs[i] = id
-	}
 	return s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		c, layout, err := s.lockBinder(ctx, req.ProfileID, req.CollectionID)
 		if err != nil {
@@ -282,14 +265,6 @@ func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageR
 }
 
 func (s *binderSlotService) PlaceCards(ctx context.Context, req dto.BinderPlacementRequest) ([]dto.BinderPlacementResult, error) {
-	req.Items = append([]dto.BinderPlacementItem(nil), req.Items...)
-	for i := range req.Items {
-		id, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: req.Items[i].CardID})
-		if err != nil {
-			return nil, err
-		}
-		req.Items[i].CardID = id
-	}
 	seen := make(map[uuid.UUID]struct{}, len(req.Items))
 	for _, item := range req.Items {
 		if item.Quantity < 1 {
@@ -493,11 +468,6 @@ func (s *binderSlotService) storedSlotState(ctx context.Context, want dto.Binder
 		return want.State, nil, "", nil
 	}
 
-	cardID, err := s.cards.ResolveID(ctx, dto.CardIDLookup{ID: want.CardID})
-	if err != nil {
-		return "", nil, "", err
-	}
-	want.CardID = cardID
 	exists, looked := known[want.CardID]
 	if !looked {
 		var err error
@@ -511,6 +481,7 @@ func (s *binderSlotService) storedSlotState(ctx context.Context, want dto.Binder
 		return dto.BinderSlotUnidentified, nil, dto.BinderSlotReasonUnknownCard, nil
 	}
 
+	cardID := want.CardID
 	return dto.BinderSlotCard, &cardID, "", nil
 }
 

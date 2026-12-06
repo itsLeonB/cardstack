@@ -1,4 +1,4 @@
-import { createFileRoute, redirect, useLocation } from "@tanstack/react-router"
+import { createFileRoute, useLocation } from "@tanstack/react-router"
 import { pageHead } from "@/lib/site"
 import {
   getSearchCatalogCardsQueryOptions,
@@ -22,13 +22,6 @@ export const Route = createFileRoute("/catalog/cards/$cardId")({
     )
     const card = response.status === 200 ? response.data.data?.[0] : undefined
     if (response.status === 200 && !card) throw notFoundResource("Card")
-    if (card && card.id !== params.cardId) {
-      throw redirect({
-        to: "/catalog/cards/$cardId",
-        params: { cardId: card.id },
-        replace: true,
-      })
-    }
     return card?.name
   },
   head: ({ loaderData }) => pageHead(loaderData ?? "Card"),

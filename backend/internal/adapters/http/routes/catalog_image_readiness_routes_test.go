@@ -88,7 +88,7 @@ func TestCatalogImageReadinessKeepsFallbackUntilAsiaHostingSucceeds(t *testing.T
 	host := pokemonasia.NewIngester(api.db, api.store)
 	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	// Source-limited ingestion must not gain Collector access from the shared image policy.
-	_, err = service.NewCardImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: saved.Card.ID, Source: entity.SourcePokemonAsia})
+	_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: saved.Card.ID, Source: entity.SourcePokemonAsia})
 	require.NoError(t, err)
 	require.Empty(t, api.cardRow(t, saved.Card.ID).ImageKey)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", collectorBody).Return(nil).Once()

@@ -40,7 +40,6 @@ func newCardAdminFixture(t *testing.T) cardAdminFixture {
 		set: entity.ExpansionSet{BaseEntity: baseEntity(uuid.New()), GameID: uuid.New(), Code: "SM-P"},
 	}
 	f.cards = mocks.NewMockCardRepository(t)
-	f.cards.EXPECT().ResolveID(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id uuid.UUID) (uuid.UUID, error) { return id, nil }).Maybe()
 	f.sets = mocks.NewMockRepository[entity.ExpansionSet](t)
 	f.rarities = mocks.NewMockRepository[entity.Rarity](t)
 	f.entries = mocks.NewMockRepository[entity.InventoryEntry](t)

@@ -9,7 +9,6 @@ import {
   chunked,
   useDraftCards,
 } from "./use-draft-cards"
-import { getSearchCatalogCardsQueryOptions } from "@/generated/endpoints/catalog/catalog"
 import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import {
   bulkUpdateCollectionEntries,
@@ -38,10 +37,6 @@ export interface ReviewRowData {
   cardId: string
   /** The quantities of this Card's Scans, added together. */
   quantity: number
-}
-
-interface ResolvedReviewRow extends ReviewRowData {
-  originals: ReviewRowData[]
 }
 
 /** Why the Collection declined a Card's copies: the message to show, and the reason code, which a binder gives. */
@@ -147,15 +142,12 @@ export function ReviewStep({
 
   // A placement is not idempotent: each copy takes an empty Slot, so a retry
   // after a lost answer would take more. Chunks fill `progress` as they answer.
-  async function placeInBinder(
-    progress: CommitProgress,
-    resolved: ResolvedReviewRow[]
-  ) {
-    const items = resolved.map(({ cardId, quantity }) => ({ cardId, quantity }))
-    for (let i = 0; i < items.length; i += MAX_CARD_IDS_PER_REQUEST) {
+  async function placeInBinder(progress: CommitProgress) {
+    // Rows are already one per Card, as the endpoint requires.
+    for (let i = 0; i < rows.length; i += MAX_CARD_IDS_PER_REQUEST) {
       progress.sent = true
       const response = await placeBinderCards(collectionId, {
-        items: items.slice(i, i + MAX_CARD_IDS_PER_REQUEST),
+        items: rows.slice(i, i + MAX_CARD_IDS_PER_REQUEST),
       })
       if (response.status !== 200)
         throw new RequestError(
@@ -163,27 +155,18 @@ export function ReviewStep({
         )
       // Placed per chunk, so a later chunk's failure cannot undo what this one did.
       for (const result of response.data.data ?? []) {
-        const group = resolved.find((r) => r.cardId === result.cardId)!
-        let remaining = result.placed
-        for (const row of group.originals) {
-          const placed = Math.min(row.quantity, remaining)
-          remaining -= placed
-          if (placed > 0) progress.placed[row.cardId] = placed
-          if (placed < row.quantity && result.declined > 0)
-            progress.declined[row.cardId] = {
-              message: result.message ?? result.reason ?? "Declined.",
-              reason: result.reason,
-            }
-        }
+        if (result.placed > 0) progress.placed[result.cardId] = result.placed
+        if (result.declined > 0)
+          progress.declined[result.cardId] = {
+            message: result.message ?? result.reason ?? "Declined.",
+            reason: result.reason,
+          }
       }
     }
   }
 
-  async function addToPlainCollection(
-    progress: CommitProgress,
-    resolved: ResolvedReviewRow[]
-  ) {
-    const missing = resolved.filter(
+  async function addToPlainCollection(progress: CommitProgress) {
+    const missing = rows.filter(
       (r) => targets.current.get(r.cardId)?.added !== r.quantity
     )
     // Fresh, not cached: the targets must come from what the Collection holds now.
@@ -206,7 +189,7 @@ export function ReviewStep({
           target: (current.get(r.cardId) ?? 0) + r.quantity,
         })
     }
-    const items = resolved.map((r) => ({
+    const items = rows.map((r) => ({
       cardId: r.cardId,
       quantity: targets.current.get(r.cardId)!.target,
     }))
@@ -221,16 +204,14 @@ export function ReviewStep({
         )
       // Applied per chunk, so a later chunk's failure cannot undo what this one did.
       for (const result of response.data.data ?? []) {
-        const group = resolved.find((r) => r.cardId === result.cardId)!
-        targets.current.delete(group.cardId)
-        for (const row of group.originals) {
-          if (result.status === InventoryChangeResultStatus.declined)
-            progress.declined[row.cardId] = {
-              message: result.message ?? result.reason ?? "Declined.",
-              reason: result.reason,
-            }
-          else progress.placed[row.cardId] = row.quantity
-        }
+        const { added } = targets.current.get(result.cardId)!
+        targets.current.delete(result.cardId)
+        if (result.status === InventoryChangeResultStatus.declined)
+          progress.declined[result.cardId] = {
+            message: result.message ?? result.reason ?? "Declined.",
+            reason: result.reason,
+          }
+        else progress.placed[result.cardId] = added
       }
     }
   }
@@ -241,72 +222,12 @@ export function ReviewStep({
     const progress: CommitProgress = { placed: {}, declined: {}, sent: false }
     let failed = false
     try {
-      const resolvedIds = new Map<string, string>()
-      await Promise.all(
-        chunked(rows.map((row) => row.cardId)).map(async (cardId) => {
-          const response = await queryClient.fetchQuery({
-            ...getSearchCatalogCardsQueryOptions({
-              cardId,
-              limit: MAX_CARD_IDS_PER_REQUEST,
-            }),
-            staleTime: 0,
-          })
-          if (response.status !== 200)
-            throw new RequestError("Could not read these cards.")
-          const canonical = new Set(
-            (response.data.data ?? []).map((card) => card.id)
-          )
-          await Promise.all(
-            cardId.map(async (id) => {
-              if (canonical.has(id)) {
-                resolvedIds.set(id, id)
-                return
-              }
-              // Only missing IDs need separate reads to link aliases without relying on result order.
-              const singleResponse = await queryClient.fetchQuery({
-                ...getSearchCatalogCardsQueryOptions({
-                  cardId: [id],
-                  limit: 1,
-                }),
-                staleTime: 0,
-              })
-              if (singleResponse.status !== 200)
-                throw new RequestError("Could not read these cards.")
-              const card = singleResponse.data.data?.[0]
-              if (card) resolvedIds.set(id, card.id)
-            })
-          )
-        })
-      )
-      const grouped = new Map<string, ResolvedReviewRow>()
-      rows.forEach((row) => {
-        const canonicalId = resolvedIds.get(row.cardId)
-        if (!canonicalId) {
-          progress.declined[row.cardId] = {
-            message: "card not found",
-            reason: "card_not_found",
-          }
-          return
-        }
-        const cardId = canonicalId
-        const group = grouped.get(cardId)
-        if (group) {
-          group.quantity += row.quantity
-          group.originals.push(row)
-        } else
-          grouped.set(cardId, {
-            cardId,
-            quantity: row.quantity,
-            originals: [row],
-          })
-      })
-      const resolved = [...grouped.values()]
-      if (binder) await placeInBinder(progress, resolved)
-      else await addToPlainCollection(progress, resolved)
+      if (binder) await placeInBinder(progress)
+      else await addToPlainCollection(progress)
     } catch (e) {
       failed = true
       const count = Object.keys(progress.placed).length
-      if (binder && progress.sent && !(e instanceof RequestError)) {
+      if (binder && !(e instanceof RequestError)) {
         // The answer was lost, so the copies may already be in the binder: the
         // draft stays as it is and the user checks the binder before retrying.
         const done =
@@ -395,7 +316,7 @@ export function ReviewStep({
                     </span>
                     <span className="text-xs">
                       {heldLoaded
-                        ? `Holds ${held.get(card?.id ?? row.cardId) ?? 0}`
+                        ? `Holds ${held.get(row.cardId) ?? 0}`
                         : "Holds …"}
                     </span>
                     {!card && lookup === "failed" && (

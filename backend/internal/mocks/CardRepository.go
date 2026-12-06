@@ -765,65 +765,6 @@ func (_c *MockCardRepository_ListImageStatesInSet_Call) RunAndReturn(run func(co
 	return _c
 }
 
-// ResolveID provides a mock function with given fields: ctx, id
-func (_m *MockCardRepository) ResolveID(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	ret := _m.Called(ctx, id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ResolveID")
-	}
-
-	var r0 uuid.UUID
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) (uuid.UUID, error)); ok {
-		return rf(ctx, id)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) uuid.UUID); ok {
-		r0 = rf(ctx, id)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(uuid.UUID)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
-		r1 = rf(ctx, id)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockCardRepository_ResolveID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResolveID'
-type MockCardRepository_ResolveID_Call struct {
-	*mock.Call
-}
-
-// ResolveID is a helper method to define mock.On call
-//   - ctx context.Context
-//   - id uuid.UUID
-func (_e *MockCardRepository_Expecter) ResolveID(ctx interface{}, id interface{}) *MockCardRepository_ResolveID_Call {
-	return &MockCardRepository_ResolveID_Call{Call: _e.mock.On("ResolveID", ctx, id)}
-}
-
-func (_c *MockCardRepository_ResolveID_Call) Run(run func(ctx context.Context, id uuid.UUID)) *MockCardRepository_ResolveID_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(uuid.UUID))
-	})
-	return _c
-}
-
-func (_c *MockCardRepository_ResolveID_Call) Return(_a0 uuid.UUID, _a1 error) *MockCardRepository_ResolveID_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockCardRepository_ResolveID_Call) RunAndReturn(run func(context.Context, uuid.UUID) (uuid.UUID, error)) *MockCardRepository_ResolveID_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // SaveMany provides a mock function with given fields: ctx, models
 func (_m *MockCardRepository) SaveMany(ctx context.Context, models []entity.Card) ([]entity.Card, error) {
 	ret := _m.Called(ctx, models)

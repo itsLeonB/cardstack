@@ -44,9 +44,6 @@ const cardOf = (n: number): CardSummary => ({
   rarity: { id: "r-1", code: "RR", name: "Double Rare" },
 })
 
-let lookupLost = false
-let unavailable = new Set<string>()
-let aliases = new Map<string, string>()
 let held = new Map<string, number>()
 let declines = new Map<string, "capacity_exceeded" | "card_not_found">()
 // What the next bulk request does: answer normally, a server error, or no answer at all.
@@ -71,16 +68,9 @@ const json = (body: JsonBody, status = 200) =>
 function fakeApi(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(String(input))
   if (url.pathname === "/catalog/cards") {
-    if (lookupLost) return Promise.reject(new TypeError("offline"))
-    const ids = [
-      ...new Set(
-        url.searchParams.getAll("cardId").map((id) => aliases.get(id) ?? id)
-      ),
-    ]
-    const data = ids
-      .filter((id) => !unavailable.has(id))
+    const data = url.searchParams
+      .getAll("cardId")
       .map((id) => cardOf(Number(id.replace("card-", ""))))
-      .reverse()
     return Promise.resolve(
       json({ data, meta: { total: data.length, page: 1, limit: 100 } })
     )
@@ -122,16 +112,7 @@ function fakeApi(input: RequestInfo | URL, init?: RequestInit) {
     placements.push(items)
     if (placementMode === "error")
       return Promise.resolve(json({ title: "boom", detail: "Try later." }, 503))
-    const results = items.map(({ cardId: submittedId, quantity }) => {
-      const cardId = aliases.get(submittedId) ?? submittedId
-      if (unavailable.has(cardId))
-        return {
-          cardId,
-          placed: 0,
-          declined: quantity,
-          reason: "card_not_found",
-          message: "Declined: card_not_found",
-        }
+    const results = items.map(({ cardId, quantity }) => {
       const placed = Math.min(quantity, layout.capacity - binder!.cardTotal)
       const declined = quantity - placed
       binder!.cardTotal += placed
@@ -162,8 +143,7 @@ function fakeApi(input: RequestInfo | URL, init?: RequestInit) {
         return Promise.resolve(
           json({ title: "boom", detail: "Try later." }, 503)
         )
-      const results = items.map(({ cardId: submittedId, quantity }) => {
-        const cardId = aliases.get(submittedId) ?? submittedId
+      const results = items.map(({ cardId, quantity }) => {
         const reason = declines.get(cardId)
         if (reason)
           return {
@@ -180,11 +160,7 @@ function fakeApi(input: RequestInfo | URL, init?: RequestInit) {
       if (bulkMode === "lost") return Promise.reject(new TypeError("offline"))
       return Promise.resolve(json({ data: results }))
     }
-    const ids = [
-      ...new Set(
-        url.searchParams.getAll("cardId").map((id) => aliases.get(id) ?? id)
-      ),
-    ]
+    const ids = url.searchParams.getAll("cardId")
     const data = ids
       .filter((id) => (held.get(id) ?? 0) > 0)
       .map((id) => ({
@@ -263,9 +239,6 @@ const reviewRow = async (name: string) => {
 }
 
 beforeEach(() => {
-  lookupLost = false
-  unavailable = new Set()
-  aliases = new Map()
   held = new Map()
   declines = new Map()
   bulkMode = "ok"
@@ -339,96 +312,6 @@ describe("a decline reason that is out of date", () => {
 })
 
 describe("adding to the Collection", () => {
-  it.each([false, true])(
-    "keeps the draft unchanged when ID resolution loses its answer: binder %s",
-    async (inBinder) => {
-      if (inBinder) binder = { cardTotal: 0 }
-      await seed([scan(1, 2)])
-      await openReview()
-      lookupLost = true
-
-      await userEvent.click(
-        screen.getByRole("button", { name: "Add to Collection" })
-      )
-
-      expect((await screen.findByRole("alert")).textContent).toContain(
-        "Your draft is unchanged."
-      )
-      expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
-      expect(bulks).toEqual([])
-      expect(placements).toEqual([])
-    }
-  )
-
-  it.each([
-    { retired: false, inBinder: false },
-    { retired: true, inBinder: false },
-    { retired: false, inBinder: true },
-    { retired: true, inBinder: true },
-  ])(
-    "keeps an unavailable Card and its decline reason: $retired retired, $inBinder binder",
-    async ({ retired, inBinder }) => {
-      if (inBinder) binder = { cardTotal: 0 }
-      if (retired) aliases.set("card-1", "card-2")
-      const id = retired ? "card-2" : "card-1"
-      unavailable.add(id)
-      declines.set(id, "card_not_found")
-      await seed([scan(1, 2), scan(3)])
-      await openReview()
-
-      await userEvent.click(
-        screen.getByRole("button", { name: "Add to Collection" })
-      )
-
-      expect(await screen.findByText("Not added: card not found")).toBeTruthy()
-      expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
-      expect(held.get("card-3")).toBe(1)
-      expect(added).not.toHaveBeenCalled()
-    }
-  )
-
-  it.each([
-    { scans: [scan(1, 2)], total: 7 },
-    { scans: [scan(1, 2), scan(2, 3)], total: 10 },
-  ])(
-    "adds restored retired IDs to canonical holdings and clears confirmed scans: $total copies",
-    async ({ scans, total }) => {
-      aliases.set("card-1", "card-2")
-      held.set("card-2", 5)
-      await seed(scans)
-      await openReview()
-      await waitFor(() =>
-        expect(screen.getAllByText("Holds 5")).toHaveLength(scans.length)
-      )
-
-      await userEvent.click(
-        screen.getByRole("button", { name: "Add to Collection" })
-      )
-
-      await waitFor(() => expect(held.get("card-2")).toBe(total))
-      await waitFor(() => expect(added).toHaveBeenCalledOnce())
-      expect(bulks).toEqual([[{ cardId: "card-2", quantity: total }]])
-      expect(await loadDraft("user-1", "col-1")).toEqual([])
-    }
-  )
-
-  it("keeps an unpublished retired Card without replacing its holdings", async () => {
-    aliases.set("card-1", "card-2")
-    unavailable.add("card-2")
-    held.set("card-2", 5)
-    await seed([scan(1, 2)])
-    await openReview()
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add to Collection" })
-    )
-
-    expect(await screen.findByText("Not added: card not found")).toBeTruthy()
-    expect(held.get("card-2")).toBe(5)
-    expect(bulks).toEqual([])
-    expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
-  })
-
   it("sends absolute targets, held plus added, and returns to the Collection when all is applied", async () => {
     await seed([scan(1), scan(1), scan(2, 3)])
     held.set("card-1", 4)
@@ -584,35 +467,6 @@ describe("marked Scans", () => {
 })
 
 describe("adding to a binder", () => {
-  it.each([
-    { scans: [scan(1, 2)], occupied: 0, left: [] },
-    { scans: [scan(1, 2), scan(2, 2)], occupied: 7, left: [scan(2)] },
-  ])(
-    "removes confirmed retired-ID copies and keeps only the copies without Slots: $occupied occupied",
-    async ({ scans, occupied, left }) => {
-      binder = { cardTotal: occupied }
-      aliases.set("card-1", "card-2")
-      await seed(scans)
-      await openReview()
-
-      await userEvent.click(
-        screen.getByRole("button", { name: "Add to Collection" })
-      )
-
-      await waitFor(async () =>
-        expect(await loadDraft("user-1", "col-1")).toEqual(left)
-      )
-      expect(placements).toEqual([
-        [{ cardId: "card-2", quantity: occupied === 0 ? 2 : 4 }],
-      ])
-      if (left.length === 0) expect(added).toHaveBeenCalledOnce()
-      else
-        expect(
-          await screen.findByText("Not added: not enough empty Slots")
-        ).toBeTruthy()
-    }
-  )
-
   beforeEach(() => {
     binder = { cardTotal: 0 }
   })
