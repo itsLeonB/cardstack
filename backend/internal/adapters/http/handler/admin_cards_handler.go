@@ -14,11 +14,12 @@ import (
 // (docs/adr/0019). Like AdminHandler's, they are mounted behind
 // authpkg.AdminOnly.
 type AdminCardsHandler struct {
-	cards service.CardAdminService
+	cards  service.CardAdminService
+	merges service.CardMergeService
 }
 
-func NewAdminCardsHandler(cards service.CardAdminService) *AdminCardsHandler {
-	return &AdminCardsHandler{cards: cards}
+func NewAdminCardsHandler(cards service.CardAdminService, merges service.CardMergeService) *AdminCardsHandler {
+	return &AdminCardsHandler{cards: cards, merges: merges}
 }
 
 type createCardInput struct {
@@ -101,10 +102,22 @@ func (h *AdminCardsHandler) confirmImage(ctx context.Context, in cardImageConfir
 	return h.cards.ConfirmImage(ctx, dto.CardImageConfirm{CardID: in.ID})
 }
 
+type cardMergePreviewInput struct{ Body dto.CardMergeRequest }
+type cardMergeConfirmInput struct{ Body dto.CardMergeConfirmation }
+
+func (h *AdminCardsHandler) previewMerge(ctx context.Context, in cardMergePreviewInput) (dto.CardMergePreview, error) {
+	return h.merges.Preview(ctx, in.Body)
+}
+func (h *AdminCardsHandler) confirmMerge(ctx context.Context, in cardMergeConfirmInput) (dto.CardMergeResult, error) {
+	return h.merges.Confirm(ctx, in.Body)
+}
+
 // Routes returns every route AdminCardsHandler exposes, for registration via
 // endpoint.RegisterAll.
 func (h *AdminCardsHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
+		endpoint.New(endpoint.Endpoint[cardMergePreviewInput, dto.CardMergePreview]{OperationID: "preview-card-merge", Method: http.MethodPost, Path: "/admin/cards/merge/preview", Summary: "Preview a same-print Card merge; show aggregate blockers and protected outcome", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.previewMerge}),
+		endpoint.New(endpoint.Endpoint[cardMergeConfirmInput, dto.CardMergeResult]{OperationID: "confirm-card-merge", Method: http.MethodPost, Path: "/admin/cards/merge/confirm", Summary: "Confirm the unchanged preview atomically; retain repair evidence without retired-ID resolution", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.confirmMerge}),
 		endpoint.New(endpoint.Endpoint[cardLookupInput, dto.AdminCard]{
 			OperationID: "get-admin-card",
 			Method:      http.MethodGet,

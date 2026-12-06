@@ -27,10 +27,14 @@ import type {
 import type {
   ApproveReviewInputBody,
   CardImageUploadInputBody,
+  CardMergeConfirmation,
+  CardMergeRequest,
   CreateCardInputBody,
   CreateExpansionSetInputBody,
   EnvelopeAdminCard,
   EnvelopeCardImageUpload,
+  EnvelopeCardMergePreview,
+  EnvelopeCardMergeResult,
   EnvelopeCardSourceRecord,
   EnvelopeCatalogRunAdmission,
   EnvelopeCatalogRunView,
@@ -562,6 +566,228 @@ export const useCreateAdminCard = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getCreateAdminCardMutationOptions(options), queryClient);
+    }
+    export type confirmCardMergeResponse200 = {
+  data: EnvelopeCardMergeResult
+  status: 200
+}
+
+export type confirmCardMergeResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type confirmCardMergeResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type confirmCardMergeResponseSuccess = (confirmCardMergeResponse200) & {
+  headers: Headers;
+};
+export type confirmCardMergeResponseError = (confirmCardMergeResponse503 | confirmCardMergeResponseDefault) & {
+  headers: Headers;
+};
+
+export type confirmCardMergeResponse = (confirmCardMergeResponseSuccess | confirmCardMergeResponseError)
+
+export const getConfirmCardMergeUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/cards/merge/confirm`
+}
+
+/**
+ * @summary Confirm the unchanged preview atomically; retain repair evidence without retired-ID resolution
+ */
+export const confirmCardMerge = async (cardMergeConfirmation: CardMergeConfirmation, options?: Parameters<typeof customFetch>[1]): Promise<confirmCardMergeResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<confirmCardMergeResponse>(getConfirmCardMergeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(cardMergeConfirmation)
+  }
+);}
+
+
+
+
+
+export const getConfirmCardMergeMutationKey = () => ['confirmCardMerge'] as const;
+
+export const getConfirmCardMergeMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmCardMerge>>, TError,ConfirmCardMergeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmCardMerge>>, TError,ConfirmCardMergeMutationVariables, TContext> => {
+
+const mutationKey = getConfirmCardMergeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmCardMerge>>, ConfirmCardMergeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmCardMerge(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmCardMergeMutationResult = NonNullable<Awaited<ReturnType<typeof confirmCardMerge>>>
+    export type ConfirmCardMergeMutationBody = CardMergeConfirmation
+    export type ConfirmCardMergeMutationError = ErrorModel
+    export type ConfirmCardMergeMutationVariables = {data: CardMergeConfirmation}
+
+    /**
+ * @summary Confirm the unchanged preview atomically; retain repair evidence without retired-ID resolution
+ */
+export const useConfirmCardMerge = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmCardMerge>>, TError,ConfirmCardMergeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmCardMerge>>,
+        TError,
+        ConfirmCardMergeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmCardMergeMutationOptions(options), queryClient);
+    }
+    export type previewCardMergeResponse200 = {
+  data: EnvelopeCardMergePreview
+  status: 200
+}
+
+export type previewCardMergeResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type previewCardMergeResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type previewCardMergeResponseSuccess = (previewCardMergeResponse200) & {
+  headers: Headers;
+};
+export type previewCardMergeResponseError = (previewCardMergeResponse503 | previewCardMergeResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewCardMergeResponse = (previewCardMergeResponseSuccess | previewCardMergeResponseError)
+
+export const getPreviewCardMergeUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/cards/merge/preview`
+}
+
+/**
+ * @summary Preview a same-print Card merge; show aggregate blockers and protected outcome
+ */
+export const previewCardMerge = async (cardMergeRequest: CardMergeRequest, options?: Parameters<typeof customFetch>[1]): Promise<previewCardMergeResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<previewCardMergeResponse>(getPreviewCardMergeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(cardMergeRequest)
+  }
+);}
+
+
+
+
+
+export const getPreviewCardMergeMutationKey = () => ['previewCardMerge'] as const;
+
+export const getPreviewCardMergeMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCardMerge>>, TError,PreviewCardMergeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewCardMerge>>, TError,PreviewCardMergeMutationVariables, TContext> => {
+
+const mutationKey = getPreviewCardMergeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewCardMerge>>, PreviewCardMergeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewCardMerge(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewCardMergeMutationResult = NonNullable<Awaited<ReturnType<typeof previewCardMerge>>>
+    export type PreviewCardMergeMutationBody = CardMergeRequest
+    export type PreviewCardMergeMutationError = ErrorModel
+    export type PreviewCardMergeMutationVariables = {data: CardMergeRequest}
+
+    /**
+ * @summary Preview a same-print Card merge; show aggregate blockers and protected outcome
+ */
+export const usePreviewCardMerge = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCardMerge>>, TError,PreviewCardMergeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewCardMerge>>,
+        TError,
+        PreviewCardMergeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewCardMergeMutationOptions(options), queryClient);
     }
     export type deleteAdminCardResponse204 = {
   data: void

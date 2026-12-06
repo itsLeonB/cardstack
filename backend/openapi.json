@@ -882,6 +882,205 @@
         ],
         "type": "object"
       },
+      "CardMergeCard": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "category": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "expansion_set_id": {
+            "type": "string"
+          },
+          "game_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "illustrator": {
+            "type": "string"
+          },
+          "image_url": {
+            "type": "string"
+          },
+          "image_version": {
+            "type": "string"
+          },
+          "local_id": {
+            "type": "string"
+          },
+          "locale_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rarity_id": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updated_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expansion_set_id",
+          "game_id",
+          "locale_id",
+          "local_id",
+          "name",
+          "category",
+          "illustrator",
+          "tags",
+          "rarity_id",
+          "attributes",
+          "created_by",
+          "updated_by",
+          "image_url",
+          "image_version"
+        ],
+        "type": "object"
+      },
+      "CardMergeConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "card_a_id": {
+            "type": "string"
+          },
+          "card_b_id": {
+            "type": "string"
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "same_print_confirmed": {
+            "description": "Explicit confirmation that these are the same printed design, not merely similar Cards.",
+            "type": "boolean"
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_a_id",
+          "card_b_id",
+          "preview_token",
+          "same_print_confirmed"
+        ],
+        "type": "object"
+      },
+      "CardMergePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CardMergeCard"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "proposed_outcome": {
+            "$ref": "#/components/schemas/CardMergeCard"
+          },
+          "reference_counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Aggregate counts for both Cards; never owner identities or holding details.",
+            "type": "object"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_token",
+          "blocked_reasons",
+          "reference_counts",
+          "cards",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "CardMergeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "card_a_id": {
+            "type": "string"
+          },
+          "card_b_id": {
+            "type": "string"
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_a_id",
+          "card_b_id"
+        ],
+        "type": "object"
+      },
+      "CardMergeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "repair_id": {
+            "type": "string"
+          },
+          "retired_id": {
+            "type": "string"
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "survivor_id",
+          "retired_id",
+          "repair_id"
+        ],
+        "type": "object"
+      },
       "CardSourceDecision": {
         "additionalProperties": false,
         "properties": {
@@ -1586,6 +1785,30 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/CardImageUpload"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardMergePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardMergePreview"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardMergeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardMergeResult"
           }
         },
         "required": [
@@ -3957,6 +4180,118 @@
           }
         ],
         "summary": "Create a Card, Curated; one already at the Expansion Set and collector number is a 409",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/cards/merge/confirm": {
+      "post": {
+        "operationId": "confirm-card-merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardMergeConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardMergeResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Confirm the unchanged preview atomically; retain repair evidence without retired-ID resolution",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/cards/merge/preview": {
+      "post": {
+        "operationId": "preview-card-merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardMergePreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Preview a same-print Card merge; show aggregate blockers and protected outcome",
         "tags": [
           "admin"
         ]

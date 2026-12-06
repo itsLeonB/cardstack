@@ -40,6 +40,7 @@ func InitializeProviders() (*Providers, func(), error) {
 	adminSetService := ProvideAdminSetService(dataSources, imageHost)
 	objectStore := ProvideObjectStore()
 	cardAdminService := ProvideCardAdminService(dataSources, imageHost, objectStore)
+	cardMergeService := ProvideCardMergeService(dataSources, imageHost)
 	scanPhotoStore := ProvideScanPhotoStore()
 	scanPhotoService := ProvideScanPhotoService(scanPhotoStore)
 	scanFeedbackService := ProvideScanFeedbackService(dataSources, scanPhotoStore)
@@ -49,7 +50,7 @@ func InitializeProviders() (*Providers, func(), error) {
 	catalogWorker := ProvideCatalogWorkerSettings()
 	catalogRunService := ProvideCatalogRunService(dataSources, catalogWorker)
 	cardIngestionService := ProvideCardIngestionService(dataSources, objectStore)
-	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService)
+	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService)
 	providers := &Providers{
 		DataSources: dataSources,
 		Services:    services,

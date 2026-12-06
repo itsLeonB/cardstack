@@ -1,0 +1,513 @@
+package routes
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func mergePair(t *testing.T, api testAPI, c adminCatalog) (entity.Card, entity.Card) {
+	t.Helper()
+	_, first := createCard(t, api, c, c.cardBody("DAR", "Asia energy", "Energi"))
+	_, second := createCard(t, api, c, c.cardBody("100", "Collector energy", "Energi"))
+	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", first.Data.ID).Updates(map[string]any{"created_by": entity.SourcePokemonAsia, "updated_by": entity.SourcePokemonAsia}).Error)
+	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", second.Data.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
+	return api.cardRow(t, first.Data.ID), api.cardRow(t, second.Data.ID)
+}
+
+func TestCardMerge_PrefersValidatedAsiaImageAndShowsItsProof(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	for _, item := range []struct {
+		card                 entity.Card
+		source, key, version string
+	}{{a, entity.SourceTCGCollector, "cards/collector/immutable", "collector-image"}, {b, entity.SourcePokemonAsia, "cards/asia/immutable", "asia-image"}} {
+		require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", item.card.ID).Updates(map[string]any{"image_key": item.key, "image_version": item.version}).Error)
+		record := entity.CardSourceRecord{Source: item.source, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: item.card.LocalID, AcceptedNumber: item.card.LocalID, AcceptedExpansionSetID: &c.set.ID, CardID: &item.card.ID, ImageState: "hosted", ValidatedImageVersion: item.version, HostedImageVersion: item.version, HostedImageKey: item.key}
+		require.NoError(t, api.db.Create(&record).Error)
+	}
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	require.Empty(t, preview.BlockedReasons)
+	require.Len(t, preview.Sources, 2)
+	for _, source := range preview.Sources {
+		assert.True(t, source.Selected)
+	}
+	require.NotNil(t, preview.ProposedOutcome)
+	assert.Equal(t, "asia-image", preview.ProposedOutcome.ImageVersion)
+	response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	merged := api.cardRow(t, a.ID)
+	assert.Equal(t, "cards/asia/immutable", merged.ImageKey)
+	assert.Equal(t, "asia-image", merged.ImageVersion)
+	assert.Equal(t, entity.SourcePokemonAsia, merged.CreatedBy)
+}
+
+func TestCardMerge_PreviewConfirmKeepsSourcesAndIsIdempotent(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	for _, item := range []struct {
+		card           entity.Card
+		source, number string
+	}{{a, entity.SourcePokemonAsia, "DAR"}, {b, entity.SourceTCGCollector, "100/100"}} {
+		record := entity.CardSourceRecord{Source: item.source, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: item.number, AcceptedNumber: item.number, CardID: &item.card.ID, AcceptedExpansionSetID: &c.set.ID}
+		require.NoError(t, api.db.Create(&record).Error)
+	}
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := api.Post("/admin/cards/merge/preview", c.bearerHeader, body)
+	require.Equal(t, http.StatusOK, preview.Code, preview.Body.String())
+	var out struct {
+		Data struct {
+			PreviewToken   string    `json:"preview_token"`
+			SurvivorID     uuid.UUID `json:"survivor_id"`
+			BlockedReasons []string  `json:"blocked_reasons"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(preview.Body.Bytes(), &out))
+	require.Empty(t, out.Data.BlockedReasons)
+	assert.Equal(t, a.ID, out.Data.SurvivorID)
+	require.NotEmpty(t, out.Data.PreviewToken)
+	body["preview_token"] = out.Data.PreviewToken
+	body["same_print_confirmed"] = true
+	confirmed := api.Post("/admin/cards/merge/confirm", c.bearerHeader, body)
+	require.Equal(t, http.StatusOK, confirmed.Code, confirmed.Body.String())
+	repeated := api.Post("/admin/cards/merge/confirm", c.bearerHeader, body)
+	require.Equal(t, http.StatusOK, repeated.Code, repeated.Body.String())
+	assert.JSONEq(t, confirmed.Body.String(), repeated.Body.String())
+	sources := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+	require.Len(t, sources, 2)
+	for _, source := range sources {
+		require.NotNil(t, source.CardID)
+		assert.Equal(t, a.ID, *source.CardID)
+	}
+	assert.Equal(t, http.StatusNotFound, api.Get("/admin/cards?expansionSetId="+c.set.ID.String()+"&localId=100", c.bearerHeader).Code)
+}
+
+func previewMerge(t *testing.T, api testAPI, c adminCatalog, body map[string]any) dto.CardMergePreview {
+	t.Helper()
+	response := api.Post("/admin/cards/merge/preview", c.bearerHeader, body)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var out struct {
+		Data dto.CardMergePreview `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &out))
+	return out.Data
+}
+
+func TestCardMerge_IdentityImageAndChoiceGuards(t *testing.T) {
+	api := catalogTestAPI(t)
+	for _, kind := range []string{"Game", "print edition", "Expansion Set", "survivor upload", "retired upload", "survivor hosting", "retired hosting", "wrong survivor", "source identity"} {
+		t.Run(kind, func(t *testing.T) {
+			c := api.seedAdminCatalog(t)
+			a, b := mergePair(t, api, c)
+			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			want := ""
+			switch kind {
+			case "Game", "print edition", "Expansion Set":
+				other := c.set
+				other.ID = uuid.Nil
+				other.Code = uuid.NewString()
+				if kind == "Game" {
+					another := api.seedAdminCatalog(t)
+					other.GameID = another.set.GameID
+				}
+				if kind == "print edition" {
+					another := api.seedAdminCatalog(t)
+					other.LocaleID = another.set.LocaleID
+				}
+				require.NoError(t, api.db.Create(&other).Error)
+				require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", b.ID).Update("expansion_set_id", other.ID).Error)
+				want = "Cards belong to different " + kind + "s"
+			case "survivor upload", "retired upload", "survivor hosting", "retired hosting":
+				id := a.ID
+				if strings.HasPrefix(kind, "retired") {
+					id = b.ID
+				}
+				update := map[string]any{"image_upload_pending": true}
+				if strings.HasSuffix(kind, "hosting") {
+					update = map[string]any{"pending_image_version": "in-flight-image"}
+				}
+				require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", id).Updates(update).Error)
+				want = "Card image work is unfinished"
+			case "wrong survivor":
+				body["survivor_id"] = b.ID
+				want = "The unique Asia-created Card must survive"
+			case "source identity":
+				record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "changed", AcceptedNumber: "DAR", AcceptedExpansionSetID: &c.set.ID, CardID: &a.ID}
+				require.NoError(t, api.db.Create(&record).Error)
+				want = "Linked source identity needs review"
+			}
+			preview := previewMerge(t, api, c, body)
+			assert.Contains(t, preview.BlockedReasons, want)
+			beforeA, beforeB := api.cardRow(t, a.ID), api.cardRow(t, b.ID)
+			response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+			require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+			assert.Equal(t, beforeA, api.cardRow(t, a.ID))
+			assert.Equal(t, beforeB, api.cardRow(t, b.ID))
+		})
+	}
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	confirmation := mergeConfirmation(body, preview)
+	confirmation["same_print_confirmed"] = false
+	assert.Equal(t, http.StatusUnprocessableEntity, api.Post("/admin/cards/merge/confirm", c.bearerHeader, confirmation).Code)
+	for _, id := range []uuid.UUID{a.ID, uuid.Nil, uuid.New()} {
+		response := api.Post("/admin/cards/merge/preview", c.bearerHeader, map[string]any{"card_a_id": a.ID, "card_b_id": id})
+		if id != a.ID && id != uuid.Nil {
+			assert.Equal(t, http.StatusNotFound, response.Code)
+		} else {
+			assert.Equal(t, http.StatusUnprocessableEntity, response.Code)
+		}
+	}
+	confirmation = mergeConfirmation(body, preview)
+	confirmation["card_a_id"] = b.ID
+	confirmation["card_b_id"] = a.ID
+	assert.Equal(t, http.StatusConflict, api.Post("/admin/cards/merge/confirm", c.bearerHeader, confirmation).Code)
+	confirmation = mergeConfirmation(body, preview)
+	confirmation["preview_token"] = uuid.New()
+	assert.Equal(t, http.StatusConflict, api.Post("/admin/cards/merge/confirm", c.bearerHeader, confirmation).Code)
+}
+
+func TestCardMerge_StaleMetadataOwnershipImageAndSourceEvidence(t *testing.T) {
+	api := catalogTestAPI(t)
+	for _, change := range []string{"metadata", "creator", "image", "source number", "source ownership", "candidate evidence", "new source"} {
+		t.Run(change, func(t *testing.T) {
+			c := api.seedAdminCatalog(t)
+			a, b := mergePair(t, api, c)
+			record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "DAR", AcceptedNumber: "DAR", AcceptedExpansionSetID: &c.set.ID, CardID: &a.ID}
+			require.NoError(t, api.db.Create(&record).Error)
+			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			preview := previewMerge(t, api, c, body)
+			require.Empty(t, preview.BlockedReasons)
+			switch change {
+			case "metadata":
+				require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", b.ID).Updates(map[string]any{"name": "new Admin name", "updated_by": entity.SourceAdmin}).Error)
+			case "creator":
+				require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", b.ID).Update("created_by", entity.SourcePokemonAsia).Error)
+			case "image":
+				require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", b.ID).Update("image_version", "new version").Error)
+			case "source number":
+				require.NoError(t, api.db.Model(&record).Update("number", "new number").Error)
+			case "source ownership":
+				require.NoError(t, api.db.Model(&record).Update("card_id", b.ID).Error)
+			case "candidate evidence":
+				require.NoError(t, api.db.Model(&record).Update("candidates", `[{"cardId":"`+b.ID.String()+`","name":"new evidence"}]`).Error)
+			case "new source":
+				record.ID = uuid.Nil
+				record.UpstreamID = uuid.NewString()
+				require.NoError(t, api.db.Create(&record).Error)
+			}
+			beforeA, beforeB := api.cardRow(t, a.ID), api.cardRow(t, b.ID)
+			response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+			require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+			assert.Contains(t, response.Body.String(), "stale")
+			assert.Equal(t, beforeA, api.cardRow(t, a.ID))
+			assert.Equal(t, beforeB, api.cardRow(t, b.ID))
+		})
+	}
+}
+
+func mergeConfirmation(body map[string]any, preview dto.CardMergePreview) map[string]any {
+	out := maps.Clone(body)
+	out["preview_token"], out["same_print_confirmed"] = preview.PreviewToken, true
+	return out
+}
+
+func TestCardMerge_ConcurrentConfirmationsAreIdempotentAndConflictsAreSafe(t *testing.T) {
+	api := catalogTestAPI(t)
+	for _, sameToken := range []bool{true, false} {
+		t.Run(fmt.Sprintf("same token %v", sameToken), func(t *testing.T) {
+			c := api.seedAdminCatalog(t)
+			a, b := mergePair(t, api, c)
+			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			first := previewMerge(t, api, c, body)
+			second := first
+			if !sameToken {
+				second = previewMerge(t, api, c, body)
+			}
+			responses := make(chan *httptest.ResponseRecorder, 2)
+			var workers sync.WaitGroup
+			start := make(chan struct{})
+			for _, preview := range []dto.CardMergePreview{first, second} {
+				workers.Go(func() {
+					<-start
+					responses <- api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+				})
+			}
+			close(start)
+			workers.Wait()
+			close(responses)
+			codes := []int{}
+			bodies := []string{}
+			for response := range responses {
+				codes = append(codes, response.Code)
+				bodies = append(bodies, response.Body.String())
+			}
+			if sameToken {
+				assert.Equal(t, []int{http.StatusOK, http.StatusOK}, codes)
+				assert.JSONEq(t, bodies[0], bodies[1])
+			} else {
+				assert.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, codes, bodies)
+			}
+			var count int64
+			require.NoError(t, api.db.Model(&entity.CardMergeRepair{}).Where("card_a_id = ? AND card_b_id = ? AND completed_at IS NOT NULL", a.ID, b.ID).Count(&count).Error)
+			assert.EqualValues(t, 1, count)
+			assert.Equal(t, a.ID, api.cardRow(t, a.ID).ID)
+		})
+	}
+}
+
+func TestCardMerge_RollsBackAllChangesWhenRepairHistoryFails(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	source := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "100", AcceptedNumber: "100", AcceptedExpansionSetID: &c.set.ID, CardID: &b.ID}
+	require.NoError(t, api.db.Create(&source).Error)
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	require.NoError(t, api.db.Exec("ALTER TABLE card_merge_repairs ADD CONSTRAINT test_merge_history_failure CHECK (completed_at IS NULL)").Error)
+	t.Cleanup(func() {
+		require.NoError(t, api.db.Exec("ALTER TABLE card_merge_repairs DROP CONSTRAINT IF EXISTS test_merge_history_failure").Error)
+	})
+	response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
+	assert.Equal(t, a, api.cardRow(t, a.ID))
+	assert.Equal(t, b, api.cardRow(t, b.ID))
+	evidence := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+	require.Len(t, evidence, 1)
+	assert.Equal(t, &b.ID, evidence[0].CardID)
+	var repair entity.CardMergeRepair
+	require.NoError(t, api.db.First(&repair, "id = ?", preview.PreviewToken).Error)
+	assert.Nil(t, repair.CompletedAt)
+	assert.Empty(t, repair.After)
+	require.NoError(t, api.db.Exec("ALTER TABLE card_merge_repairs DROP CONSTRAINT test_merge_history_failure").Error)
+	retry := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	assert.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
+}
+
+func TestCardMerge_ConcurrentReferenceWritersCannotPassTheCheck(t *testing.T) {
+	api := catalogTestAPI(t)
+	owner, profile := feedbackCaller(t, api)
+	collection := feedbackCollection(t, api, owner)
+	for _, kind := range []string{"wishlist_items", "scan_feedback", "embedding_batches"} {
+		t.Run(kind, func(t *testing.T) {
+			c := api.seedAdminCatalog(t)
+			a, b := mergePair(t, api, c)
+			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			preview := previewMerge(t, api, c, body)
+			tx := api.db.Begin()
+			require.NoError(t, tx.Error)
+			closed := false
+			t.Cleanup(func() {
+				if !closed {
+					assert.NoError(t, tx.Rollback().Error)
+				}
+			})
+			switch kind {
+			case "wishlist_items":
+				require.NoError(t, tx.Create(&entity.WishlistItem{ProfileID: uuid.MustParse(profile), CardID: b.ID, WantedQuantity: 1}).Error)
+			case "scan_feedback":
+				require.NoError(t, tx.Exec(`INSERT INTO scan_feedback (profile_id,collection_id,source,kind,detection) VALUES (?,?, 'card_scan','unidentified',?::jsonb)`, profile, collection, `{"candidates":[{"card":{"id":"`+b.ID.String()+`"}}]}`).Error)
+			case "embedding_batches":
+				require.NoError(t, tx.Create(&entity.EmbeddingBatch{JobName: "merge-race-" + uuid.NewString(), Model: api.model, Source: "catalog", State: "uncertain", Manifest: map[string]entity.EmbeddingBatchImage{b.ID.String(): {}}}).Error)
+			}
+			result := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				result <- api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+			}()
+			require.Eventually(t, func() bool {
+				var waiting int64
+				err := api.db.Raw(`SELECT count(*) FROM pg_locks WHERE relation = ?::regclass AND mode = 'ShareRowExclusiveLock' AND NOT granted`, kind).Scan(&waiting).Error
+				require.NoError(t, err)
+				return waiting > 0
+			}, 3*time.Second, 10*time.Millisecond)
+			require.NoError(t, tx.Commit().Error)
+			closed = true
+			response := <-result
+			require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+			assert.Equal(t, a, api.cardRow(t, a.ID))
+			assert.Equal(t, b, api.cardRow(t, b.ID))
+		})
+	}
+}
+
+func TestCardMerge_PreservesProtectedMetadataImagesAndRepairEvidence(t *testing.T) {
+	api := catalogTestAPI(t)
+	for _, tc := range []struct {
+		name                               string
+		aCreator, bCreator, aOwner, bOwner string
+		chooseB, wantB                     bool
+	}{
+		{"equal Asia metadata keeps the Asia-created values", entity.SourcePokemonAsia, entity.SourceTCGCollector, entity.SourcePokemonAsia, entity.SourcePokemonAsia, false, false},
+		{"retiring Admin edits", entity.SourcePokemonAsia, entity.SourceTCGCollector, entity.SourcePokemonAsia, entity.SourceAdmin, false, true},
+		{"conflicting Admin edits prefer Asia", entity.SourcePokemonAsia, entity.SourceTCGCollector, entity.SourceAdmin, entity.SourceAdmin, false, false},
+		{"no Asia requires explicit choice", entity.SourceTCGCollector, entity.SourceAdmin, entity.SourceAdmin, entity.SourceAdmin, true, true},
+		{"two Asia creators require explicit choice", entity.SourcePokemonAsia, entity.SourcePokemonAsia, entity.SourceAdmin, entity.SourceAdmin, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := api.seedAdminCatalog(t)
+			a, b := mergePair(t, api, c)
+			require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", a.ID).Updates(map[string]any{"created_by": tc.aCreator, "updated_by": tc.aOwner, "name": "Protected A", "image_key": "cards/a/immutable", "image_version": "a-version", "raw": "A evidence"}).Error)
+			require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", b.ID).Updates(map[string]any{"created_by": tc.bCreator, "updated_by": tc.bOwner, "name": "Protected B", "illustrator": "B illustrator", "local_id": "B-number", "image_key": "cards/b/immutable", "image_version": "b-version", "rarity_id": c.otherRarity.ID, "attributes": `{"hp":100}`, "raw": "B evidence"}).Error)
+			record := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "100/100", AcceptedNumber: "100/100", AcceptedExpansionSetID: &c.set.ID, CardID: &b.ID, Decision: "same", DecisionCardID: &b.ID, ReviewedVersion: "original-review", DecisionHistory: []entity.CardSourceDecision{{Decision: "pending", CardID: &b.ID, Name: "retained history"}}, Candidates: []entity.CardDuplicateCandidate{{CardID: &b.ID, Name: "retained candidate"}}}
+			require.NoError(t, api.db.Create(&record).Error)
+			a, b = api.cardRow(t, a.ID), api.cardRow(t, b.ID)
+			body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+			if tc.chooseB {
+				automatic := previewMerge(t, api, c, body)
+				require.Contains(t, automatic.BlockedReasons, "Choose the survivor explicitly")
+				require.Nil(t, automatic.SurvivorID)
+				body["survivor_id"] = b.ID
+			}
+			preview := previewMerge(t, api, c, body)
+			require.Empty(t, preview.BlockedReasons)
+			want := a
+			if tc.wantB {
+				want = b
+			}
+			require.NotNil(t, preview.ProposedOutcome)
+			assert.Equal(t, want.Name, preview.ProposedOutcome.Name)
+			assert.Equal(t, want.LocalID, preview.ProposedOutcome.LocalID)
+			response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			var result struct {
+				Data dto.CardMergeResult `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+			survivor := api.cardRow(t, result.Data.SurvivorID)
+			assert.Equal(t, want.Name, survivor.Name)
+			assert.Equal(t, want.LocalID, survivor.LocalID)
+			assert.Equal(t, want.Illustrator, survivor.Illustrator)
+			assert.Equal(t, want.RarityID, survivor.RarityID)
+			assert.Equal(t, want.Attributes, survivor.Attributes)
+			assert.Equal(t, want.ImageKey, survivor.ImageKey)
+			assert.Equal(t, want.ImageVersion, survivor.ImageVersion)
+			assert.Equal(t, want.UpdatedBy, survivor.UpdatedBy)
+			if tc.chooseB {
+				assert.Equal(t, b.CreatedBy, survivor.CreatedBy)
+			} else {
+				assert.Equal(t, a.CreatedBy, survivor.CreatedBy)
+			}
+			sources := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+			require.Len(t, sources, 1)
+			assert.Equal(t, &survivor.ID, sources[0].CardID)
+			assert.Equal(t, &survivor.ID, sources[0].DecisionCardID)
+			assert.Equal(t, &survivor.ID, sources[0].Candidates[0].CardID)
+			assert.Equal(t, "100/100", sources[0].AcceptedNumber)
+			assert.Equal(t, "retained history", sources[0].DecisionHistory[0].Name)
+			assert.Equal(t, &b.ID, sources[0].DecisionHistory[0].CardID)
+			var repair entity.CardMergeRepair
+			require.NoError(t, api.db.First(&repair, "id = ?", result.Data.RepairID).Error)
+			require.NotNil(t, repair.CompletedAt)
+			assert.Contains(t, string(repair.Before), "A evidence")
+			assert.Contains(t, string(repair.Before), "B evidence")
+			assert.Contains(t, string(repair.After), survivor.ID.String())
+			assert.Equal(t, &result.Data.RetiredID, repair.RetiredID)
+		})
+	}
+}
+
+func TestCardMerge_RefusesEveryUnsupportedReferenceOnEitherCard(t *testing.T) {
+	api := catalogTestAPI(t)
+	owner, profile := feedbackCaller(t, api)
+	collection := feedbackCollection(t, api, owner)
+	for _, kind := range []string{"inventory_entries", "binder_slots", "wishlist_items", "trade_items", "scan_feedback", "scan_detection", "card_embeddings", "batch_member", "batch_manifest", "batch_versions", "batch_outcomes", "unknown_paid_work"} {
+		for _, side := range []string{"survivor", "retired"} {
+			t.Run(kind+"/"+side, func(t *testing.T) {
+				c := api.seedAdminCatalog(t)
+				a, b := mergePair(t, api, c)
+				card := b
+				if side == "survivor" {
+					card = a
+				}
+				body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+				original := previewMerge(t, api, c, body)
+				require.Empty(t, original.BlockedReasons)
+				var model any
+				switch kind {
+				case "inventory_entries":
+					model = &entity.InventoryEntry{CollectionID: uuid.MustParse(collection), CardID: card.ID, Quantity: 2}
+				case "binder_slots":
+					binder := newBinderCollection(t, api, owner)
+					createBinder(t, api, owner, binder, 1, 1, 1)
+					placeSlot(t, api, binder, 1, 1, 1, &card.ID, false)
+				case "wishlist_items":
+					response := api.Put("/wishlist/items/"+card.ID.String(), bearer(owner), map[string]any{"quantity": 2})
+					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+				case "trade_items":
+					slug := createTrade(t, api, owner)
+					var trade entity.Trade
+					require.NoError(t, api.db.Where("slug = ?", slug).First(&trade).Error)
+					model = &entity.TradeItem{TradeID: trade.ID, Side: 0, CardID: card.ID, Quantity: 2}
+				case "scan_feedback":
+					response := api.Post("/scan/feedback", bearer(owner), feedbackBatch(withCard(cardScanRow(collection, "confirmed"), card.ID, 1, "top")))
+					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+				case "scan_detection":
+					row := cardScanRow(collection, "unidentified")
+					row["detection"] = map[string]any{"confident": false, "empty": false, "candidates": []any{map[string]any{"card": map[string]any{"id": strings.ToUpper(card.ID.String())}, "score": 0.8}}}
+					response := api.Post("/scan/feedback", bearer(owner), feedbackBatch(row))
+					require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+				case "card_embeddings":
+					api.storeEmbedding(t, card.ID, api.model, axisVector(0))
+				default:
+					batch := entity.EmbeddingBatch{JobName: "merge-" + uuid.NewString(), Model: api.model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
+					switch kind {
+					case "batch_manifest":
+						batch.Manifest = map[string]entity.EmbeddingBatchImage{card.ID.String(): {Key: card.ImageKey}}
+					case "batch_versions":
+						batch.ImageVersions = map[string]string{card.ID.String(): "paid-version"}
+					case "batch_outcomes":
+						batch.Outcomes = map[string]string{card.ID.String(): "pending"}
+					case "unknown_paid_work":
+						batch.State = "uncertain"
+					}
+					require.NoError(t, api.db.Create(&batch).Error)
+					t.Cleanup(func() { require.NoError(t, api.db.Delete(&batch).Error) })
+					if kind == "batch_member" {
+						model = &entity.EmbeddingBatchCard{BatchID: batch.ID, CardID: card.ID}
+					}
+				}
+				if model != nil {
+					require.NoError(t, api.db.Create(model).Error)
+				}
+				a, b = api.cardRow(t, a.ID), api.cardRow(t, b.ID)
+				blocked := previewMerge(t, api, c, body)
+				require.NotEmpty(t, blocked.BlockedReasons)
+				key := kind
+				if strings.HasPrefix(kind, "batch_") || kind == "unknown_paid_work" {
+					key = "embedding_batches"
+					if kind == "batch_member" {
+						key = "embedding_batch_cards"
+					}
+				}
+				if kind == "scan_detection" {
+					key = "scan_feedback"
+				}
+				assert.Positive(t, blocked.ReferenceCounts[key])
+				response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, blocked))
+				require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+				stale := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, original))
+				require.Equal(t, http.StatusConflict, stale.Code, stale.Body.String())
+				assert.NotContains(t, string(mustJSON(t, blocked)), profile)
+				assert.Equal(t, a, api.cardRow(t, a.ID))
+				assert.Equal(t, b, api.cardRow(t, b.ID))
+			})
+		}
+	}
+}

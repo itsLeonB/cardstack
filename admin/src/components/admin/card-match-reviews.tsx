@@ -15,7 +15,7 @@ function sourceName(source: string) {
   return source
 }
 
-function httpsURL(value?: string) {
+export function httpsURL(value?: string) {
   if (!value) return undefined
   try {
     const url = new URL(value)
@@ -27,7 +27,7 @@ function httpsURL(value?: string) {
   }
 }
 
-function Evidence({
+export function Evidence({
   evidence,
 }: {
   evidence: Pick<
@@ -279,10 +279,21 @@ export function CardMatchReviews({ setId }: { setId: string }) {
                   </div>
                   <DecisionHistory record={record} />
                   {record.reason === "card-merge-required" ? (
-                    <p role="status">
-                      Card Merge required. Both Cards and their holdings stay
-                      unchanged.
-                    </p>
+                    <div className="flex flex-col gap-2">
+                      <p role="status">
+                        Card Merge required. Both Cards and their holdings stay
+                        unchanged.
+                      </p>
+                      <p className="break-all">
+                        Merge pair: {record.cardId} and {record.decisionCardId}.
+                      </p>
+                      <a
+                        href="/cards#merge-card-heading"
+                        className="text-foreground underline"
+                      >
+                        Open Card merge
+                      </a>
+                    </div>
                   ) : !record.cardId ||
                     record.decision === "pending" ||
                     (!record.decision && record.work === "review") ? (

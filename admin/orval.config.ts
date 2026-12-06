@@ -13,6 +13,8 @@ const operations = {
   "create-admin-card": {},
   "update-admin-card": {},
   "delete-admin-card": {},
+  "preview-card-merge": {},
+  "confirm-card-merge": {},
   "request-admin-card-image-upload": {},
   "confirm-admin-card-image": {},
   "create-expansion-set": {},
