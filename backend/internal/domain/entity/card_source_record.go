@@ -58,6 +58,7 @@ type CardDuplicateCandidate struct {
 
 // CardSourceDecision retains the evidence an Admin used before applying a decision.
 type CardSourceDecision struct {
+	Evidence               string                   `json:"evidence,omitempty"`
 	Decision               string                   `json:"decision"`
 	CardID                 *uuid.UUID               `json:"cardId,omitempty"`
 	DecisionCard           *Card                    `json:"decisionCard,omitempty"`

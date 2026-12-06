@@ -21,6 +21,8 @@ import (
 )
 
 type CardIngestionService interface {
+	PreviewBackfill(context.Context, dto.CardBackfillRequest) (dto.CardBackfillPreview, error)
+	ApplyBackfill(context.Context, dto.CardBackfillRequest) (dto.CardBackfillPreview, error)
 	Repair(context.Context, dto.IngestCardRequest) (dto.IngestCardResult, error)
 	Resolve(context.Context, dto.CardSourceResolution) (dto.CardSourceRecord, error)
 	Save(context.Context, dto.IngestCardRequest) (dto.IngestCardResult, error)
