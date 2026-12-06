@@ -12,6 +12,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/provider"
+	ezerolog "github.com/itsLeonB/ezutil/v2/zerolog"
 	"github.com/itsLeonB/ungerr"
 	"github.com/kelseyhightower/envconfig"
 )
@@ -25,7 +26,7 @@ func main() {
 	path := flag.String("manifest", "", "JSON evidence manifest; previews by default")
 	apply := flag.Bool("apply-backfill", false, "apply ready links using the manifest's previewVersion, on compose only")
 	flag.Parse()
-	logger.Init("CatalogBackfill")
+	logger.Global = ezerolog.NewZerologAdapter(os.Stderr)
 	if err := run(context.Background(), *path, *apply, os.Stdout); err != nil {
 		logger.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func run(ctx context.Context, path string, apply bool, output io.Writer) error {
 	}
 	defer func() {
 		if err := body.Close(); err != nil {
-			logger.Error(err)
+			logger.Error(ungerr.Wrap(err, "closing backfill manifest"))
 		}
 	}()
 	var plan manifest
@@ -59,29 +60,35 @@ func run(ctx context.Context, path string, apply bool, output io.Writer) error {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return ungerr.ValidationError("Backfill manifest must contain one JSON object")
 	}
-	config.Global = &config.Config{DB: dbConfig}
+	var image config.Image
+	if err := envconfig.Process(image.Prefix(), &image); err != nil {
+		return ungerr.Wrap(err, "reading preview image configuration")
+	}
+	config.Global = &config.Config{DB: dbConfig, Image: image}
 	ds, cleanup, err := provider.ProvideDataSource()
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	ingestion := provider.ProvideCardIngestionService(ds, nil)
-	preview := ingestion.PreviewBackfill
+	operation := ingestion.PreviewBackfill
 	if apply {
-		preview = ingestion.ApplyBackfill
+		operation = ingestion.ApplyBackfill
 	}
-	backfill, err := preview(ctx, plan.Backfill)
+	logger.Infof("Processing %d source links and %d merge previews", len(plan.Backfill.Links), len(plan.Merges))
+	backfill, err := operation(ctx, plan.Backfill)
 	if err != nil {
 		return err
 	}
 	merges := make([]dto.CardMergePreview, 0, len(plan.Merges))
 	merge := provider.ProvideCardMergeService(ds, provider.ProvideImageHost())
-	for _, pair := range plan.Merges {
+	for index, pair := range plan.Merges {
 		result, err := merge.Preview(ctx, pair)
 		if err != nil {
 			return err
 		}
 		merges = append(merges, result)
+		logger.Infof("[%d/%d] merge preview: %d blockers", index+1, len(plan.Merges), len(result.BlockedReasons))
 	}
 	if err := json.NewEncoder(output).Encode(struct {
 		Backfill dto.CardBackfillPreview `json:"backfill"`
@@ -89,5 +96,10 @@ func run(ctx context.Context, path string, apply bool, output io.Writer) error {
 	}{backfill, merges}); err != nil {
 		return ungerr.Wrap(err, "writing backfill preview")
 	}
+	counts := map[string]int{}
+	for _, item := range backfill.Items {
+		counts[item.State]++
+	}
+	logger.Infof("Finished: %d ready, %d held, %d already linked, %d merge previews; backfill applied=%t", counts["ready"], counts["held"], counts["linked"], len(merges), apply)
 	return nil
 }

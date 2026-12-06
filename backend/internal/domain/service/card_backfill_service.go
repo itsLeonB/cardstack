@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
@@ -15,15 +16,19 @@ import (
 )
 
 func (s *cardIngestionService) PreviewBackfill(ctx context.Context, req dto.CardBackfillRequest) (dto.CardBackfillPreview, error) {
-	return s.backfill(ctx, req, false)
+	req.PreviewVersion = ""
+	return s.backfill(ctx, req)
 }
 
 func (s *cardIngestionService) ApplyBackfill(ctx context.Context, req dto.CardBackfillRequest) (dto.CardBackfillPreview, error) {
-	return s.backfill(ctx, req, true)
+	if req.PreviewVersion == "" {
+		return dto.CardBackfillPreview{}, ungerr.ConflictError("Preview the backfill before applying")
+	}
+	return s.backfill(ctx, req)
 }
 
 // Backfill only establishes reviewed legacy identity. Ingestion must validate and host images.
-func (s *cardIngestionService) backfill(ctx context.Context, req dto.CardBackfillRequest, apply bool) (dto.CardBackfillPreview, error) {
+func (s *cardIngestionService) backfill(ctx context.Context, req dto.CardBackfillRequest) (dto.CardBackfillPreview, error) {
 	var out dto.CardBackfillPreview
 	if req.ExpansionSetID == uuid.Nil || len(req.Links) == 0 || len(req.Links) > 500 {
 		return out, ungerr.ValidationError("Choose an Expansion Set and between 1 and 500 source links")
@@ -64,7 +69,7 @@ func (s *cardIngestionService) backfill(ctx context.Context, req dto.CardBackfil
 		for _, link := range req.Links {
 			counts[link.Source+"\x00"+link.UpstreamID]++
 		}
-		for _, link := range req.Links {
+		for index, link := range req.Links {
 			item := dto.CardBackfillItem{Link: link, State: "held", ImageState: "unknown"}
 			var card entity.Card
 			for _, current := range cards {
@@ -98,14 +103,15 @@ func (s *cardIngestionService) backfill(ctx context.Context, req dto.CardBackfil
 				}
 			}
 			out.Items = append(out.Items, item)
+			logger.Infof("[%d/%d] source backfill: %s %s", index+1, len(req.Links), item.State, item.Reason)
 		}
-		if !apply {
+		if req.PreviewVersion == "" {
 			return nil
 		}
-		if req.PreviewVersion == "" || req.PreviewVersion != out.Version {
+		if req.PreviewVersion != out.Version {
 			return ungerr.ConflictError("Backfill preview is stale; preview again")
 		}
-		for _, item := range out.Items {
+		for index, item := range out.Items {
 			if item.State != "ready" {
 				continue
 			}
@@ -115,6 +121,7 @@ func (s *cardIngestionService) backfill(ctx context.Context, req dto.CardBackfil
 			if _, err := s.sources.Insert(ctx, record); err != nil {
 				return err
 			}
+			logger.Infof("[%d/%d] source link staged", index+1, len(out.Items))
 		}
 		return nil
 	})
