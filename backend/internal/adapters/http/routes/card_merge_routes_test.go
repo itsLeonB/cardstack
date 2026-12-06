@@ -27,6 +27,36 @@ func mergePair(t *testing.T, api testAPI, c adminCatalog) (entity.Card, entity.C
 	return api.cardRow(t, first.Data.ID), api.cardRow(t, second.Data.ID)
 }
 
+func TestCardMerge_CompletesTheSavedSameCardReview(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	a, b := mergePair(t, api, c)
+	record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "DAR", AcceptedNumber: "DAR", AcceptedExpansionSetID: &c.set.ID, CardID: &a.ID}
+	require.NoError(t, api.db.Create(&record).Error)
+	evidence := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+	resolved := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "reviewVersion": evidence.ReviewVersion, "decision": "same", "cardId": b.ID})
+	require.Equal(t, http.StatusOK, resolved.Code, resolved.Body.String())
+	held := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+	require.Equal(t, "card-merge-required", held.Reason)
+	require.Equal(t, "review", held.Work)
+	require.NotEmpty(t, held.DecisionHistory)
+
+	body := map[string]any{"card_a_id": a.ID, "card_b_id": b.ID}
+	preview := previewMerge(t, api, c, body)
+	require.Empty(t, preview.BlockedReasons)
+	merged := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
+	require.Equal(t, http.StatusOK, merged.Code, merged.Body.String())
+	after := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+	assert.Empty(t, after.Reason)
+	assert.NotEqual(t, "review", after.Work)
+	assert.Equal(t, "same", after.Decision)
+	require.NotNil(t, after.CardID)
+	require.NotNil(t, after.DecisionCardID)
+	assert.Equal(t, a.ID, *after.CardID)
+	assert.Equal(t, a.ID, *after.DecisionCardID)
+	assert.Equal(t, held.DecisionHistory, after.DecisionHistory)
+}
+
 func TestCardMerge_PrefersValidatedAsiaImageAndShowsItsProof(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
@@ -327,13 +357,15 @@ func TestCardMerge_ConcurrentReferenceWritersCannotPassTheCheck(t *testing.T) {
 			case "embedding_batches":
 				require.NoError(t, tx.Create(&entity.EmbeddingBatch{JobName: "merge-race-" + uuid.NewString(), Model: api.model, Source: "catalog", State: "uncertain", Manifest: map[string]entity.EmbeddingBatchImage{b.ID.String(): {}}}).Error)
 			}
+			var writerPID int
+			require.NoError(t, tx.Raw(`SELECT pg_backend_pid()`).Scan(&writerPID).Error)
 			result := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
 				result <- api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(body, preview))
 			}()
 			require.Eventually(t, func() bool {
 				var waiting int64
-				err := api.db.Raw(`SELECT count(*) FROM pg_locks WHERE relation = ?::regclass AND mode = 'ShareRowExclusiveLock' AND NOT granted`, kind).Scan(&waiting).Error
+				err := api.db.Raw(`SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))`, writerPID).Scan(&waiting).Error
 				require.NoError(t, err)
 				return waiting > 0
 			}, 3*time.Second, 10*time.Millisecond)

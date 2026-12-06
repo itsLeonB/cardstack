@@ -26,10 +26,12 @@ type CardMergeRepository interface {
 
 type cardMergeRepository struct {
 	crud.Repository[entity.CardMergeRepair]
+	cards   crud.Repository[entity.Card]
+	sources crud.Repository[entity.CardSourceRecord]
 }
 
-func NewCardMergeRepository(base crud.Repository[entity.CardMergeRepair]) CardMergeRepository {
-	return &cardMergeRepository{base}
+func NewCardMergeRepository(base crud.Repository[entity.CardMergeRepair], cards crud.Repository[entity.Card], sources crud.Repository[entity.CardSourceRecord]) CardMergeRepository {
+	return &cardMergeRepository{base, cards, sources}
 }
 
 func (r *cardMergeRepository) Lock(ctx context.Context) error {
@@ -91,10 +93,6 @@ func (r *cardMergeRepository) Load(ctx context.Context, ids []uuid.UUID) (CardMe
 
 func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entity.Card, sources []entity.CardSourceRecord) (CardMergeState, error) {
 	after := CardMergeState{References: map[string]int64{}}
-	db, err := r.GetGormInstance(ctx)
-	if err != nil {
-		return after, err
-	}
 	for i := range sources {
 		source := &sources[i]
 		if source.CardID != nil && *source.CardID == retired.ID {
@@ -108,16 +106,27 @@ func (r *cardMergeRepository) Apply(ctx context.Context, survivor, retired entit
 				source.Candidates[j].CardID = &survivor.ID
 			}
 		}
-		if err := db.Omit(clause.Associations).Save(source).Error; err != nil {
-			return after, ungerr.Wrap(err, "moving merge source associations")
+		if source.Reason == "card-merge-required" && source.CardID != nil && source.DecisionCardID != nil && *source.CardID == *source.DecisionCardID {
+			source.Reason = ""
 		}
+		write := *source
+		// The preloaded Card is evidence, not an association to save over the merged values.
+		write.Card = nil
+		saved, err := r.sources.Update(ctx, write)
+		if err != nil {
+			return after, err
+		}
+		saved.Card = source.Card
+		*source = saved
 	}
-	if err := db.Omit(clause.Associations).Save(&survivor).Error; err != nil {
-		return after, ungerr.Wrap(err, "saving merged Card")
+	var err error
+	survivor, err = r.cards.Update(ctx, survivor)
+	if err != nil {
+		return after, err
 	}
 	// Every unsupported reference was checked for both Cards under the writer locks.
-	if err := db.Delete(&retired).Error; err != nil {
-		return after, ungerr.Wrap(err, "retiring merged Card")
+	if err := r.cards.Delete(ctx, retired); err != nil {
+		return after, err
 	}
 	for i := range sources {
 		if sources[i].CardID != nil && *sources[i].CardID == survivor.ID {
