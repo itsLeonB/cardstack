@@ -58,7 +58,11 @@ func (in *Ingester) saveCard(ctx context.Context, card entity.Card, listing card
 	if listing.ImageURL != "" {
 		card.SourceImageURL = listing.ImageURL
 	}
-	result, err := in.identity.Save(ctx, dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: listing.TCGCollectorID, Number: listing.Number, ReferenceURL: listing.PageURL, ReusedNumber: listing.ReusedNumber}})
+	imageSource := ""
+	if !in.discovering {
+		imageSource = entity.SourceTCGCollector
+	}
+	result, err := in.identity.Save(ctx, dto.IngestCardRequest{Card: card, ImageSource: imageSource, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: listing.TCGCollectorID, Number: listing.Number, ReferenceURL: listing.PageURL, ReusedNumber: listing.ReusedNumber}})
 	return result.Card, result.State, err
 }
 
@@ -68,12 +72,16 @@ func (in *Ingester) observeCardImages(ctx context.Context, set entity.ExpansionS
 		return nil
 	}
 	req := dto.ObserveCollectorRequest{ExpansionSetID: set.ID}
+	imageSource := ""
+	if !in.discovering {
+		imageSource = entity.SourceTCGCollector
+	}
 	for _, listing := range listings {
 		localID := listing.Number
 		if n, ok := cardNumber(listing.Number); ok {
 			localID = fmt.Sprintf("%03d", n)
 		}
-		req.Cards = append(req.Cards, dto.IngestCardRequest{Card: entity.Card{LocalID: localID, Name: listing.Name, SourceImageURL: listing.ImageURL}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: listing.TCGCollectorID, Number: listing.Number, ReferenceURL: listing.PageURL, ReusedNumber: listing.ReusedNumber}})
+		req.Cards = append(req.Cards, dto.IngestCardRequest{ImageSource: imageSource, Card: entity.Card{LocalID: localID, Name: listing.Name, SourceImageURL: listing.ImageURL}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: listing.TCGCollectorID, Number: listing.Number, ReferenceURL: listing.PageURL, ReusedNumber: listing.ReusedNumber}})
 	}
 	return in.identity.ObserveCollector(ctx, req)
 }

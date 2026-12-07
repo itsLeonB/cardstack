@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"net/url"
 
 	"github.com/google/uuid"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 )
@@ -92,6 +94,17 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 		}
 		if current.ImageURL == "" {
 			current.ImageState = "missing"
+			return current, false
+		}
+		imageURL := current.ImageURL
+		if req.ImageSource == entity.SourcePokemonAsia {
+			parsed, err := url.Parse(imageURL)
+			if err != nil {
+				return current, false
+			}
+			imageURL = (&url.URL{Scheme: "https", Host: "asia.pokemon-card.com"}).ResolveReference(parsed).String()
+		}
+		if req.ImageSource != "" && (current.Source != req.ImageSource || mapper.CardSourceURL(imageURL, req.ImageSource, true) == "") {
 			return current, false
 		}
 		card.SourceImageURL = current.ImageURL

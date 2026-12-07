@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
@@ -11,6 +12,7 @@ import (
 )
 
 type CardSourceRepository interface {
+	ListForSelection(context.Context, dto.CardSourceListRequest) ([]entity.CardSourceRecord, error)
 	ListNumberIdentities(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	crud.Repository[entity.CardSourceRecord]
 	ListForSet(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
@@ -37,6 +39,30 @@ func (r *cardSourceRepository) ListNumberIdentities(ctx context.Context, setID u
 	var records []entity.CardSourceRecord
 	if err := db.Select("id", "source", "upstream_id", "number", "reused_number", "card_id", "name", "image_url", "reference_url").Where("expansion_set_id = ?", setID).Find(&records).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading source number identities")
+	}
+	return records, nil
+}
+
+func (r *cardSourceRepository) ListForSelection(ctx context.Context, req dto.CardSourceListRequest) ([]entity.CardSourceRecord, error) {
+	if req.ExpansionSetID == uuid.Nil && (req.Source == "" || len(req.UpstreamIDs) == 0) {
+		return nil, ungerr.ValidationError("Source selection needs a set or source record IDs")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query := db.Select("id", "source", "upstream_id", "expansion_set_id", "number", "reference_url", "name", "card_id", "accepted_number", "accepted_expansion_set_id", "reason", "decision", "decision_card_id", "comparison_failed", "image_url", "image_state", "validated_image_version", "hosted_image_version", "hosted_image_key", "jsonb_build_object('RarityID', observed_card->'RarityID') AS observed_card").Preload("Card", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id", "expansion_set_id", "image_key", "image_version")
+	})
+	if req.ExpansionSetID != uuid.Nil {
+		query = query.Where("expansion_set_id = ? OR accepted_expansion_set_id = ?", req.ExpansionSetID, req.ExpansionSetID)
+	}
+	if req.Source != "" && len(req.UpstreamIDs) > 0 {
+		query = query.Or("source = ? AND upstream_id IN ?", req.Source, req.UpstreamIDs)
+	}
+	var records []entity.CardSourceRecord
+	if err := query.Order("source, upstream_id").Find(&records).Error; err != nil {
+		return nil, ungerr.Wrap(err, "selecting Card source work")
 	}
 	return records, nil
 }

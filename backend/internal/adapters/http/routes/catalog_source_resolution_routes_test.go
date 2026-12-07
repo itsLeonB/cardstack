@@ -424,6 +424,33 @@ func TestCatalogResolveDifferentPrintsWithSharedNumbers(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, response.Code, "number-only Admin lookup must never select an arbitrary print")
 }
 
+func TestCatalogDiscoveryRequiresMetadataBeforeIdentityReview(t *testing.T) {
+	for _, decision := range []string{"pending", "different", "same", "reopen"} {
+		t.Run(decision, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			target := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Existing Card", Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
+			require.NoError(t, api.db.Create(&target).Error)
+			ingestion := resolutionIngester(api)
+			require.NoError(t, ingestion.TrackSource(t.Context(), dto.CardSourceDiscovery{ExpansionSetID: c.set.ID, Source: entity.SourcePokemonAsia, UpstreamID: "missing-details", RarityID: c.promoRarity.ID}))
+			record := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			body := map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": decision}
+			if decision == "same" {
+				body["cardId"] = target.ID
+			}
+			response := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, body)
+			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
+			assert.Contains(t, response.Body.String(), "Retry source ingestion before reviewing identity")
+			current := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Equal(t, record.ReviewVersion, current.ReviewVersion)
+			assert.Equal(t, "metadata-unavailable", current.Reason)
+			assert.Equal(t, "unfinished", current.Work)
+			assert.Empty(t, current.Decision)
+			assert.Nil(t, current.CardID)
+		})
+	}
+}
+
 func TestCatalogResolvePendingRejectsStaleEvidence(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)

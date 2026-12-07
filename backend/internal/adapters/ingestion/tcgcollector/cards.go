@@ -422,8 +422,12 @@ func (in *Ingester) setCards(
 	}
 
 	known := map[string]dto.CardSourceRecord{}
-	if matched {
-		records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
+	upstreamIDs := make([]string, 0, len(listed))
+	for _, card := range listed {
+		upstreamIDs = append(upstreamIDs, card.TCGCollectorID)
+	}
+	if matched || len(upstreamIDs) > 0 {
+		records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID, Routine: true, Source: entity.SourceTCGCollector, UpstreamIDs: upstreamIDs})
 		if err != nil {
 			return SetCards{}, err
 		}
@@ -432,11 +436,11 @@ func (in *Ingester) setCards(
 			seen[card.TCGCollectorID] = true
 		}
 		for _, record := range records {
-			if record.Source != entity.SourceTCGCollector || record.ExpansionSetID != set.ID {
+			if record.Source != entity.SourceTCGCollector {
 				continue
 			}
 			known[record.UpstreamID] = record
-			if !seen[record.UpstreamID] && record.Work == "unfinished" {
+			if !seen[record.UpstreamID] && record.ExpansionSetID == set.ID && record.Work == "unfinished" {
 				listed = append(listed, cardListing{TCGCollectorID: record.UpstreamID, Number: record.Number, PageURL: record.ReferenceURL, ImageURL: record.ImageURL})
 			}
 		}
@@ -471,6 +475,12 @@ func (in *Ingester) setCards(
 	for _, card := range listed {
 		key := catalogidentity.CardNumberKey(card.Number)
 		record, knownSource := known[card.TCGCollectorID]
+		if knownSource && (record.ExpansionSetID != set.ID || catalogidentity.CardNumberKey(record.Number) != key) {
+			card.ReusedNumber = len(numberIDs[key]) > 1
+			observed = append(observed, card)
+			result.Held++
+			continue
+		}
 		if knownSource && record.Work != "unfinished" {
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: %s", card.TCGCollectorID, record.Work))
 			continue

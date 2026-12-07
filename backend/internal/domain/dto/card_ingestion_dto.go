@@ -13,15 +13,25 @@ type CardSourceObservation struct {
 	ReusedNumber bool
 }
 
+type CardSourceDiscovery struct {
+	ExpansionSetID uuid.UUID
+	Source         string
+	UpstreamID     string
+	ReferenceURL   string
+	RarityID       uuid.UUID
+}
+
 type IngestCardRequest struct {
+	ImageSource string
 	Card        entity.Card
 	Observation CardSourceObservation
 }
 
 type CardDuplicateCheck struct {
-	Card   entity.Card
-	Record entity.CardSourceRecord
-	Cards  []entity.Card
+	ImageSource string
+	Card        entity.Card
+	Record      entity.CardSourceRecord
+	Cards       []entity.Card
 }
 
 type ObserveCollectorRequest struct {
@@ -38,6 +48,9 @@ type IngestCardResult struct {
 }
 
 type CardSourceListRequest struct {
+	Routine        bool
+	Source         string
+	UpstreamIDs    []string
 	ExpansionSetID uuid.UUID
 }
 
@@ -50,6 +63,7 @@ type CardSourceResolution struct {
 }
 
 type CardSourceRecord struct {
+	RarityID               uuid.UUID                       `json:"-"`
 	ReviewVersion          string                          `json:"reviewVersion"`
 	Decision               string                          `json:"decision"`
 	DecisionHistory        []entity.CardSourceDecision     `json:"decisionHistory"`

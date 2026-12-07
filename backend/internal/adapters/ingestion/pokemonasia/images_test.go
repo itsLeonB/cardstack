@@ -233,7 +233,11 @@ func newHostingFixture(t *testing.T) hostingFixture {
 }
 
 func ingestTestCard(in *Ingester, ctx context.Context, setID uuid.UUID, expansionCode, id, rarityCode string) error {
-	item, err := in.prepareCard(ctx, setID, id, rarityCode)
+	rarityID, err := in.resolveRarityID(ctx, rarityCode)
+	if err != nil {
+		return err
+	}
+	item, err := in.prepareCard(ctx, setID, id, rarityID)
 	if err != nil {
 		return err
 	}
@@ -406,7 +410,9 @@ func TestClient_FetchTCGCollector_RejectsHostsOtherThanTCGCollector(t *testing.T
 func TestIngester_HostCardImage_HostsTCGCollectorCardFromItsCDN(t *testing.T) {
 	f := newHostingFixture(t)
 	ctx := context.Background()
-	item, err := f.in.prepareCard(ctx, f.set.ID, "16488", "SAR")
+	rarityID, err := f.in.resolveRarityID(ctx, "SAR")
+	require.NoError(t, err)
+	item, err := f.in.prepareCard(ctx, f.set.ID, "16488", rarityID)
 	require.NoError(t, err)
 	item.Observation.Source = entity.SourceTCGCollector
 	item.Card.SourceImageURL = "https://static.tcgcollector.com/content/images/a.png"

@@ -67,6 +67,10 @@ func (in *Ingester) saveExpansionSet(ctx context.Context, gameID, localeID, seri
 
 func (in *Ingester) saveCard(ctx context.Context, card entity.Card, observation dto.CardSourceObservation) (entity.Card, string, error) {
 	observation.Source = entity.SourcePokemonAsia
-	result, err := in.identity.Save(ctx, dto.IngestCardRequest{Card: card, Observation: observation})
+	imageSource := ""
+	if !in.discovering {
+		imageSource = entity.SourcePokemonAsia
+	}
+	result, err := in.identity.Save(ctx, dto.IngestCardRequest{Card: card, Observation: observation, ImageSource: imageSource})
 	return result.Card, result.State, err
 }

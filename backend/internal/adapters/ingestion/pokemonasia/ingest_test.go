@@ -375,6 +375,10 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 			q := r.URL.Query()
 			switch {
 			case q.Get("regulation") == "all" && q.Get("pageNo") == "1":
+				if !failDetail.Load() {
+					_, _ = fmt.Fprint(w, `<html><body><ul class="list"></ul></body></html>`)
+					return
+				}
 				// The enumeration pass's own response also carries the
 				// rarity[] filter widget (real site behavior - see
 				// mapper.go's parseRarityFilterOptions).
@@ -422,6 +426,15 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 	summary, err := in.Run(context.Background(), "", "")
 	require.NoError(t, err)
 	require.NotEmpty(t, summary.Failures)
+	var failedSource entity.CardSourceRecord
+	require.NoError(t, db.Where("source = ? AND upstream_id = ?", entity.SourcePokemonAsia, cardDetailID).First(&failedSource).Error)
+	assert.Nil(t, failedSource.CardID)
+	assert.Empty(t, failedSource.Number)
+	assert.Empty(t, failedSource.ValidatedImageVersion)
+	assert.Equal(t, "unfinished", failedSource.RoutineWork())
+	var cardsBefore int64
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", failedSource.ExpansionSetID).Count(&cardsBefore).Error)
+	assert.Zero(t, cardsBefore)
 	failDetail.Store(false)
 
 	summary, err = in.Run(context.Background(), "", "")

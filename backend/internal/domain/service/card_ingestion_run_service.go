@@ -63,13 +63,16 @@ func (d *cardDiscovery) ObserveCollector(ctx context.Context, req dto.ObserveCol
 }
 
 func (d *cardDiscovery) ListSources(ctx context.Context, req dto.CardSourceListRequest) ([]dto.CardSourceRecord, error) {
+	req.Routine = true
 	records, err := d.CardIngestionService.ListSources(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.sets[req.ExpansionSetID] = true
+	if req.ExpansionSetID != uuid.Nil {
+		d.sets[req.ExpansionSetID] = true
+	}
 	for _, record := range records {
 		switch record.Work {
 		case "final":
@@ -106,7 +109,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		seen := map[uuid.UUID]bool{}
 		for setID := range discovery.sets {
-			records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: setID})
+			records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: setID, Routine: true})
 			if readErr != nil {
 				err = errors.Join(err, readErr)
 				return

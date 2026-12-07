@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 	"golang.org/x/sync/errgroup"
+	"gorm.io/gorm"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
@@ -263,9 +266,47 @@ func TestCatalogNewSourceRecordCannotTakeAnExistingSourceLink(t *testing.T) {
 	}
 }
 
+func TestCatalogRoutineSelectionOmitsRawEvidence(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "DAR", Name: "Final energy", Category: "Energi", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, Raw: strings.Repeat("card evidence", 10000), ImageKey: "hosted", ImageVersion: "validated"}
+	require.NoError(t, api.db.Create(&card).Error)
+	record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "selection", ExpansionSetID: c.set.ID, Number: "DAR", CardID: &card.ID, AcceptedExpansionSetID: &c.set.ID, AcceptedNumber: "DAR", ObservedCard: card, ImageState: "hosted", ValidatedImageVersion: "validated", HostedImageVersion: "validated", HostedImageKey: "hosted"}
+	require.NoError(t, api.db.Create(&record).Error)
+	var statements []string
+	require.NoError(t, api.db.Callback().Query().After("gorm:query").Register("test:selection_sql", func(tx *gorm.DB) {
+		statements = append(statements, tx.Statement.SQL.String())
+	}))
+	identity := resolutionIngester(api)
+	selected, err := identity.ListSources(t.Context(), dto.CardSourceListRequest{ExpansionSetID: c.set.ID, Routine: true})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	assert.True(t, selected[0].Final)
+	assert.Equal(t, "final", selected[0].Work)
+	assert.Empty(t, selected[0].ReviewVersion)
+	require.NotEmpty(t, statements)
+	for _, sql := range statements {
+		assert.NotContains(t, sql, "SELECT *", sql)
+		assert.NotContains(t, sql, `"raw"`, sql)
+		assert.NotContains(t, sql, `"observed_card"`, sql)
+		assert.NotContains(t, sql, `"decision_history"`, sql)
+	}
+	require.NoError(t, api.db.Callback().Query().Remove("test:selection_sql"))
+	full := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+	require.Len(t, full, 1)
+	assert.NotEmpty(t, full[0].ReviewVersion)
+	var stored entity.CardSourceRecord
+	require.NoError(t, api.db.First(&stored, "id = ?", record.ID).Error)
+	assert.Equal(t, card.Raw, stored.ObservedCard.Raw)
+}
+
 func TestCatalogChangedSourceKeepsItsAcceptedIdentity(t *testing.T) {
-	for _, movedSet := range []bool{false, true} {
-		t.Run(map[bool]string{false: "number changed", true: "set changed"}[movedSet], func(t *testing.T) {
+	for _, change := range []string{"number changed", "set changed", "padding only"} {
+		t.Run(change, func(t *testing.T) {
+			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
+				t.Errorf("completed Collector work must not request an image: %s", r.URL.Path)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			})
 			api := catalogTestAPI(t)
 			c := api.seedAdminCatalog(t)
 			dir := prepareCollectorFixture(t, api)
@@ -278,11 +319,20 @@ func TestCatalogChangedSourceKeepsItsAcceptedIdentity(t *testing.T) {
 			require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
 			before := sourceEvidence(t, api, c.bearerHeader, set.ID)
 			require.Len(t, before, 1)
-			if movedSet {
+			require.NotNil(t, before[0].CardID)
+			accepted := api.cardRow(t, *before[0].CardID)
+			require.NoError(t, api.db.Model(&accepted).Updates(map[string]any{"image_key": "accepted-image", "image_version": "accepted-version"}).Error)
+			require.NoError(t, api.db.Model(&entity.CardSourceRecord{}).Where("id = ?", before[0].ID).Updates(map[string]any{"image_state": "hosted", "validated_image_version": "accepted-version", "hosted_image_version": "accepted-version", "hosted_image_key": "accepted-image"}).Error)
+			if change == "set changed" {
 				collectorFixtureFile(t, dir, "sets-id.html", strings.ReplaceAll(collectorFixture(t, "catalog-collector-sets.html"), "AS4Di", "AS5Ai"))
 			} else {
-				collectorFixtureFile(t, dir, "sets-1-fixture.html", strings.ReplaceAll(original, "001/100", "002/100"))
+				number := "002/100"
+				if change == "padding only" {
+					number = "1/100"
+				}
+				collectorFixtureFile(t, dir, "sets-1-fixture.html", strings.ReplaceAll(original, "001/100", number))
 			}
+			require.NoError(t, os.Remove(filepath.Join(dir, "cards-1-fixture.html")))
 			for range 2 {
 				report, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true})
 				require.NoError(t, err)
@@ -292,7 +342,20 @@ func TestCatalogChangedSourceKeepsItsAcceptedIdentity(t *testing.T) {
 				require.Len(t, after, 1)
 				assert.Equal(t, before[0].CardID, after[0].CardID)
 				assert.Equal(t, before[0].AcceptedNumber, after[0].AcceptedNumber)
-				assert.Equal(t, "source-identity-changed", after[0].Reason)
+				if change == "padding only" {
+					assert.Empty(t, after[0].Reason)
+					assert.Equal(t, "check-asia", after[0].Work)
+				} else {
+					assert.Equal(t, "source-identity-changed", after[0].Reason)
+					assert.Equal(t, "review", after[0].Work)
+				}
+				assert.Equal(t, "accepted-version", after[0].ValidatedImageVersion)
+				assert.Equal(t, "accepted-version", after[0].HostedImageVersion)
+				current := api.cardRow(t, accepted.ID)
+				assert.Equal(t, accepted.LocalID, current.LocalID)
+				assert.Equal(t, accepted.Name, current.Name)
+				assert.Equal(t, "accepted-image", current.ImageKey)
+				assert.Equal(t, "accepted-version", current.ImageVersion)
 				response := api.Get("/admin/cards?expansionSetId="+set.ID.String()+"&localId=001", c.bearerHeader)
 				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 				assert.Contains(t, response.Body.String(), before[0].CardID.String())

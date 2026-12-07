@@ -8,7 +8,7 @@ Unique, equivalent set-code and card-number matches remain automatic unless the 
 
 Suspect source records wait for review instead of creating temporary duplicate Cards. Pending reviews do not fail the catalog run or block unrelated ingestion and asset work; existing confirmed Cards remain usable. Both confirmed matches and confirmed non-matches persist so reruns do not repeat resolved reviews; an Admin can reopen a decision when its evidence changes.
 
-When duplicate Cards already exist, prefer an Asia-created Card as the survivor; if that preference does not determine one Card, an Admin selects the survivor. Move stored references to the survivor and retain redirects from retired Card IDs; never reuse a retired ID for a different Card. When only a Collector-created Card exists and Asia later supplies its matching source record, link that record to the existing Card without creating an Asia duplicate.
+When duplicate Cards already exist, prefer an Asia-created Card as the survivor; if that preference does not determine one Card, an Admin selects the survivor. Move stored references to the survivor; never reuse a retired ID for a different Card. When only a Collector-created Card exists and Asia later supplies its matching source record, link that record to the existing Card without creating an Asia duplicate.
 
 Champion, Finalist and Top 4 Simbol Kemenangan prints remain distinct Cards despite sharing a name and printed number. Finish-only differences remain outside the current model.
 
@@ -16,7 +16,9 @@ Merge duplicate Inventory Entries by adding quantities, preserve every binder Sl
 
 Review likely duplicates rather than every unmatched record. Similar images within the same Expansion Set or reused Card numbers can trigger review; names only support other evidence and do not trigger review alone. A new record with no likely match can create a Card automatically; this accepts a risk of missed duplicate candidates. If required images cannot be fetched, hold that record for retry or review instead of treating unavailable evidence as no match. Stored source links prevent known source records from creating duplicates on reruns, but they do not prove identity for unseen records.
 
-New public Card links use stable internal Card IDs. Retire old set-and-number links rather than maintain bookmark compatibility; this does not remove the redirects from retired internal Card IDs. Distinct printed designs can therefore have separate links even when their printed numbers match.
+The approved issue 12 exclusion in the [catalog spec’s Implementation Decisions](../../.scratch/catalog-ingestion-and-merging/spec.md#implementation-decisions) supersedes this ADR’s former retired-ID redirect promise. This scope excludes a retired-ID alias table or lookup.
+
+New public Card links use stable internal Card IDs. Retire old set-and-number links rather than maintain bookmark compatibility. Distinct printed designs can therefore have separate links even when their printed numbers match.
 
 A linked source record moving to another Expansion Set or changing to a non-equivalent Card number requires review before changing the Card. Keep the existing Card usable while holding the suspect source update; equivalent number formatting changes do not require review.
 

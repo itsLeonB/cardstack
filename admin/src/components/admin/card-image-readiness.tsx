@@ -1,37 +1,24 @@
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
-import { customFetch } from "@/lib/http"
+import { listAdminCardSourceRecords } from "@/generated/endpoints/admin/admin"
+import type { CardSourceRecord } from "@/generated/models"
 
-type ImageState =
-  "unknown" | "missing" | "invalid" | "fetch-failed" | "validated" | "hosted"
+const WORK_LABELS = new Map<CardSourceRecord["work"], string>([
+  ["final", "Skipped: Final"],
+  ["hosting-only", "Hosting only"],
+  ["check-asia", "Check for Asia; keep Collector image"],
+  ["review", "Admin review; no ingestion"],
+  ["unfinished", "Unfinished; check again"],
+])
 
-interface SourceImage {
-  id: string
-  source: string
-  upstreamId: string
-  cardId?: string
-  imageState: ImageState
-  selected: boolean
-  final: boolean
-  work: "final" | "hosting-only" | "check-asia" | "review" | "unfinished"
-}
-
-const WORK_LABELS = {
-  final: "Skipped: Final",
-  "hosting-only": "Hosting only",
-  "check-asia": "Check for Asia; keep Collector image",
-  review: "Admin review; no ingestion",
-  unfinished: "Unfinished; check again",
-}
-
-const STATE_LABELS = {
-  unknown: "Not checked",
-  missing: "Missing image",
-  invalid: "Invalid image",
-  "fetch-failed": "Fetch failed",
-  validated: "Validated, not hosted",
-  hosted: "Hosted",
-} satisfies Record<ImageState, string>
+const STATE_LABELS = new Map<CardSourceRecord["imageState"], string>([
+  ["unknown", "Not checked"],
+  ["missing", "Missing image"],
+  ["invalid", "Invalid image"],
+  ["fetch-failed", "Fetch failed"],
+  ["validated", "Validated, not hosted"],
+  ["hosted", "Hosted"],
+])
 
 function sourceName(source: string) {
   if (source === "pokemon-asia") return "Asia"
@@ -49,15 +36,9 @@ export function CardImageReadiness({
   const query = useQuery({
     queryKey: ["card-source-records", setId],
     queryFn: async ({ signal }) => {
-      const response = await customFetch<{
-        status: number
-        data: { data: SourceImage[] }
-      }>(
-        `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8080"}/admin/card-source-records?expansionSetId=${encodeURIComponent(setId)}`,
-        {
-          method: "GET",
-          signal,
-        }
+      const response = await listAdminCardSourceRecords(
+        { expansionSetId: setId },
+        { signal }
       )
       if (response.status !== 200) {
         throw new Error("Could not load image readiness.")
@@ -131,7 +112,8 @@ export function CardImageReadiness({
                       </th>
                       <td className="p-2 break-all">{record.upstreamId}</td>
                       <td className="p-2">
-                        {STATE_LABELS[record.imageState] ?? record.imageState}
+                        {STATE_LABELS.get(record.imageState) ??
+                          record.imageState}
                       </td>
                       <td className="p-2">
                         {!record.cardId
@@ -140,7 +122,7 @@ export function CardImageReadiness({
                             ? "Selected"
                             : "Not selected"}
                       </td>
-                      <td className="p-2">{WORK_LABELS[record.work]}</td>
+                      <td className="p-2">{WORK_LABELS.get(record.work)}</td>
                     </tr>
                   ))}
                 </tbody>

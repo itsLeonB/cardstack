@@ -65,7 +65,7 @@ An **Admin** review of whether **Card Source Records** describe the same **Card*
 _Avoid_: treating a pending review as another Card or as a failed catalog run.
 
 **Card Merge**:
-A confirmed correction that unites duplicate catalog records for one **Card**, preserving their combined recorded quantities. Former Card identifiers continue to refer to the surviving Card.
+A confirmed correction that unites duplicate catalog records for one **Card**, moving stored references to the survivor and preserving combined recorded quantities. Former Card identifiers no longer resolve to a Card.
 _Avoid_: combining distinct printed designs or **Reprints** as duplicate Cards.
 
 **Published**:

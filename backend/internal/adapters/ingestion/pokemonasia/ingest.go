@@ -351,7 +351,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	if err != nil {
 		return 0, &apperr.CatalogPartialError{Err: err}
 	}
-	records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: expansionSetID})
+	records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: expansionSetID, Routine: true})
 	if err != nil {
 		return 0, err
 	}
@@ -426,7 +426,22 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 				return nil
 			}
 
-			item, err := in.prepareCard(groupCtx, expansionSetID, id, rarityCode)
+			rarityID := known[id].RarityID
+			if rarityCode != "" {
+				var resolveErr error
+				rarityID, resolveErr = in.resolveRarityID(groupCtx, rarityCode)
+				if resolveErr != nil {
+					if groupCtx.Err() != nil {
+						return fmt.Errorf("ingesting card %s: %w", id, resolveErr)
+					}
+					in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: fmt.Errorf("resolving rarity %s: %w", rarityCode, resolveErr)})
+					return nil
+				}
+			}
+			if err := in.identity.TrackSource(groupCtx, dto.CardSourceDiscovery{ExpansionSetID: expansionSetID, Source: entity.SourcePokemonAsia, UpstreamID: id, ReferenceURL: baseURL + "/card-search/detail/" + id + "/", RarityID: rarityID}); err != nil {
+				return err
+			}
+			item, err := in.prepareCard(groupCtx, expansionSetID, id, rarityID)
 			if err != nil {
 				if groupCtx.Err() != nil {
 					return fmt.Errorf("ingesting card %s: %w", id, err)
@@ -559,10 +574,8 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 	return byCard, incomplete, nil
 }
 
-// ingestCard fetches, parses, and upserts one card's detail page.
-// rarityCode is the card's already-resolved print rarity (from
-// sweepRarities), independent of anything the detail page itself exposes.
-func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id, rarityCode string) (dto.IngestCardRequest, error) {
+// prepareCard parses source details using the rarity saved from listing discovery.
+func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id string, rarityID uuid.UUID) (dto.IngestCardRequest, error) {
 	doc, raw, err := in.client.cardDetail(ctx, id)
 	if err != nil {
 		return dto.IngestCardRequest{}, &apperr.CatalogPartialError{Err: fmt.Errorf("fetching card detail: %w", err)}
@@ -570,13 +583,6 @@ func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id, rarity
 	detail := parseCardDetail(doc)
 	if detail.LocalID == "" {
 		return dto.IngestCardRequest{}, &apperr.CatalogPartialError{Err: fmt.Errorf("card %s: missing local id", id)}
-	}
-	var rarityID uuid.UUID
-	if rarityCode != "" {
-		rarityID, err = in.resolveRarityID(ctx, rarityCode)
-		if err != nil {
-			return dto.IngestCardRequest{}, fmt.Errorf("resolving rarity %s: %w", rarityCode, err)
-		}
 	}
 	imageURL := detail.ImageURL
 	if imageURL == "" {

@@ -133,7 +133,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						}
 					}
 					image := body
-					if r.URL.Path == "/fixture/asia-101" || r.URL.Path == "/fixture/asia-104" {
+					if r.URL.Path == "/fixture/asia-101" || r.URL.Path == "/fixture/asia-103" || r.URL.Path == "/fixture/asia-104" {
 						image = newBody
 					}
 					_, err := w.Write(image)
@@ -145,6 +145,9 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						return
 					}
 					response = collectorFixture(t, "catalog-asia-card.html")
+					if strings.Contains(r.URL.Path, "/103/") {
+						response = strings.ReplaceAll(strings.ReplaceAll(response, "001/100", "003/100"), "asia-101", "asia-103")
+					}
 					if strings.Contains(r.URL.Path, "/104/") {
 						number := "004/100"
 						if tc.mode == "reused-outage" {
@@ -161,7 +164,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					if (!tc.workingImage && tc.mode != "fallback-outage") || tc.mode == "reused-outage" {
 						response += strings.ReplaceAll(first, "/101/", "/104/")
 					}
-					if tc.failedDetail {
+					if tc.failedDetail && !recovered {
 						response += strings.ReplaceAll(first, "/101/", "/103/")
 					}
 				case r.URL.Query().Get("pageNo") == "1":
@@ -266,6 +269,9 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						assert.Equal(t, card.ImageKey, api.cardRow(t, card.ID).ImageKey)
 					}
 					wantEvidence := 3
+					if tc.failedDetail {
+						wantEvidence = 4
+					}
 					if tc.mode == "reused-outage" {
 						wantEvidence = 4
 						assert.Positive(t, failed.Outcomes.PendingReview, "review holds must not hide network errors")
@@ -314,6 +320,11 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					worker.Wait()
 					assert.Equal(t, "success", catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.State)
 					assert.Equal(t, "Admin after failure", api.cardRow(t, editedCardID).Name)
+					if tc.failedDetail {
+						var recoveredSource entity.CardSourceRecord
+						require.NoError(t, api.db.Where("source = ? AND upstream_id = ?", entity.SourcePokemonAsia, "103").First(&recoveredSource).Error)
+						assert.NotNil(t, recoveredSource.CardID, "an omitted source ID must retry from saved discovery")
+					}
 					if tc.mode == "reused-outage" {
 						for _, source := range sourceEvidence(t, api, c.bearerHeader, set.ID) {
 							if source.UpstreamID == "104" {
@@ -453,6 +464,140 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCatalogWorkerDiscoversNewCollectorSet(t *testing.T) {
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: "new-set-test"})
+	c := api.seedAdminCatalog(t)
+	dir := prepareCollectorFixture(t, api)
+	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
+	body := readinessPNG(t, 80)
+	readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/fixture/") {
+			_, err := w.Write(body)
+			assert.NoError(t, err)
+		}
+	})
+	transport := http.DefaultTransport.(*http.Transport)
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == server.Listener.Addr().String() {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+		return dial(ctx, network, addr)
+	}
+	oldClient := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
+	t.Cleanup(func() { http.DefaultClient = oldClient })
+	previous := config.Global
+	config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
+	t.Cleanup(func() { config.Global = previous })
+	api.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, tcgcollector.NewDirSource(dir))
+	require.NoError(t, err)
+	var selected []catalogrunner.Step
+	for _, step := range steps {
+		if step.Name == "ingest-asia" || step.Name == "ingest-collector" {
+			selected = append(selected, step)
+		}
+	}
+	worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), selected, "new-set-test")
+	handler = worker.Handler()
+	admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+	require.True(t, admitted.Admitted)
+	worker.Wait()
+	view := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected
+	require.Equal(t, "success", view.State, view.Error)
+	var set entity.ExpansionSet
+	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
+	sources := sourceEvidence(t, api, c.bearerHeader, set.ID)
+	require.Len(t, sources, 1)
+	assert.NotNil(t, sources[0].CardID)
+}
+
+func TestCatalogManualComparisonKeepsSourceScope(t *testing.T) {
+	for _, source := range []string{entity.SourcePokemonAsia, entity.SourceTCGCollector} {
+		for _, state := range []string{"unknown", "hosted"} {
+			t.Run(source+"/"+state, func(t *testing.T) {
+				api := catalogTestAPI(t)
+				c := api.seedAdminCatalog(t)
+				dir := prepareCollectorFixture(t, api)
+				collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
+				var game entity.Game
+				require.NoError(t, api.db.Where("slug = ?", "pokemon-tcg").First(&game).Error)
+				set := entity.ExpansionSet{GameID: game.ID, LocaleID: c.set.LocaleID, Code: "AS4D", Name: "Comparison set", CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector}
+				require.NoError(t, api.db.Create(&set).Error)
+				body := readinessPNG(t, 80)
+				version := fmt.Sprintf("%x", sha256.Sum256(body))
+				otherSource, otherNumber := entity.SourceTCGCollector, "001"
+				otherURL, allowedHost, incomingID := "https://static.tcgcollector.com/fixture/candidate", "asia.pokemon-card.com", "101"
+				if source == entity.SourceTCGCollector {
+					otherSource, otherNumber = entity.SourcePokemonAsia, "DAR"
+					otherURL, allowedHost, incomingID = "https://asia.pokemon-card.com/fixture/candidate", "static.tcgcollector.com", "1"
+				}
+				card := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: otherNumber, Name: "Existing energy", Category: "Energi", CreatedBy: otherSource, UpdatedBy: otherSource, SourceImageURL: otherURL, ImageKey: "kept-image", ImageVersion: version}
+				require.NoError(t, api.db.Create(&card).Error)
+				record := entity.CardSourceRecord{Source: otherSource, UpstreamID: "existing", ExpansionSetID: set.ID, Number: otherNumber, CardID: &card.ID, AcceptedExpansionSetID: &set.ID, AcceptedNumber: otherNumber, ImageURL: card.SourceImageURL, ImageState: state}
+				if state == "hosted" {
+					record.ValidatedImageVersion, record.HostedImageVersion, record.HostedImageKey = version, version, card.ImageKey
+					api.store.EXPECT().Get(mock.Anything, card.ImageKey).Return(body, nil).Once()
+				}
+				require.NoError(t, api.db.Create(&record).Error)
+				var outsideScope atomic.Int32
+				readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Host != allowedHost {
+						outsideScope.Add(1)
+					}
+					response := ""
+					switch {
+					case strings.HasPrefix(r.URL.Path, "/fixture/"):
+						_, err := w.Write(body)
+						assert.NoError(t, err)
+						return
+					case strings.Contains(r.URL.Path, "/detail/"):
+						response = strings.ReplaceAll(collectorFixture(t, "catalog-asia-card.html"), "001/100", "DAR")
+						response = strings.ReplaceAll(response, "https://asia.pokemon-card.com/fixture/asia-101", "/fixture/asia-101")
+					case r.URL.Query().Get("pageNo") == "1" && strings.Contains(r.URL.Path, "/list/"):
+						response = collectorFixture(t, "catalog-asia-list.html")
+					case r.URL.Query().Get("pageNo") == "1":
+						response = collectorFixture(t, "catalog-asia-expansions.html")
+					}
+					_, err := w.Write([]byte(response))
+					assert.NoError(t, err)
+				})
+				oldClient := http.DefaultClient
+				http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
+				t.Cleanup(func() { http.DefaultClient = oldClient })
+				if source == entity.SourcePokemonAsia {
+					summary, err := pokemonasia.NewIngester(api.db, api.store).Run(t.Context(), "", "AS4D")
+					require.NoError(t, err)
+					require.Empty(t, summary.Failures)
+				} else {
+					report, err := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir)).Run(t.Context(), tcgcollector.Options{Apply: true, SetCode: "AS4D"})
+					require.NoError(t, err)
+					sf, cf := report.Failures()
+					require.Zero(t, sf+cf, "%+v", report)
+				}
+				assert.Zero(t, outsideScope.Load(), "manual comparison must not fetch another source's images")
+				var observed entity.CardSourceRecord
+				require.NoError(t, api.db.Where("source = ? AND upstream_id = ?", source, incomingID).First(&observed).Error)
+				assert.Nil(t, observed.CardID)
+				if state == "unknown" {
+					assert.Equal(t, "comparison-image-unavailable", observed.Reason)
+				} else {
+					assert.Equal(t, "likely-duplicate", observed.Reason)
+					assert.NotEmpty(t, observed.Candidates)
+				}
+				var count int64
+				require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
+				assert.Equal(t, int64(1), count)
+				assert.Equal(t, card.ImageKey, api.cardRow(t, card.ID).ImageKey)
+			})
+		}
 	}
 }
 
