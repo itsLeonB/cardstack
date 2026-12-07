@@ -1,6 +1,6 @@
 # Test environment: the compose stack
 
-One compose stack (`compose.yaml` at the repository root) gives agents and CI the same database, API, apps and tooling. A host toolchain (`go`, `gofmt`, `bun`) is fine for the inner loop, because it is faster. Before a checkpoint commit, pass the affected package's fast checks through `scripts/verification/<component>.sh`: frontend/admin lint, format and typecheck; backend format, vet and lint. Run the affected tests and report their results, including failures. Before merge, the full component verification gate, including required authenticated end-to-end tests, must pass on the final source. A checkpoint commit records work; it does not mean the change is ready to merge. Never install a toolchain or provision a database of your own: for the gate, and for anything needing Postgres, use the stack (`docker compose exec`, or the script that brings up what the step needs). How to write the tests (mocking, real Postgres, repository interfaces) lives in `docs/agents/conventions/backend.md`, under "Testing".
+One compose stack (`compose.yaml` at the repository root) gives agents and CI the same database, API, apps and tooling. A host toolchain (`go`, `gofmt`, `bun`) is fine for the inner loop, because it is faster. Before a checkpoint commit, pass the affected package's fast checks through `scripts/verification/<component>.sh`: generated-contract checks for affected components; frontend/admin lint, format and typecheck; backend format, vet and lint. Run the affected tests and report their results, including failures. Before merge, the full component verification gate, including required authenticated end-to-end tests, must pass on the final source. A checkpoint commit records work; it does not mean the change is ready to merge. Never install a toolchain or provision a database of your own: for the gate, and for anything needing Postgres, use the stack (`docker compose exec`, or the script that brings up what the step needs). How to write the tests (mocking, real Postgres, repository interfaces) lives in `docs/agents/conventions/backend.md`, under "Testing".
 
 ## The stack
 
@@ -27,8 +27,10 @@ When a broad check fails outside the changed flow, keep the result red until you
 
 | Script | Steps |
 | --- | --- |
-| `backend.sh` | `build`, `vet`, `format`, `lint`, `test` |
-| `frontend.sh [--package frontend\|admin]` | `install`, `lint`, `format`, `typecheck`, `test`, `build` for each package, then `e2e` (user app) |
+| `backend.sh` | `codegen`, `build`, `vet`, `format`, `lint`, `test` |
+| `frontend.sh [--package frontend\|admin]` | `install`, `codegen`, `lint`, `format`, `typecheck`, `test`, `build` for each package, then `e2e` (user app) |
+
+The `codegen` step compares regenerated OpenAPI or client files in a temporary directory and leaves working files unchanged. It reports the regeneration command when it finds drift. The backend test gate bypasses Go's result cache so Postgres tests execute on every full verification run.
 
 Only `test` (the backend) and `e2e` need the database; every other step starts just its tooling container. Lint, typecheck and unit tests run against the bind-mounted source, so they never need a rebuild. `e2e` rebuilds the `web` image, because the app runs from a built image with no hot reload: a source edit reaches a running app only through a rebuild. A worktree needs no database of its own: `scripts/bootstrap-worktree.sh` copies the gitignored env files and starts the tooling containers when the worktree is created. Confirm any database ships the extension before trusting a test failure, with `docker compose exec db psql -U cardstack -d cardstack -tAc "select 1 from pg_available_extensions where name = 'vector'"` printing `1` (without it the migration fails with `extension "vector" is not available`).
 

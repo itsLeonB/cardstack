@@ -51,6 +51,8 @@ if [ "$shared" = 1 ] || [[ $staged == *backend/* ]]; then
   for step in format vet lint; do
     run scripts/verification/backend.sh "$step"
   done
+  # Reuse the tooling already prepared by the fast checks.
+  run docker compose exec -T backend-tools bash /workspace/scripts/verification/check-generated.sh backend
 fi
 
 # Only the packages with staged files: the Admin app is untouched by most work.
@@ -61,6 +63,9 @@ for pkg in frontend admin; do
     for step in lint format typecheck; do
       run scripts/verification/frontend.sh --package "$pkg" "$step"
     done
+    run docker compose exec -T frontend-tools bash /workspace/scripts/verification/check-generated.sh "$pkg"
+  elif [[ $staged == *backend/openapi.json* ]]; then
+    run scripts/verification/frontend.sh --package "$pkg" codegen
   fi
 done
 
