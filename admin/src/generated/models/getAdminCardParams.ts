@@ -8,13 +8,17 @@
 
 export type GetAdminCardParams = {
 /**
- * The Expansion Set the Card belongs to.
+ * The Card ID; takes precedence over set and number.
  */
-expansionSetId: string;
+cardId?: string;
 /**
- * The Card's collector number within the set.
+ * The Expansion Set the Card belongs to; required for number lookup.
+ */
+expansionSetId?: string;
+/**
+ * The Card's collector number; required unless cardId is supplied.
  * @minLength 1
  * @maxLength 32
  */
-localId: string;
+localId?: string;
 };

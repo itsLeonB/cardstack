@@ -349,7 +349,7 @@ export type getAdminCardResponseError = (getAdminCardResponse503 | getAdminCardR
 
 export type getAdminCardResponse = (getAdminCardResponseSuccess | getAdminCardResponseError)
 
-export const getGetAdminCardUrl = (params: GetAdminCardParams,) => {
+export const getGetAdminCardUrl = (params?: GetAdminCardParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -365,9 +365,9 @@ export const getGetAdminCardUrl = (params: GetAdminCardParams,) => {
 }
 
 /**
- * @summary Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)
+ * @summary Find a Card by ID or an unambiguous set and number, including Cards without images (404 missing; 409 ambiguous)
  */
-export const getAdminCard = async (params: GetAdminCardParams, options?: Parameters<typeof customFetch>[1]): Promise<getAdminCardResponse> => {
+export const getAdminCard = async (params?: GetAdminCardParams, options?: Parameters<typeof customFetch>[1]): Promise<getAdminCardResponse> => {
 
   return customFetch<getAdminCardResponse>(getGetAdminCardUrl(params),
   {
@@ -389,7 +389,7 @@ export const getGetAdminCardQueryKey = (params?: GetAdminCardParams,) => {
     }
 
 
-export const getGetAdminCardQueryOptions = <TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(params: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetAdminCardQueryOptions = <TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(params?: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -412,7 +412,7 @@ export type GetAdminCardQueryError = ErrorModel
 
 
 export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(
- params: GetAdminCardParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>> & Pick<
+ params: undefined |  GetAdminCardParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAdminCard>>,
           TError,
@@ -422,7 +422,7 @@ export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(
- params: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>> & Pick<
+ params?: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAdminCard>>,
           TError,
@@ -432,15 +432,15 @@ export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(
- params: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)
+ * @summary Find a Card by ID or an unambiguous set and number, including Cards without images (404 missing; 409 ambiguous)
  */
 
 export function useGetAdminCard<TData = Awaited<ReturnType<typeof getAdminCard>>, TError = ErrorModel>(
- params: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: GetAdminCardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 

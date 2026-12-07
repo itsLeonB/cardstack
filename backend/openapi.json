@@ -1123,6 +1123,9 @@
           "decisionCard": {
             "$ref": "#/components/schemas/Card"
           },
+          "evidence": {
+            "type": "string"
+          },
           "expansionSetId": {
             "type": "string"
           },
@@ -4064,24 +4067,32 @@
         "operationId": "get-admin-card",
         "parameters": [
           {
-            "description": "The Expansion Set the Card belongs to.",
+            "description": "The Card ID; takes precedence over set and number.",
             "explode": false,
             "in": "query",
-            "name": "expansionSetId",
-            "required": true,
+            "name": "cardId",
             "schema": {
-              "description": "The Expansion Set the Card belongs to.",
+              "description": "The Card ID; takes precedence over set and number.",
               "type": "string"
             }
           },
           {
-            "description": "The Card's collector number within the set.",
+            "description": "The Expansion Set the Card belongs to; required for number lookup.",
+            "explode": false,
+            "in": "query",
+            "name": "expansionSetId",
+            "schema": {
+              "description": "The Expansion Set the Card belongs to; required for number lookup.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Card's collector number; required unless cardId is supplied.",
             "explode": false,
             "in": "query",
             "name": "localId",
-            "required": true,
             "schema": {
-              "description": "The Card's collector number within the set.",
+              "description": "The Card's collector number; required unless cardId is supplied.",
               "maxLength": 32,
               "minLength": 1,
               "type": "string"
@@ -4125,7 +4136,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)",
+        "summary": "Find a Card by ID or an unambiguous set and number, including Cards without images (404 missing; 409 ambiguous)",
         "tags": [
           "admin"
         ]

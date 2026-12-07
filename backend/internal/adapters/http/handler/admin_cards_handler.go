@@ -59,12 +59,11 @@ type cardImageConfirmInput struct {
 	ID uuid.UUID `path:"id" doc:"Card ID"`
 }
 
-// cardLookupInput names the Card by its set and collector number, the identity
-// the Admin enters it by, so a Card whose upload failed (and so is in no
-// catalog list) can still be found.
+// Admin lookup includes imageless Cards that public catalog lists omit.
 type cardLookupInput struct {
-	ExpansionSetID uuid.UUID `query:"expansionSetId" required:"true" doc:"The Expansion Set the Card belongs to."`
-	LocalID        string    `query:"localId" required:"true" minLength:"1" maxLength:"32" doc:"The Card's collector number within the set."`
+	ID             uuid.UUID `query:"cardId" doc:"The Card ID; takes precedence over set and number."`
+	ExpansionSetID uuid.UUID `query:"expansionSetId" doc:"The Expansion Set the Card belongs to; required for number lookup."`
+	LocalID        string    `query:"localId" minLength:"1" maxLength:"32" doc:"The Card's collector number; required unless cardId is supplied."`
 }
 
 type cardDeleteInput struct {
@@ -72,7 +71,7 @@ type cardDeleteInput struct {
 }
 
 func (h *AdminCardsHandler) getCard(ctx context.Context, in cardLookupInput) (dto.AdminCard, error) {
-	return h.cards.GetCard(ctx, dto.CardLookup{ExpansionSetID: in.ExpansionSetID, LocalID: in.LocalID})
+	return h.cards.GetCard(ctx, dto.CardLookup{ID: in.ID, ExpansionSetID: in.ExpansionSetID, LocalID: in.LocalID})
 }
 
 func (h *AdminCardsHandler) deleteCard(ctx context.Context, in cardDeleteInput) error {
@@ -122,7 +121,7 @@ func (h *AdminCardsHandler) Routes() []endpoint.Registrable {
 			OperationID: "get-admin-card",
 			Method:      http.MethodGet,
 			Path:        "/admin/cards",
-			Summary:     "Find a Card by Expansion Set and collector number, including one with no image (404 if missing, 409 if distinct prints share the number)",
+			Summary:     "Find a Card by ID or an unambiguous set and number, including Cards without images (404 missing; 409 ambiguous)",
 			Tags:        []string{"admin"},
 			SuccessCode: http.StatusOK,
 			Secured:     true,

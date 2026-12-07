@@ -126,6 +126,7 @@ export function CardForm() {
     rarities.data?.status === 200 ? (rarities.data.data.data ?? []) : []
 
   const [setId, setSetId] = useState("")
+  const [cardId, setCardId] = useState("")
   const [localId, setLocalId] = useState("")
   const [name, setName] = useState("")
   const [kind, setKind] = useState<Kind>("Pokémon")
@@ -142,7 +143,8 @@ export function CardForm() {
 
   const setCode = sets.find((s) => s.id === setId)?.code ?? ""
   const number = localId.trim()
-  const lookup = useCardLookup(setId, number)
+  const selectedId = cardId.trim()
+  const lookup = useCardLookup(setId, number, selectedId)
   const existing = lookup.card
 
   // Loads the Card the lookup found into every field of the form, and empties
@@ -150,6 +152,10 @@ export function CardForm() {
   // values are never saved under another's number.
   const loadedId = useRef<string | null>(null)
   useEffect(() => {
+    if (selectedId && existing) {
+      setSetId(existing.expansionSetId)
+      setLocalId(existing.localId)
+    }
     const id = existing?.id ?? null
     if (id === loadedId.current) return
     loadedId.current = id
@@ -157,7 +163,7 @@ export function CardForm() {
     setKind(existing ? kindOf(existing) : "Pokémon")
     setRarityId(existing?.rarityId ?? "")
     setIllustrator(existing?.illustrator ?? "")
-  }, [existing])
+  }, [existing, selectedId])
 
   const save = useMutation({
     mutationFn: async (write: CardWrite) => {
@@ -198,6 +204,9 @@ export function CardForm() {
     }
     if (lookup.state === "failed") {
       return "Could not check whether this card exists. Try again."
+    }
+    if (selectedId && lookup.state === "missing") {
+      return "No Card matches this ID."
     }
     return null
   }
@@ -288,6 +297,7 @@ export function CardForm() {
         setSaved({ setCode, localId: number, hidden: !card.imageUrl })
         lookup.refresh()
         if (!advance) return
+        setCardId("")
         setLocalId(nextCollectorNumber(number))
         setName("")
         // The chosen photo belongs to the number just saved.
@@ -349,9 +359,26 @@ export function CardForm() {
       <form onSubmit={handleSubmit} noValidate aria-label="Card">
         <FieldGroup>
           <Field>
+            <FieldLabel htmlFor="card-id">Card ID</FieldLabel>
+            <Input
+              id="card-id"
+              value={cardId}
+              onChange={(e) => setCardId(e.target.value)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-describedby="card-id-help"
+            />
+            <FieldDescription id="card-id-help">
+              Optional. Use the Card ID to choose a specific print when numbers
+              are shared. Clear it to use set and number.
+            </FieldDescription>
+          </Field>
+          <Field data-disabled={selectedId !== ""}>
             <FieldLabel htmlFor="card-set">Expansion set</FieldLabel>
             <select
               id="card-set"
+              disabled={selectedId !== ""}
               className={SELECT_CLASS}
               value={setId}
               onChange={(e) => setSetId(e.target.value)}
@@ -364,17 +391,20 @@ export function CardForm() {
               ))}
             </select>
           </Field>
-          <Field>
+          <Field data-disabled={selectedId !== ""}>
             <FieldLabel htmlFor="card-number">Collector number</FieldLabel>
             <Input
               id="card-number"
+              disabled={selectedId !== ""}
               value={localId}
               onChange={(e) => setLocalId(e.target.value)}
             />
             <FieldDescription>
-              {lookupNote(lookup.state, setCode, number)} A card with no image
-              is hidden from browse, search and Collections until one is
-              uploaded.
+              {selectedId && lookup.state === "missing"
+                ? "No Card matches this ID."
+                : lookupNote(lookup.state, setCode, number)}{" "}
+              A card with no image is hidden from browse, search and Collections
+              until one is uploaded.
             </FieldDescription>
           </Field>
           <Field>
@@ -467,9 +497,9 @@ export function CardForm() {
             />
             <FieldDescription>
               JPEG, PNG or WebP, a portrait photo of the card, up to 10 MB. It
-              is uploaded for the card at the set and number above, which must
-              be saved first. A card is hidden from browse, search and
-              Collections until its image is uploaded.
+              is uploaded for the selected Card above, which must be saved
+              first. A card is hidden from browse, search and Collections until
+              its image is uploaded.
             </FieldDescription>
             {preview && (
               <img

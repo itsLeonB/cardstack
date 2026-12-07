@@ -28,7 +28,7 @@ function json<T>(status: number, body: T) {
 }
 
 interface Stub {
-  lookup?: () => Response
+  lookup?: (cardId: string) => Response
   remove?: () => Response
 }
 
@@ -54,7 +54,9 @@ function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
         })
       }
       calls.push({ method, path: url.pathname, search: url.search })
-      return method === "DELETE" ? remove() : lookup()
+      return method === "DELETE"
+        ? remove()
+        : lookup(url.searchParams.get("cardId") ?? "")
     })
   )
   return calls
@@ -98,6 +100,40 @@ const confirm = () =>
       name: "Delete",
     })
   )
+
+it("deletes only the selected same-number print by Card ID", async () => {
+  const calls = stubApi({
+    lookup: (cardId) =>
+      cardId === "print-2"
+        ? json(200, {
+            data: {
+              id: "print-2",
+              expansionSetId: "set-1",
+              localId: "M-P",
+              name: "Finalist",
+            },
+          })
+        : json(409, {
+            status: 409,
+            detail: "Several prints share this number",
+          }),
+  })
+  await renderForm()
+  choose("set-1", "M-P")
+  fireEvent.change(screen.getByLabelText("Card ID"), {
+    target: { value: "print-2" },
+  })
+  await screen.findByText(/Found: Finalist/)
+  openConfirm()
+  expect((await screen.findByRole("alertdialog")).textContent).toMatch(
+    /Delete SM-P M-P Finalist/
+  )
+  confirm()
+  await screen.findByText(/Deleted SM-P M-P/)
+  expect(deletes(calls)).toEqual([
+    { method: "DELETE", path: "/admin/cards/print-2", search: "" },
+  ])
+})
 
 describe("DeleteCardForm", () => {
   it("asks for a set and a number before it offers to delete", async () => {

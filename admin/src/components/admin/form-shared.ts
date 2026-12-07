@@ -25,7 +25,7 @@ export function flattenSets(
 
 export interface CardLookup {
   /**
-   * `idle` before both are entered, `checking` while the API is asked,
+   * `idle` before an ID or set and number are entered, `checking` while the API is asked,
    * `found` when the Card exists, `missing` when there is none, `failed`
    * otherwise.
    */
@@ -36,10 +36,16 @@ export interface CardLookup {
   refresh: () => void
 }
 
-export function useCardLookup(setId: string, number: string): CardLookup {
+export function useCardLookup(
+  setId: string,
+  number: string,
+  cardId: string
+): CardLookup {
+  const params = cardId
+    ? { cardId }
+    : { expansionSetId: setId, localId: number }
+  const enabled = cardId !== "" || (setId !== "" && number !== "")
   const queryClient = useQueryClient()
-  const params = { expansionSetId: setId, localId: number }
-  const enabled = setId !== "" && number !== ""
   const query = useGetAdminCard(params, {
     query: { enabled, gcTime: 0, retry: false },
   })

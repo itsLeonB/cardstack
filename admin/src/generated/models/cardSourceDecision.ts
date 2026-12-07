@@ -20,6 +20,7 @@ export interface CardSourceDecision {
   cardId?: string;
   decision: string;
   decisionCard?: Card;
+  evidence?: string;
   expansionSetId: string;
   hostedImageKey: string;
   hostedImageVersion: string;
