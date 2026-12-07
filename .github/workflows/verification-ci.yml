@@ -1,0 +1,80 @@
+name: Verification CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "admin/**"
+      - "compose.yaml"
+      - "compose.defaults.env"
+      - "scripts/verification/**"
+      - "scripts/tests/verification/**"
+      - ".githooks/**"
+      - ".github/actions/compose-images/**"
+      - ".github/workflows/verification-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "admin/**"
+      - "compose.yaml"
+      - "compose.defaults.env"
+      - "scripts/verification/**"
+      - "scripts/tests/verification/**"
+      - ".githooks/**"
+      - ".github/actions/compose-images/**"
+      - ".github/workflows/verification-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: Verification scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/tests/verification/run.sh
+
+  generated:
+    name: Generated contracts (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            service: backend-tools
+            cache: go
+            lockfile: backend/go.sum
+          - component: frontend
+            service: frontend-tools
+            cache: bun
+            lockfile: frontend/bun.lock
+          - component: admin
+            service: frontend-tools
+            cache: bun
+            lockfile: admin/bun.lock
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up the stack images
+        uses: ./.github/actions/compose-images
+        with:
+          services: ${{ matrix.service }}
+          cache: ${{ matrix.cache }}
+          lockfiles: ${{ matrix.lockfile }}
+      - name: Check OpenAPI
+        if: matrix.component == 'backend'
+        run: scripts/verification/backend.sh codegen
+      - name: Check client
+        if: matrix.component != 'backend'
+        run: >-
+          scripts/verification/frontend.sh
+          --package ${{ matrix.component }} codegen

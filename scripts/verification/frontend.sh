@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies the frontend components, the user app (frontend/) and the Admin app
 # (admin/), in the compose stack's tooling container.
-# Usage: frontend.sh [--package frontend|admin] [install|lint|format|typecheck|test|build|e2e]
+# Usage: frontend.sh [--package frontend|admin] [install|codegen|lint|format|typecheck|test|build|e2e]
 # With no step it runs every step in order and stops at the first failure; with
 # no package, both. Every step but e2e needs no API, so it starts only the
 # tooling container and runs against the bind-mounted source, with no rebuild.
@@ -24,6 +24,7 @@ install() {
   RUN_DIR=$pkg run bun install --frozen-lockfile
 }
 
+step_codegen() { RUN_DIR=$pkg run bash /workspace/scripts/verification/check-generated.sh "$pkg"; }
 step_lint() { RUN_DIR=$pkg run bun run lint; }
 step_format() { RUN_DIR=$pkg run bun run check; }
 step_typecheck() { RUN_DIR=$pkg run bun run typecheck; }
@@ -62,10 +63,10 @@ step_e2e() {
       bunx playwright test
 }
 
-steps=(lint format typecheck test build)
+steps=(codegen lint format typecheck test build)
 step=${1:-all}
 case "$step" in
-  all | e2e | install | lint | format | typecheck | test | build) ;;
+  all | e2e | install | codegen | lint | format | typecheck | test | build) ;;
   *)
     echo "usage: $0 [--package frontend|admin] [${steps[*]// /|}|e2e]" >&2
     exit 2
