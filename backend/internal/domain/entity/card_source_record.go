@@ -89,11 +89,11 @@ type CardSourceDecision struct {
 
 // RoutineWork trusts saved image receipts only for a confirmed, unchanged identity.
 func (record CardSourceRecord) RoutineWork() string {
-	if record.ComparisonFailed || record.ImageState == "fetch-failed" {
-		return "unfinished"
-	}
 	if reason := record.HoldReason(); reason != "" && reason != "metadata-unavailable" && reason != "comparison-image-unavailable" && reason != "comparison-image-failed" {
 		return "review"
+	}
+	if record.ComparisonFailed || record.ImageState == "fetch-failed" {
+		return "unfinished"
 	}
 	if record.Reason == "metadata-unavailable" {
 		return "unfinished"

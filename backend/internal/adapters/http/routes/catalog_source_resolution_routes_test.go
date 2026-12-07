@@ -451,6 +451,35 @@ func TestCatalogDiscoveryRequiresMetadataBeforeIdentityReview(t *testing.T) {
 	}
 }
 
+func TestCatalogPendingReviewSurvivesImageFailureRetry(t *testing.T) {
+	for _, failure := range []string{"comparison", "fetch"} {
+		t.Run(failure, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Unresolved print", Category: "Pokémon"}
+			record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "pending-retry", ExpansionSetID: c.set.ID, Number: "001", ObservedCard: card, Reason: "comparison-image-failed", ComparisonFailed: failure == "comparison", ImageState: "unknown"}
+			if failure == "fetch" {
+				record.ImageState = "fetch-failed"
+			}
+			require.NoError(t, api.db.Create(&record).Error)
+			before := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			response := api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "reviewVersion": before.ReviewVersion, "decision": "pending"})
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			assert.Equal(t, "review", sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0].Work)
+			result, err := resolutionIngester(api).Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: record.Source, UpstreamID: record.UpstreamID, Number: record.Number}})
+			require.NoError(t, err)
+			assert.Equal(t, "held", result.State)
+			current := sourceEvidence(t, api, c.bearerHeader, c.set.ID)[0]
+			assert.Equal(t, "review-pending", current.Reason)
+			assert.Equal(t, "review", current.Work)
+			assert.Nil(t, current.CardID)
+			var count int64
+			require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", c.set.ID).Count(&count).Error)
+			assert.Zero(t, count)
+		})
+	}
+}
+
 func TestCatalogResolvePendingRejectsStaleEvidence(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)

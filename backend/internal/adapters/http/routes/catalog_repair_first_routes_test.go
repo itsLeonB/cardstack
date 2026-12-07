@@ -281,7 +281,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						if tc.mode == "reused-outage" && source.UpstreamID == "104" {
 							assert.Equal(t, "number-reused-by-source", source.Reason)
 							assert.Equal(t, "validated", source.ImageState)
-							assert.Equal(t, "unfinished", source.Work, "failed comparison evidence still needs retry despite the review hold")
+							assert.Equal(t, "review", source.Work, "comparison failures must not bypass an identity review hold")
 						}
 						if source.UpstreamID == "101" && (tc.failedDetail || tc.mode == "cover-outage") {
 							assert.Nil(t, source.CardID)
