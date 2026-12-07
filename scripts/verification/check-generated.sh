@@ -24,6 +24,7 @@ else
   cp "$root/backend/openapi.json" "$tmp/backend/"
   cp "$root/$component/package.json" "$root/$component/orval.config.ts" "$root/$component/tsconfig.json" "$tmp/$component/"
   cp -R "$root/$component/src" "$tmp/$component/src"
+  rm -rf "$tmp/$component/src/generated"
   ln -s "$root/$component/node_modules" "$tmp/$component/node_modules"
   (cd "$tmp/$component" && bun run codegen)
   if ! diff -ru "$root/$component/src/generated" "$tmp/$component/src/generated"; then

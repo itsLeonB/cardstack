@@ -37,8 +37,8 @@ cat > "$scratch/bin/bun" <<'BUN'
 set -euo pipefail
 if [ "${FAIL_GENERATOR:-}" = bun ]; then exit 7; fi
 [ "$*" = 'run codegen' ]
-rm -rf src/generated
-cp -R src/expected src/generated
+mkdir -p src/generated
+cp -R src/expected/. src/generated/
 BUN
 cat > "$scratch/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
@@ -127,8 +127,14 @@ for staged in backend/example.go backend/openapi.json frontend/src/example.ts ad
   case "$staged" in
     backend/example.go)
       grep -F -- 'check-generated.sh backend' "$TRACE" >/dev/null
-      ! grep -F -- 'check-generated.sh frontend' "$TRACE" >/dev/null
-      ! grep -F -- 'check-generated.sh admin' "$TRACE" >/dev/null
+      if grep -F -- 'check-generated.sh frontend' "$TRACE" >/dev/null; then
+        echo 'FAIL: backend-only changes checked the frontend client' >&2
+        exit 1
+      fi
+      if grep -F -- 'check-generated.sh admin' "$TRACE" >/dev/null; then
+        echo 'FAIL: backend-only changes checked the Admin client' >&2
+        exit 1
+      fi
       ;;
     backend/openapi.json)
       for component in backend frontend admin; do
