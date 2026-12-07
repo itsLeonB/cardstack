@@ -60,6 +60,7 @@ function renderForm(writeResponse?: () => Response) {
           ? writeResponse()
           : savedResponse(method === "POST" ? 201 : 200)
       }
+      if (path === "/admin/card-source-records") return json({ data: [] })
       return json({ data: SERIES })
     })
   )

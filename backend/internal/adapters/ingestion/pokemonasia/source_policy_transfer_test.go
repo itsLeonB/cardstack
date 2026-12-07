@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -76,13 +76,8 @@ func TestAsiaSaveCardTransferDoesNotIncludeUnrelatedSourcePages(t *testing.T) {
 		cards[i].Raw = strings.Repeat("x", 20_480)
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&cards).Error)
-	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		assert.NoError(t, db.WithContext(cleanupCtx).Where("expansion_set_id = ?", set.ID).Delete(&entity.Card{}).Error)
-	})
 	before := received.Load()
-	saved, state, err := in.saveCard(ctx, cards[0])
+	saved, state, err := in.saveCard(ctx, cards[0], dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	bytes := received.Load() - before
 	require.NoError(t, err)
 	assert.Equal(t, cards[0].ID, saved.ID)

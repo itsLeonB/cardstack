@@ -420,8 +420,13 @@ test.describe("App shell: mobile", () => {
       expect(overflow).toBeLessThanOrEqual(0)
     }
 
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       document.documentElement.style.fontSize = "200%"
+      // Measure the enlarged text, not the start of its size transition.
+      await document.fonts.ready
+      await Promise.all(
+        document.getAnimations().map((animation) => animation.finished)
+      )
     })
     const zoomOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth

@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ func TestAsiaPromotesCollectorCardWithoutReplacingIdentityOrHostedAssets(t *test
 	original, err := in.cards.Insert(t.Context(), entity.Card{ExpansionSetID: set.ID, RarityID: rarity, LocalID: "1", Name: "Collector name", Category: categoryTrainer, CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector, ImageKey: "cards/kept", ImageVersion: "kept-version"})
 	require.NoError(t, err)
 	official := mapCard(cardDetail{LocalID: "001", Name: "Asia name", Category: categoryTrainer}, set.ID, rarity, "asia-source", nil)
-	saved, _, err := in.saveCard(t.Context(), official)
+	saved, _, err := in.saveCard(t.Context(), official, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	assert.Equal(t, original.ID, saved.ID)
 	assert.Equal(t, "1", saved.LocalID)
@@ -41,8 +42,10 @@ func TestAsiaPromotesCollectorCardWithoutReplacingIdentityOrHostedAssets(t *test
 	alias.ID = uuid.Nil
 	_, err = in.cards.Insert(t.Context(), alias)
 	require.NoError(t, err)
-	_, _, err = in.saveCard(t.Context(), official)
-	require.Error(t, err)
-	var conflict *identityConflict
-	assert.ErrorAs(t, err, &conflict)
+	saved, _, err = in.saveCard(t.Context(), official, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
+	require.NoError(t, err)
+	assert.Equal(t, original.ID, saved.ID, "known source identity wins over later number ambiguity")
+	_, state, err := in.saveCard(t.Context(), official, dto.CardSourceObservation{UpstreamID: "1002", Number: "001"})
+	require.NoError(t, err)
+	assert.Equal(t, "held", state)
 }

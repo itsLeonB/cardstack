@@ -33,3 +33,7 @@ func ProvideCardAdminService(ds *DataSources, images mapper.ImageHost, store obj
 		images,
 	)
 }
+
+func ProvideCardMergeService(ds *DataSources, images mapper.ImageHost) service.CardMergeService {
+	return service.NewCardMergeService(crud.NewTransactor(ds.Gorm), repository.NewCardMergeRepository(crud.NewRepository[entity.CardMergeRepair](ds.Gorm), crud.NewRepository[entity.Card](ds.Gorm), crud.NewRepository[entity.CardSourceRecord](ds.Gorm)), images)
+}

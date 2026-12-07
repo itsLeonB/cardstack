@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +40,7 @@ export function DeleteCardForm() {
   const remove = useDeleteAdminCard()
 
   const [setId, setSetId] = useState("")
+  const [cardId, setCardId] = useState("")
   const [localId, setLocalId] = useState("")
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,8 +51,16 @@ export function DeleteCardForm() {
   const sets = flattenSets(browse)
   const setCode = sets.find((s) => s.id === setId)?.code ?? ""
   const number = localId.trim()
-  const lookup = useCardLookup(setId, number)
+  const selectedId = cardId.trim()
+  const lookup = useCardLookup(setId, number, selectedId)
   const card = lookup.card
+
+  useEffect(() => {
+    if (selectedId && card) {
+      setSetId(card.expansionSetId)
+      setLocalId(card.localId)
+    }
+  }, [card, selectedId])
 
   function handleAsk(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -85,6 +94,7 @@ export function DeleteCardForm() {
           setConfirming(false)
           if (response.status === 204) {
             setDeleted(`${setCode} ${number}`)
+            setCardId("")
             setLocalId("")
             return
           }
@@ -102,9 +112,26 @@ export function DeleteCardForm() {
     <form onSubmit={handleAsk} noValidate aria-label="Delete card">
       <FieldGroup>
         <Field>
+          <FieldLabel htmlFor="delete-card-id">Card ID</FieldLabel>
+          <Input
+            id="delete-card-id"
+            value={cardId}
+            onChange={(e) => setCardId(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby="delete-card-id-help"
+          />
+          <FieldDescription id="delete-card-id-help">
+            Optional. Use the Card ID to choose a specific print when numbers
+            are shared. Clear it to use set and number.
+          </FieldDescription>
+        </Field>
+        <Field data-disabled={selectedId !== ""}>
           <FieldLabel htmlFor="delete-card-set">Expansion set</FieldLabel>
           <select
             id="delete-card-set"
+            disabled={selectedId !== ""}
             className={SELECT_CLASS}
             value={setId}
             onChange={(e) => setSetId(e.target.value)}
@@ -117,10 +144,11 @@ export function DeleteCardForm() {
             ))}
           </select>
         </Field>
-        <Field>
+        <Field data-disabled={selectedId !== ""}>
           <FieldLabel htmlFor="delete-card-number">Collector number</FieldLabel>
           <Input
             id="delete-card-number"
+            disabled={selectedId !== ""}
             value={localId}
             onChange={(e) => setLocalId(e.target.value)}
           />

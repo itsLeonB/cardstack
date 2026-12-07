@@ -36,3 +36,12 @@ func NumericCardID(id string) (int, bool) {
 	n, err := strconv.Atoi(id)
 	return n, err == nil
 }
+
+// CardNumberKey compares numeric formatting without changing source-native text numbers.
+func CardNumberKey(number string) string {
+	head, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(number), "No. "), "/")
+	if n, ok := NumericCardID(strings.TrimSpace(head)); ok {
+		return strconv.Itoa(n)
+	}
+	return number
+}

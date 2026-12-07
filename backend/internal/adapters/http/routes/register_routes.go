@@ -90,8 +90,9 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 		adminOnly := authpkg.AdminOnly(api, adminEmails)
 		endpoint.RegisterAll(api, handler.NewAdminHandler().Routes(), guestsAllowed, perUser, adminOnly)
 		endpoint.RegisterAll(api, handler.NewAdminSetHandler(services.AdminSets).Routes(), guestsAllowed, perUser, adminOnly)
-		endpoint.RegisterAll(api, handler.NewAdminCardsHandler(services.CardAdmin).Routes(), guestsAllowed, perUser, adminOnly)
+		endpoint.RegisterAll(api, handler.NewAdminCardsHandler(services.CardAdmin, services.CardMerge).Routes(), guestsAllowed, perUser, adminOnly)
 		endpoint.RegisterAll(api, handler.NewAdminReviewHandler(services.ScanReview).Routes(), guestsAllowed, perUser, adminOnly)
+		endpoint.RegisterAll(api, handler.NewCardSourcesHandler(services.CardIngestion).Routes(), guestsAllowed, perUser, adminOnly)
 		endpoint.RegisterAll(api, handler.NewCatalogRunsHandler(services.CatalogRuns).Routes(), guestsAllowed, perUser, adminOnly)
 		if err := markCatalogRunNullable(api); err != nil {
 			return err

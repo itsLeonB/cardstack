@@ -2,7 +2,11 @@ package catalogrunner
 
 import (
 	"context"
+
+	"errors"
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	embeddingadapter "github.com/itsLeonB/cardstack/backend/internal/adapters/embedding"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/imagetool"
@@ -24,44 +28,20 @@ import (
 // Operations reuses the live-row operations from the manual commands.
 func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore, pages tcgcollector.PageSource) ([]Step, error) {
 	source := pokemonasia.NewIngester(db, store)
-	collector := tcgcollector.NewIngester(db, pages)
+	collector := tcgcollector.NewIngester(db, store, pages)
 	embedder, err := embeddingadapter.NewGeminiBatchEmbedder(ctx, config.Global.APIKey, config.Global.Model)
 	if err != nil {
 		return nil, err
 	}
 	embeddings := service.NewEmbeddingService(repository.NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db)), embedder, embeddingadapter.NewHTTPImageFetcher(), mapper.NewImageHost(config.Global.BaseURL), config.Global.Model)
-	images := service.NewCatalogImageService(crud.NewTransactor(db), crud.NewRepository[entity.Card](db), source)
+	images := service.NewCatalogImageService(crud.NewTransactor(db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), source, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)))
 	assets := service.NewCatalogAssetService(crud.NewTransactor(db), crud.NewRepository[entity.Series](db), crud.NewRepository[entity.ExpansionSet](db), service.NewAssetImageService(store, imagetool.Resize), source)
+	identity := service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](db), store)
+	ingestion := service.NewCardIngestionRunService(identity, []service.CardDiscoverySource{source, collector}, images)
 	return []Step{
-		{Name: "ingest-asia", Run: func(ctx context.Context) error {
-			summary, err := source.Run(ctx, "", "")
-			if err != nil {
-				return err
-			}
-			if len(summary.Failures) > 0 {
-				return ungerr.Unknown("Asia ingestion has failures; completed rows were kept")
-			}
-			return ctx.Err()
-		}},
-		{Name: "ingest-collector", Run: func(ctx context.Context) error {
-			report, err := collector.Run(ctx, tcgcollector.Options{Apply: true, Refresh: true})
-			if err != nil {
-				return err
-			}
-			if sets, cards := report.Failures(); sets+cards > 0 {
-				return ungerr.Unknown("Collector ingestion has failures; completed rows were kept")
-			}
-			return ctx.Err()
-		}},
+		{Name: "ingest-asia", ResumeFrom: "ingest-collector", Ingest: ingestion.RepairFirst},
 		{Name: "host-images", Run: func(ctx context.Context) error {
-			summary, err := source.HostMissingImages(ctx, "")
-			if err != nil {
-				return err
-			}
-			if len(summary.Failures) > 0 {
-				return ungerr.Unknown("Image hosting has failures; completed rows were kept")
-			}
-			return images.Refresh(ctx)
+			return errors.Join(source.HostSetLogos(ctx), images.Refresh(ctx))
 		}},
 		{Name: "host-assets", Run: assets.Host},
 		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
@@ -70,7 +50,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 				return err
 			}
 			if summary.Failed > 0 {
-				return ungerr.Unknown("Some embedding inputs could not be prepared")
+				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Some embedding inputs could not be prepared")}
 			}
 			return nil
 		}},

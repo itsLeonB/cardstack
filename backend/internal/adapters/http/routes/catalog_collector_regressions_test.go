@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
-	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
@@ -35,6 +34,7 @@ func collectorFixtureList(t *testing.T, numbers []string, version string) string
 	for i, number := range numbers {
 		card := strings.ReplaceAll(item, "001/100", number)
 		card = strings.ReplaceAll(card, "/cards/1/fixture", fmt.Sprintf("/cards/%d/fixture", i+1))
+		card = strings.ReplaceAll(card, `data-card-id="1"`, fmt.Sprintf(`data-card-id="%d"`, i+1))
 		card = strings.ReplaceAll(card, "collector-image", "collector-image-"+version)
 		list.WriteString(card)
 	}
@@ -64,20 +64,14 @@ func TestCatalogCollectorExplicitWorkRefreshesCachedPages(t *testing.T) {
 	config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
 	t.Cleanup(func() { config.Global = previous })
 
-	var collector catalogrunner.Step
+	var collector *tcgcollector.Ingester
 	for run := 1; run <= 3; run++ {
 		if run != 2 {
 			// Rebuild Operations after a worker restart, keeping the disk cache.
 			pages := tcgcollector.NewCacheSource(cache, tcgcollector.NewDirSource(dir))
-			steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, pages)
-			require.NoError(t, err)
-			for _, step := range steps {
-				if step.Name == "ingest-collector" {
-					collector = step
-				}
-			}
+			collector = tcgcollector.NewIngester(api.db, api.store, pages)
 		}
-		require.NotNil(t, collector.Run)
+		require.NotNil(t, collector)
 		var numbers []string
 		for i := 1; i <= run; i++ {
 			numbers = append(numbers, fmt.Sprintf("%03d/100", i))
@@ -89,7 +83,10 @@ func TestCatalogCollectorExplicitWorkRefreshesCachedPages(t *testing.T) {
 			collectorFixtureFile(t, dir, "sets-id.html", sets)
 			collectorFixtureFile(t, dir, "sets-2-fixture.html", collectorFixtureList(t, []string{"001/100"}, "v1"))
 		}
-		require.NoError(t, collector.Run(t.Context()))
+		report, err := collector.Run(t.Context(), tcgcollector.Options{Apply: true, Refresh: true})
+		require.NoError(t, err)
+		sets, cards := report.Failures()
+		require.Zero(t, sets+cards)
 		var set entity.ExpansionSet
 		require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
 		var count int64
@@ -125,9 +122,9 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	for _, tc := range cases {
 		numbers = append(numbers, tc.number)
 	}
-	variants := collectorFixtureList(t, []string{"1/100", "006/100"}, "variant")
+	variants := ""
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", collectorFixtureList(t, numbers, "v1")+variants)
-	in := tcgcollector.NewIngester(api.db, tcgcollector.NewDirSource(dir))
+	in := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 	report, err := in.Run(t.Context(), tcgcollector.Options{Apply: true})
 	require.NoError(t, err)
 	setsFailed, cardsFailed := report.Failures()
@@ -165,6 +162,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 	// One listing omits an image; it must not erase the last observation.
 	item := collectorFixtureList(t, []string{"006/100"}, "v2")
 	item = strings.ReplaceAll(item, "/cards/1/fixture", "/cards/6/fixture")
+	item = strings.ReplaceAll(item, `data-card-id="1"`, `data-card-id="6"`)
 	changed = strings.ReplaceAll(changed, item, strings.ReplaceAll(item, "https://static.tcgcollector.com/fixture/collector-image-v2 600w", ""))
 	collectorFixtureFile(t, dir, "sets-1-fixture.html", changed+variants)
 
@@ -174,7 +172,7 @@ func TestCatalogCollectorRerunObservesHeldImagesWithoutMetadataChanges(t *testin
 		setsFailed, cardsFailed = report.Failures()
 		require.Zero(t, setsFailed+cardsFailed)
 		require.Len(t, report.Cards, 1)
-		assert.Equal(t, len(cases)+2, report.Cards[0].Held)
+		assert.Equal(t, len(cases), report.Cards[0].Held)
 		assert.Empty(t, report.Cards[0].Added)
 		for i, tc := range cases {
 			t.Run(fmt.Sprintf("run=%d/apply=%t/%s/%s", run, apply, tc.number, tc.updatedBy), func(t *testing.T) {

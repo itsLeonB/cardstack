@@ -587,6 +587,186 @@
         ],
         "type": "object"
       },
+      "Card": {
+        "additionalProperties": false,
+        "properties": {
+          "Attributes": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "Category": {
+            "type": "string"
+          },
+          "CreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "CreatedBy": {
+            "type": "string"
+          },
+          "ExpansionSet": {
+            "$ref": "#/components/schemas/ExpansionSet"
+          },
+          "ExpansionSetID": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string"
+          },
+          "Illustrator": {
+            "type": "string"
+          },
+          "ImageEditRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ImageKey": {
+            "type": "string"
+          },
+          "ImageUploadExpiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ImageUploadPending": {
+            "type": "boolean"
+          },
+          "ImageVersion": {
+            "type": "string"
+          },
+          "LocalID": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "PendingImageVersion": {
+            "type": "string"
+          },
+          "Rarity": {
+            "$ref": "#/components/schemas/Rarity"
+          },
+          "RarityID": {
+            "type": "string"
+          },
+          "Raw": {
+            "type": "string"
+          },
+          "SourceImageURL": {
+            "type": "string"
+          },
+          "Tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "UpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "UpdatedBy": {
+            "type": "string"
+          },
+          "UpstreamImageURL": {
+            "type": "string"
+          },
+          "UpstreamImageVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ExpansionSetID",
+          "LocalID",
+          "Name",
+          "Category",
+          "Illustrator",
+          "Tags",
+          "RarityID",
+          "SourceImageURL",
+          "PendingImageVersion",
+          "ImageEditRevision",
+          "UpstreamImageVersion",
+          "UpstreamImageURL",
+          "ImageVersion",
+          "ImageUploadPending",
+          "ImageUploadExpiresAt",
+          "ImageKey",
+          "Attributes",
+          "Raw",
+          "CreatedBy",
+          "UpdatedBy",
+          "Rarity",
+          "ExpansionSet",
+          "ID",
+          "CreatedAt",
+          "UpdatedAt"
+        ],
+        "type": "object"
+      },
+      "CardDuplicateCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "cardId": {
+            "type": "string"
+          },
+          "comparedImageVersion": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "imageVersion": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "similarity": {
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "sourceRecordId": {
+            "type": "string"
+          },
+          "upstreamId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "upstreamId",
+          "number",
+          "name",
+          "imageUrl",
+          "referenceUrl",
+          "reason",
+          "imageVersion",
+          "comparedImageVersion",
+          "method"
+        ],
+        "type": "object"
+      },
       "CardFilterParams": {
         "additionalProperties": false,
         "properties": {
@@ -702,6 +882,447 @@
         ],
         "type": "object"
       },
+      "CardMergeCard": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "category": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "expansion_set_id": {
+            "type": "string"
+          },
+          "game_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "illustrator": {
+            "type": "string"
+          },
+          "image_url": {
+            "type": "string"
+          },
+          "image_version": {
+            "type": "string"
+          },
+          "local_id": {
+            "type": "string"
+          },
+          "locale_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rarity_id": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updated_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expansion_set_id",
+          "game_id",
+          "locale_id",
+          "local_id",
+          "name",
+          "category",
+          "illustrator",
+          "tags",
+          "rarity_id",
+          "attributes",
+          "created_by",
+          "updated_by",
+          "image_url",
+          "image_version"
+        ],
+        "type": "object"
+      },
+      "CardMergeConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "card_a_id": {
+            "type": "string"
+          },
+          "card_b_id": {
+            "type": "string"
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "same_print_confirmed": {
+            "description": "Explicit confirmation that these are the same printed design, not merely similar Cards.",
+            "type": "boolean"
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_a_id",
+          "card_b_id",
+          "preview_token",
+          "same_print_confirmed"
+        ],
+        "type": "object"
+      },
+      "CardMergePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CardMergeCard"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "proposed_outcome": {
+            "$ref": "#/components/schemas/CardMergeCard"
+          },
+          "reference_counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Aggregate counts for both Cards; never owner identities or holding details.",
+            "type": "object"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_token",
+          "blocked_reasons",
+          "reference_counts",
+          "cards",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "CardMergeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "card_a_id": {
+            "type": "string"
+          },
+          "card_b_id": {
+            "type": "string"
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_a_id",
+          "card_b_id"
+        ],
+        "type": "object"
+      },
+      "CardMergeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "repair_id": {
+            "type": "string"
+          },
+          "retired_id": {
+            "type": "string"
+          },
+          "survivor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "survivor_id",
+          "retired_id",
+          "repair_id"
+        ],
+        "type": "object"
+      },
+      "CardSourceDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "acceptedCardId": {
+            "type": "string"
+          },
+          "acceptedExpansionSetId": {
+            "type": "string"
+          },
+          "acceptedNumber": {
+            "type": "string"
+          },
+          "candidateCards": {
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CardDuplicateCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "decisionCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "hostedImageKey": {
+            "type": "string"
+          },
+          "hostedImageVersion": {
+            "type": "string"
+          },
+          "imageState": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "localImageEvidence": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "localImageVersion": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "reusedNumber": {
+            "type": "boolean"
+          },
+          "reviewVersion": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "upstreamId": {
+            "type": "string"
+          },
+          "validatedImageVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reviewVersion",
+          "source",
+          "upstreamId",
+          "expansionSetId",
+          "number",
+          "name",
+          "referenceUrl",
+          "imageUrl",
+          "reason",
+          "observation",
+          "imageState",
+          "validatedImageVersion",
+          "hostedImageVersion",
+          "hostedImageKey",
+          "localImageVersion",
+          "localImageEvidence",
+          "reusedNumber",
+          "candidateCards",
+          "candidates",
+          "acceptedNumber"
+        ],
+        "type": "object"
+      },
+      "CardSourceRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedExpansionSetId": {
+            "type": "string"
+          },
+          "acceptedNumber": {
+            "type": "string"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CardDuplicateCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "decisionCardId": {
+            "type": "string"
+          },
+          "decisionHistory": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceDecision"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "final": {
+            "type": "boolean"
+          },
+          "hostedImageKey": {
+            "type": "string"
+          },
+          "hostedImageVersion": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imageState": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "reviewVersion": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "upstreamId": {
+            "type": "string"
+          },
+          "validatedImageVersion": {
+            "type": "string"
+          },
+          "work": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewVersion",
+          "decision",
+          "decisionHistory",
+          "id",
+          "source",
+          "upstreamId",
+          "expansionSetId",
+          "name",
+          "candidates",
+          "number",
+          "referenceUrl",
+          "acceptedNumber",
+          "reason",
+          "imageUrl",
+          "imageState",
+          "validatedImageVersion",
+          "hostedImageVersion",
+          "hostedImageKey",
+          "selected",
+          "final",
+          "work"
+        ],
+        "type": "object"
+      },
       "CardSummary": {
         "additionalProperties": false,
         "properties": {
@@ -800,6 +1421,54 @@
         ],
         "type": "object"
       },
+      "CatalogIngestionOutcomes": {
+        "additionalProperties": false,
+        "properties": {
+          "hostingOnly": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imageRepairs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "metadataTakeovers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missingImages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "newCards": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pendingReview": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retryableErrors": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missingImages",
+          "hostingOnly",
+          "retryableErrors",
+          "imageRepairs",
+          "metadataTakeovers",
+          "newCards",
+          "skipped",
+          "pendingReview"
+        ],
+        "type": "object"
+      },
       "CatalogRun": {
         "additionalProperties": false,
         "properties": {
@@ -813,6 +1482,9 @@
           "id": {
             "type": "string"
           },
+          "outcomes": {
+            "$ref": "#/components/schemas/CatalogIngestionOutcomes"
+          },
           "state": {
             "type": "string"
           },
@@ -825,6 +1497,7 @@
           }
         },
         "required": [
+          "outcomes",
           "id",
           "state",
           "step",
@@ -1122,6 +1795,42 @@
         ],
         "type": "object"
       },
+      "EnvelopeCardMergePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardMergePreview"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardMergeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardMergeResult"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardSourceRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardSourceRecord"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "EnvelopeCatalogFacets": {
         "additionalProperties": false,
         "properties": {
@@ -1242,6 +1951,24 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/CardHolding"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeListCardSourceRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceRecord"
             },
             "type": [
               "array",
@@ -1691,6 +2418,88 @@
         },
         "type": "object"
       },
+      "ExpansionSet": {
+        "additionalProperties": false,
+        "properties": {
+          "Code": {
+            "type": "string"
+          },
+          "CoverKey": {
+            "type": "string"
+          },
+          "CreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "CreatedBy": {
+            "type": "string"
+          },
+          "GameID": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string"
+          },
+          "ImageKey": {
+            "type": "string"
+          },
+          "LocaleID": {
+            "type": "string"
+          },
+          "LogoKey": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "Published": {
+            "type": "boolean"
+          },
+          "ReleaseDate": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "SeriesID": {
+            "type": "string"
+          },
+          "SourceImageURL": {
+            "type": "string"
+          },
+          "SourceLogoURL": {
+            "type": "string"
+          },
+          "UpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "UpdatedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "GameID",
+          "Code",
+          "Name",
+          "LocaleID",
+          "SeriesID",
+          "ReleaseDate",
+          "SourceImageURL",
+          "ImageKey",
+          "CoverKey",
+          "CreatedBy",
+          "UpdatedBy",
+          "Published",
+          "SourceLogoURL",
+          "LogoKey",
+          "ID",
+          "CreatedAt",
+          "UpdatedAt"
+        ],
+        "type": "object"
+      },
       "ExpansionSetFacetOption": {
         "additionalProperties": false,
         "properties": {
@@ -2044,6 +2853,40 @@
         ],
         "type": "object"
       },
+      "Rarity": {
+        "additionalProperties": false,
+        "properties": {
+          "Code": {
+            "type": "string"
+          },
+          "CreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "GameID": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "UpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "GameID",
+          "Code",
+          "Name",
+          "ID",
+          "CreatedAt",
+          "UpdatedAt"
+        ],
+        "type": "object"
+      },
       "RarityFacetOption": {
         "additionalProperties": false,
         "properties": {
@@ -2125,6 +2968,36 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "ResolveCardSourceInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "cardId": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "same",
+              "different",
+              "pending",
+              "reopen"
+            ],
+            "type": "string"
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "reviewVersion": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expansionSetId",
+          "decision",
+          "reviewVersion"
         ],
         "type": "object"
       },
@@ -3066,29 +3939,160 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/admin/cards": {
+    "/admin/card-source-records": {
       "get": {
-        "operationId": "get-admin-card",
+        "operationId": "list-admin-card-source-records",
         "parameters": [
           {
-            "description": "The Expansion Set the Card belongs to.",
             "explode": false,
             "in": "query",
             "name": "expansionSetId",
             "required": true,
             "schema": {
-              "description": "The Expansion Set the Card belongs to.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeListCardSourceRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List linked and unresolved source identity evidence in an Expansion Set",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/card-source-records/{id}/resolve": {
+      "post": {
+        "operationId": "resolve-admin-card-source-record",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveCardSourceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardSourceRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Resolve current source evidence as same Card, different Card or pending; existing Cards require a guarded Card Merge",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/cards": {
+      "get": {
+        "operationId": "get-admin-card",
+        "parameters": [
+          {
+            "description": "The Card ID; takes precedence over set and number.",
+            "explode": false,
+            "in": "query",
+            "name": "cardId",
+            "schema": {
+              "description": "The Card ID; takes precedence over set and number.",
               "type": "string"
             }
           },
           {
-            "description": "The Card's collector number within the set.",
+            "description": "The Expansion Set the Card belongs to; required for number lookup.",
+            "explode": false,
+            "in": "query",
+            "name": "expansionSetId",
+            "schema": {
+              "description": "The Expansion Set the Card belongs to; required for number lookup.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Card's collector number; required unless cardId is supplied.",
             "explode": false,
             "in": "query",
             "name": "localId",
-            "required": true,
             "schema": {
-              "description": "The Card's collector number within the set.",
+              "description": "The Card's collector number; required unless cardId is supplied.",
               "maxLength": 32,
               "minLength": 1,
               "type": "string"
@@ -3132,7 +4136,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Find the Card at an Expansion Set and collector number, including one with no image yet (404 if there is none)",
+        "summary": "Find a Card by ID or an unambiguous set and number, including Cards without images (404 missing; 409 ambiguous)",
         "tags": [
           "admin"
         ]
@@ -3187,6 +4191,118 @@
           }
         ],
         "summary": "Create a Card, Curated; one already at the Expansion Set and collector number is a 409",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/cards/merge/confirm": {
+      "post": {
+        "operationId": "confirm-card-merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardMergeConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardMergeResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Confirm the unchanged preview atomically; retain repair evidence without retired-ID resolution",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/cards/merge/preview": {
+      "post": {
+        "operationId": "preview-card-merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardMergePreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Preview a same-print Card merge; show aggregate blockers and protected outcome",
         "tags": [
           "admin"
         ]
@@ -3585,7 +4701,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Restart the same run from its saved step; earlier steps are not repeated",
+        "summary": "Restart the same run; reselect unfinished work and keep completed outer steps",
         "tags": [
           "admin"
         ]

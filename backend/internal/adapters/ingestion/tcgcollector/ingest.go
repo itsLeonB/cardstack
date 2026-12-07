@@ -2,14 +2,21 @@ package tcgcollector
 
 import (
 	"context"
+
 	"fmt"
 	"io"
 	"strings"
 
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
+
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
+	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/gorm"
@@ -26,20 +33,23 @@ const localeCode = "id"
 // Ingester compares TCG Collector's sets list with the catalog, and with
 // Options.Apply creates the sets the catalog lacks and fills the missing logos.
 type Ingester struct {
-	games      crud.Repository[entity.Game]
-	sets       repository.ExpansionSetRepository
-	cards      repository.CardRepository
-	locales    crud.Repository[entity.Locale]
-	series     crud.Repository[entity.Series]
-	transactor crud.Transactor
-	rarities   crud.Repository[entity.Rarity]
-	pages      PageSource
-	gameSlug   string
-	admission  repository.CatalogRunRepository
+	games       crud.Repository[entity.Game]
+	sets        repository.ExpansionSetRepository
+	cards       repository.CardRepository
+	locales     crud.Repository[entity.Locale]
+	series      crud.Repository[entity.Series]
+	identity    service.CardIngestionService
+	discovering bool
+	transactor  crud.Transactor
+	rarities    crud.Repository[entity.Rarity]
+	pages       PageSource
+	gameSlug    string
+	admission   repository.CatalogRunRepository
 }
 
-func NewIngester(db *gorm.DB, pages PageSource) *Ingester {
+func NewIngester(db *gorm.DB, store objectstore.ObjectStore, pages PageSource) *Ingester {
 	return &Ingester{
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](db), store),
 		games:      crud.NewRepository[entity.Game](db),
 		sets:       repository.NewExpansionSetRepository(crud.NewRepository[entity.ExpansionSet](db)),
 		cards:      repository.NewCardRepository(crud.NewRepository[entity.Card](db)),
@@ -118,6 +128,21 @@ func (in *Ingester) Run(ctx context.Context, opts Options) (Report, error) {
 	return report, err
 }
 
+// Discover uses normal source eligibility without creating Cards. Like Run, it is serial per Ingester.
+func (in *Ingester) Discover(ctx context.Context, writer service.CardIngestionService) error {
+	previous := in.identity
+	in.identity, in.discovering = writer, true
+	defer func() { in.identity, in.discovering = previous, false }()
+	report, err := in.Run(ctx, Options{Apply: true, Refresh: true})
+	if err != nil {
+		return err
+	}
+	if sets, cards := report.Failures(); sets+cards > 0 {
+		return &apperr.CatalogPartialError{Err: ungerr.Unknown("Collector ingestion has failures; completed rows were kept")}
+	}
+	return ctx.Err()
+}
+
 func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 	if opts.Refresh {
 		ctx = withRefresh(ctx)
@@ -125,12 +150,12 @@ func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 
 	page, err := in.pages.Fetch(ctx, setsPageURL)
 	if err != nil {
-		return Report{}, err
+		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
 	listings, err := parseSets(page)
 	if err != nil {
-		return Report{}, err
+		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
 	if opts.SetCode != "" {
@@ -241,6 +266,9 @@ func (in *Ingester) writeSets(
 
 		result, err := in.setCards(ctx, run, listing, set, matched)
 		if err != nil {
+			if in.discovering && !apperr.IsCatalogPartial(err) {
+				return reports, created, failed, err
+			}
 			failure := fmt.Sprintf("%s: %v", listing.Code, err)
 			logger.Errorf("%s failed %s", progress, failure)
 			failed = append(failed, failure)
@@ -258,6 +286,9 @@ func (in *Ingester) writeSets(
 			continue
 		}
 		if err := in.sets.FillSourceLogoURL(ctx, set.ID, listing.LogoURL); err != nil {
+			if in.discovering {
+				return reports, created, failed, err
+			}
 			failure := fmt.Sprintf("%s: %v", listing.Code, err)
 			logger.Errorf("%s failed %s", progress, failure)
 			failed = append(failed, failure)

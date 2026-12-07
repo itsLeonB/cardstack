@@ -23,12 +23,13 @@ type expansionListing struct {
 // filter (see ingest.go's sweepRarities) and passed straight to
 // resolveRarityID, so it never needs a field here.
 type cardDetail struct {
-	Name           string
-	Category       string
-	Tag            string
-	LocalID        string
-	Illustrator    string
-	RegulationMark string
-	ImageURL       string
-	Attributes     map[string]any
+	Name            string
+	Category        string
+	Tag             string
+	DisplayedNumber string
+	LocalID         string
+	Illustrator     string
+	RegulationMark  string
+	ImageURL        string
+	Attributes      map[string]any
 }

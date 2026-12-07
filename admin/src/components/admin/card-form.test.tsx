@@ -40,7 +40,7 @@ function json<T>(status: number, body: T) {
 
 interface Stub {
   /** The lookup of the Card at a collector number; defaults to "no such card". */
-  lookup?: (localId: string) => Response
+  lookup?: (localId: string, cardId: string) => Response
   create?: () => Response
   update?: () => Response
   confirm?: () => Response
@@ -85,6 +85,7 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
           },
         })
       }
+      if (path === "/admin/card-source-records") return json(200, { data: [] })
       if (path === "/catalog/rarities") {
         return json(200, {
           data: [{ id: "r-2", code: "RR", name: "Double Rare" }],
@@ -92,7 +93,9 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
       }
       if (path === "/admin/cards" && method === "GET") {
         const localId = new URL(url).searchParams.get("localId") ?? ""
-        return lookup ? lookup(localId) : missing()
+        return lookup
+          ? lookup(localId, new URL(url).searchParams.get("cardId") ?? "")
+          : missing()
       }
       if (path === "/admin/cards") {
         return create ? create() : json(201, { data: { id: "c1" } })
@@ -404,6 +407,63 @@ describe("CardForm details, an existing card", () => {
     expect(value("Illustrator")).toBe("")
     expect(value("Rarity")).toBe("")
     expect(value("Type")).toBe("Pokémon")
+  })
+})
+
+describe("CardForm same-number prints", () => {
+  it("edits and uploads the chosen print by Card ID", async () => {
+    const calls = stubApi({
+      lookup: (_, cardId) =>
+        cardId === "print-2"
+          ? json(200, {
+              data: {
+                id: "print-2",
+                expansionSetId: "set-1",
+                localId: "M-P",
+                name: "Finalist",
+                category: "Trainer",
+                tags: [],
+                rarityId: "r-2",
+                illustrator: "",
+                imageUrl: "",
+              },
+            })
+          : json(409, {
+              status: 409,
+              detail: "Several prints share this number",
+            }),
+    })
+    await renderForm()
+    fill({ "Expansion set": "set-1", "Collector number": "M-P" })
+    await screen.findByText(/Could not check whether this card exists./)
+    fill({ "Card ID": "print-2" })
+    await screen.findByDisplayValue("Finalist")
+    fill({ Name: "Finalist corrected" })
+    save()
+    await screen.findByText(/Saved SM-P M-P/)
+    await chooseImage()
+    upload()
+    await screen.findByText(/Uploaded the image of SM-P M-P/)
+    expect(writes(calls).map((call) => [call.method, call.path])).toEqual([
+      ["PUT", "/admin/cards/print-2"],
+      ["POST", "/admin/cards/print-2/image-upload"],
+      ["PUT", "bucket"],
+      ["POST", "/admin/cards/print-2/image-confirm"],
+    ])
+  })
+
+  it("never creates a Card when an explicit Card ID is missing", async () => {
+    const calls = stubApi()
+    await renderForm()
+    fill({
+      "Expansion set": "set-1",
+      "Collector number": "M-P",
+      "Card ID": "missing-print",
+      Name: "Not a new Card",
+    })
+    await screen.findByText(/No Card matches this ID./)
+    save()
+    expect(writes(calls)).toEqual([])
   })
 })
 

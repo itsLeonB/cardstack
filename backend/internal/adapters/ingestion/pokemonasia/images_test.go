@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	crud "github.com/itsLeonB/go-crud"
@@ -22,9 +23,8 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// pngBytes starts with the real PNG signature, which is all content sniffing
-// looks at.
-var pngBytes = append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 64)...)
+// A decodable, nonblank 2x2 PNG exercises the production image validator.
+var pngBytes = []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0, 114, 182, 13, 36, 0, 0, 0, 18, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240, 31, 12, 129, 52, 24, 0, 0, 73, 200, 9, 247, 249, 171, 182, 13, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130}
 
 const sourceImagePath = "/id/card-img/id00016488.png"
 
@@ -232,6 +232,18 @@ func newHostingFixture(t *testing.T) hostingFixture {
 	return hostingFixture{in: in, store: store, set: set}
 }
 
+func ingestTestCard(in *Ingester, ctx context.Context, setID uuid.UUID, expansionCode, id, rarityCode string) error {
+	rarityID, err := in.resolveRarityID(ctx, rarityCode)
+	if err != nil {
+		return err
+	}
+	item, err := in.prepareCard(ctx, setID, id, rarityID)
+	if err != nil {
+		return err
+	}
+	return in.ingestCard(ctx, expansionCode, item)
+}
+
 func (f hostingFixture) card(t *testing.T) entity.Card {
 	t.Helper()
 	card, err := f.in.cards.FindFirst(context.Background(), crud.Specification[entity.Card]{
@@ -247,10 +259,10 @@ func TestIngester_IngestCard_HostsOriginalUnderDeterministicKey(t *testing.T) {
 	rt := useSourceImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, mock.MatchedBy(func(key string) bool { return strings.HasPrefix(key, "cards/") }), "image/png", pngBytes).Return(nil).Once()
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 
 	card := f.card(t)
-	assert.Equal(t, "cards/"+card.ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", card.ImageKey)
+	assert.Equal(t, "cards/"+card.ID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", card.ImageKey)
 	assert.Equal(t, cardImageURL("16488"), card.SourceImageURL, "the scraped address is kept alongside the key")
 	assert.Equal(t, []string{"asia.pokemon-card.com"}, rt.hosts())
 	assert.Equal(t, int64(1), f.in.imagesHosted.Load())
@@ -261,11 +273,11 @@ func TestIngester_IngestCard_SkipsImageAlreadyHosted(t *testing.T) {
 	rt := useSourceImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", pngBytes).Return(nil).Once() // the first run only
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 	firstKey := f.card(t).ImageKey
 	require.NotEmpty(t, firstKey)
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 
 	assert.Equal(t, firstKey, f.card(t).ImageKey)
 	assert.Len(t, rt.hosts(), 1, "a hosted image is not downloaded again")
@@ -282,14 +294,14 @@ func TestIngester_IngestCard_DownloadFailureLeavesKeyEmptyAndRetriesNextRun(t *t
 		servePNG(w, r)
 	})
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"), "a failed image must not fail the card")
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"), "a failed image must not fail the card")
 	assert.Empty(t, f.card(t).ImageKey)
 	require.Len(t, f.in.failures, 1)
 	assert.Equal(t, "hosting card image", f.in.failures[0].Stage)
 
 	healthy = true
 	f.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", pngBytes).Return(nil).Once()
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 	assert.NotEmpty(t, f.card(t).ImageKey, "the next run heals it")
 }
 
@@ -298,7 +310,7 @@ func TestIngester_IngestCard_UploadFailureLeavesKeyEmpty(t *testing.T) {
 	useSourceImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", pngBytes).Return(fmt.Errorf("bucket unavailable")).Once()
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 
 	assert.Empty(t, f.card(t).ImageKey)
 	require.Len(t, f.in.failures, 1)
@@ -312,7 +324,7 @@ func TestIngester_IngestCard_NotAnImageIsRejectedBeforeUpload(t *testing.T) {
 	})
 	// no Put expectation: the mock fails the test on any upload
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 
 	assert.Empty(t, f.card(t).ImageKey)
 }
@@ -322,7 +334,7 @@ func TestIngester_IngestCard_WithoutObjectStoreHostsNothing(t *testing.T) {
 	f.in.store = nil
 	rt := useSourceImages(f.in, servePNG)
 
-	require.NoError(t, f.in.ingestCard(context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, context.Background(), f.set.ID, f.set.Code, "16488", "SAR"))
 
 	assert.Empty(t, f.card(t).ImageKey)
 	assert.Empty(t, rt.hosts(), "no credentials means no image download either")
@@ -336,14 +348,14 @@ func TestIngester_UpsertCard_PreservesImageKeyWhenSourceChanges(t *testing.T) {
 	require.NoError(t, err)
 
 	first := mapCard(cardDetail{LocalID: "001", Name: "A", Category: categoryTrainer}, f.set.ID, rarityID, "https://source.test/a.png", nil)
-	saved, err := f.in.upsertCard(ctx, first)
+	saved, err := f.in.upsertCard(ctx, first, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	saved.ImageKey = cardImageKey(saved.ID)
 	_, err = f.in.cards.Update(ctx, saved)
 	require.NoError(t, err)
 
 	second := mapCard(cardDetail{LocalID: "001", Name: "A", Category: categoryTrainer}, f.set.ID, rarityID, "https://source.test/b.png", nil)
-	updated, err := f.in.upsertCard(ctx, second)
+	updated, err := f.in.upsertCard(ctx, second, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 
 	assert.Equal(t, saved.ImageKey, updated.ImageKey, "re-scraping must not clear a hosted key")
@@ -396,22 +408,24 @@ func TestClient_FetchTCGCollector_RejectsHostsOtherThanTCGCollector(t *testing.T
 // A card TCG Collector wrote keeps its writer when its image is hosted, and its
 // image comes from the TCG Collector CDN, not the Asia site.
 func TestIngester_HostCardImage_HostsTCGCollectorCardFromItsCDN(t *testing.T) {
-	f := newHostMissingFixture(t)
+	f := newHostingFixture(t)
 	ctx := context.Background()
-	card := f.card(t)
-	card.UpdatedBy = entity.SourceTCGCollector
-	card.SourceImageURL = "https://static.tcgcollector.com/content/images/a.png"
-	tcgCard, err := f.in.cards.Update(ctx, card)
+	rarityID, err := f.in.resolveRarityID(ctx, "SAR")
 	require.NoError(t, err)
-
+	item, err := f.in.prepareCard(ctx, f.set.ID, "16488", rarityID)
+	require.NoError(t, err)
+	item.Observation.Source = entity.SourceTCGCollector
+	item.Card.SourceImageURL = "https://static.tcgcollector.com/content/images/a.png"
+	result, err := f.in.identity.Save(ctx, item)
+	require.NoError(t, err)
+	tcgCard := result.Card
 	cdn := useLogoImages(f.in, servePNG)
 	asia := useSourceImages(f.in, servePNG)
-	f.store.EXPECT().Put(mock.Anything, "cards/"+tcgCard.ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
-
-	f.in.hostCardImage(ctx, tcgCard, f.set.Code, tcgCard.LocalID)
-
-	hosted := f.card(t)
-	assert.Equal(t, "cards/"+tcgCard.ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", hosted.ImageKey)
+	f.store.EXPECT().Put(mock.Anything, "cards/"+tcgCard.ID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", "image/png", pngBytes).Return(nil).Once()
+	f.in.hostCardImage(ctx, tcgCard, f.set.Code, tcgCard.LocalID, "")
+	hosted, err := f.in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: tcgCard.ID}}})
+	require.NoError(t, err)
+	assert.Equal(t, "cards/"+tcgCard.ID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", hosted.ImageKey)
 	assert.Equal(t, entity.SourceTCGCollector, hosted.UpdatedBy, "hosting leaves the writer as it was")
 	assert.Equal(t, []string{"static.tcgcollector.com"}, cdn.hosts())
 	assert.Empty(t, asia.hosts())
@@ -429,7 +443,7 @@ func TestIngester_HostCardImage_NeverHostsAnAdminEdit(t *testing.T) {
 	cdn := useLogoImages(f.in, servePNG)
 	asia := useSourceImages(f.in, servePNG)
 
-	f.in.hostCardImage(ctx, adminCard, f.set.Code, adminCard.LocalID)
+	f.in.hostCardImage(ctx, adminCard, f.set.Code, adminCard.LocalID, "")
 
 	assert.Empty(t, cdn.hosts())
 	assert.Empty(t, asia.hosts())
@@ -516,7 +530,7 @@ func TestIngester_Run_HostsSetCoverAndCardImagesOnceAcrossReruns(t *testing.T) {
 	cards, err := in.cards.FindAll(context.Background(), crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: set.ID}})
 	require.NoError(t, err)
 	require.Len(t, cards, 1)
-	assert.Equal(t, "cards/"+cards[0].ID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", cards[0].ImageKey)
+	assert.Equal(t, "cards/"+cards[0].ID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", cards[0].ImageKey)
 }
 
 func TestIngester_SyncExpansionSets_BackfillsCoverWithoutCrawlingCards(t *testing.T) {
@@ -679,7 +693,7 @@ func newHostMissingFixture(t *testing.T) hostMissingFixture {
 	// Ingest the card with hosting off, so it has a source address and no key.
 	store := f.in.store
 	f.in.store = nil
-	require.NoError(t, f.in.ingestCard(ctx, f.set.ID, f.set.Code, "16488", "SAR"))
+	require.NoError(t, ingestTestCard(f.in, ctx, f.set.ID, f.set.Code, "16488", "SAR"))
 	f.in.store = store
 	card := f.card(t)
 	require.Empty(t, card.ImageKey)
@@ -700,14 +714,14 @@ func TestIngester_HostMissingImages_HostsCoverAndCardsWithoutCrawling(t *testing
 	f := newHostMissingFixture(t)
 	rt := useSourceImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, "expansion-sets/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
-	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", "image/png", pngBytes).Return(nil).Once()
 
 	summary, err := f.in.HostMissingImages(context.Background(), f.set.Code)
 
 	require.NoError(t, err)
 	set, card := f.reload(t)
 	assert.Equal(t, "expansion-sets/"+f.set.ID.String(), set.ImageKey)
-	assert.Equal(t, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", card.ImageKey)
+	assert.Equal(t, "cards/"+f.cardID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", card.ImageKey)
 	assert.Equal(t, 2, summary.ImagesHosted)
 	assert.Empty(t, summary.Failures)
 	assert.Len(t, rt.hosts(), 2, "only images are fetched, never a listing or detail page")
@@ -736,7 +750,7 @@ func TestIngester_HostMissingImages_FailureLeavesKeyEmptyAndContinues(t *testing
 		}
 		servePNG(w, r)
 	})
-	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", "image/png", pngBytes).Return(nil).Once()
 
 	summary, err := f.in.HostMissingImages(context.Background(), f.set.Code)
 
@@ -769,7 +783,7 @@ func TestIngester_HostMissingImages_HostsSetLogoOnceAlongsideCover(t *testing.T)
 	logo := useLogoImages(f.in, servePNG)
 	f.store.EXPECT().Put(mock.Anything, "expansion-sets/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
 	f.store.EXPECT().Put(mock.Anything, "expansion-set-logos/"+f.set.ID.String(), "image/png", pngBytes).Return(nil).Once()
-	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/8c6806d8d6093084661ba908761d0bc076628c282907d140abe683606d5c0fdd", "image/png", pngBytes).Return(nil).Once()
+	f.store.EXPECT().Put(mock.Anything, "cards/"+f.cardID.String()+"/source/7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab", "image/png", pngBytes).Return(nil).Once()
 
 	summary, err := f.in.HostMissingImages(ctx, f.set.Code)
 	require.NoError(t, err)

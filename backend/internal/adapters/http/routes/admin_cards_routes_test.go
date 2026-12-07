@@ -415,6 +415,27 @@ func TestAdminCards_LookupFindsACardWithoutAnImageBySetAndNumber(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, api.Get(c.cardPath("404"), c.bearerHeader).Code)
 }
 
+func TestAdminCards_LookupByIDKeepsSameNumberPrintsAccessible(t *testing.T) {
+	api := newTestAPIWithAdmins(t, []string{adminEmail})
+	c := api.seedAdminCatalog(t)
+	for _, name := range []string{"Champion", "Finalist"} {
+		card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "M-P", Name: name, Category: "Trainer", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
+		require.NoError(t, api.db.Create(&card).Error)
+		path := "/admin/cards?cardId=" + card.ID.String()
+		response := api.Get(path, c.bearerHeader)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		var found adminCardBody
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &found))
+		assert.Equal(t, card.ID, found.Data.ID)
+		assert.Equal(t, name, found.Data.Name)
+		assert.Empty(t, found.Data.ImageURL)
+		assert.Equal(t, http.StatusNotFound, api.Get(path).Code)
+	}
+	assert.Equal(t, http.StatusConflict, api.Get(c.cardPath("M-P"), c.bearerHeader).Code)
+	assert.Equal(t, http.StatusNotFound, api.Get("/admin/cards?cardId="+uuid.NewString(), c.bearerHeader).Code)
+	assert.Equal(t, http.StatusNotFound, api.Get("/admin/cards?cardId="+uuid.Nil.String(), c.bearerHeader).Code)
+}
+
 func TestAdminCards_LookupAnswersNotFoundToANonAdmin(t *testing.T) {
 	api := newTestAPIWithAdmins(t, []string{adminEmail})
 	c := api.seedAdminCatalog(t)
@@ -433,7 +454,7 @@ func TestAdminCards_DeleteRemovesRowObjectEmbeddingsAndBatchMembership(t *testin
 	api.storeEmbedding(t, kept.Data.ID, api.model, axisVector(0))
 	batch := entity.EmbeddingBatch{JobName: "job-" + uuid.NewString(), Model: api.model, Source: "catalog", State: entity.EmbeddingBatchSubmitted}
 	require.NoError(t, api.db.Create(&batch).Error)
-	require.NoError(t, api.db.Create(&[]entity.EmbeddingBatchCard{{BatchID: batch.ID, CardID: card.Data.ID}, {BatchID: batch.ID, CardID: kept.Data.ID}}).Error)
+	require.NoError(t, api.db.Create(&[]entity.EmbeddingBatchCard{{BatchID: batch.ID, CardID: card.Data.ID, RequestCardID: card.Data.ID}, {BatchID: batch.ID, CardID: kept.Data.ID, RequestCardID: kept.Data.ID}}).Error)
 	api.store.EXPECT().Delete(mock.Anything, "cards/"+card.Data.ID.String()).Return(nil).Once()
 	api.store.EXPECT().Delete(mock.Anything, "cards/fixture/"+card.Data.ID.String()).Return(nil).Once()
 

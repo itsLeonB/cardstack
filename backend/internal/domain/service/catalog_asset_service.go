@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+
 	"errors"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/assets"
@@ -47,14 +50,22 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		failures = errors.Join(failures, host(row.ID, s.hostSeries))
+		operationErr := host(row.ID, s.hostSeries)
+		failures = errors.Join(failures, operationErr)
+		if operationErr != nil && !apperr.IsCatalogPartial(operationErr) {
+			return failures
+		}
 		logger.Infof("[%d/%d] series %s checked", i+1, len(series), row.Code)
 	}
 	for i, row := range sets {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		failures = errors.Join(failures, host(row.ID, s.hostCover))
+		operationErr := host(row.ID, s.hostCover)
+		failures = errors.Join(failures, operationErr)
+		if operationErr != nil && !apperr.IsCatalogPartial(operationErr) {
+			return failures
+		}
 		logger.Infof("[%d/%d] set %s cover checked", i+1, len(sets), row.Code)
 	}
 	return failures

@@ -198,6 +198,7 @@ async function renderCollectionPage(api: FakeCollectionApi, title = "Deck A") {
     }),
     context: { queryClient },
   })
+  await router.load()
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -44,7 +47,7 @@ func (s *assetImageService) HostSeries(ctx context.Context, req dto.SeriesImageR
 		return "", err
 	}
 	if err := s.store.Put(ctx, key, "image/webp", req.Content); err != nil {
-		return "", err
+		return "", &apperr.CatalogPartialError{Err: err}
 	}
 	return key, nil
 }
@@ -58,7 +61,7 @@ func (s *assetImageService) PresizeCover(ctx context.Context, req dto.SetCoverRe
 	}
 	original, err := s.store.Get(ctx, req.ImageKey)
 	if err != nil {
-		return "", err
+		return "", &apperr.CatalogPartialError{Err: err}
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -72,7 +75,7 @@ func (s *assetImageService) PresizeCover(ctx context.Context, req dto.SetCoverRe
 		return "", err
 	}
 	if err := s.store.Put(ctx, key, "image/webp", cover); err != nil {
-		return "", err
+		return "", &apperr.CatalogPartialError{Err: err}
 	}
 	return key, nil
 }

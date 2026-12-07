@@ -2,15 +2,22 @@ package pokemonasia
 
 import (
 	"context"
+
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
@@ -79,15 +86,17 @@ func (f IngestFailure) Error() string {
 // through provider/repository_provider.go, since nothing else needs these
 // repositories yet (mirrors ticket 03's tcgdex ingester).
 type Ingester struct {
-	games      crud.Repository[entity.Game]
-	locales    crud.Repository[entity.Locale]
-	series     crud.Repository[entity.Series]
-	sets       crud.Repository[entity.ExpansionSet]
-	rarities   crud.Repository[entity.Rarity]
-	cards      repository.CardRepository
-	transactor crud.Transactor
-	client     *client
-	admission  repository.CatalogRunRepository
+	games       crud.Repository[entity.Game]
+	locales     crud.Repository[entity.Locale]
+	series      crud.Repository[entity.Series]
+	sets        crud.Repository[entity.ExpansionSet]
+	rarities    crud.Repository[entity.Rarity]
+	cards       repository.CardRepository
+	identity    service.CardIngestionService
+	discovering bool
+	transactor  crud.Transactor
+	client      *client
+	admission   repository.CatalogRunRepository
 
 	// store receives hosted images (ADR-0016). Nil means image hosting is off.
 	store        objectstore.ObjectStore
@@ -133,6 +142,7 @@ type rarityCacheKey struct {
 // image key.
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 	return &Ingester{
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(), crud.NewRepository[entity.CardEmbedding](db), store),
 		store:      store,
 		transactor: crud.NewTransactor(db),
 		games:      crud.NewRepository[entity.Game](db),
@@ -165,6 +175,25 @@ func (in *Ingester) Run(ctx context.Context, seriesFilter, setFilter string) (Su
 		return err
 	})
 	return summary, err
+}
+
+// Discover uses normal source eligibility without creating Cards. Like Run, it is serial per Ingester.
+func (in *Ingester) Discover(ctx context.Context, writer service.CardIngestionService) error {
+	previous := in.identity
+	in.identity, in.discovering = writer, true
+	defer func() { in.identity, in.discovering = previous, false }()
+	summary, err := in.Run(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	var failures error
+	for _, failure := range summary.Failures {
+		failures = errors.Join(failures, failure.Err)
+	}
+	if failures != nil {
+		return failures
+	}
+	return ctx.Err()
 }
 
 // SyncExpansionSets is Run with card crawling disabled, so it can backfill
@@ -201,7 +230,7 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 
 	listings, err := in.enumerateExpansions(ctx, seriesFilter, setFilter)
 	if err != nil {
-		return Summary{}, fmt.Errorf("enumerating expansions: %w", err)
+		return Summary{}, &apperr.CatalogPartialError{Err: fmt.Errorf("enumerating expansions: %w", err)}
 	}
 	logger.Infof("enumerated %d expansion set(s) to ingest", len(listings))
 
@@ -239,10 +268,11 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 		logger.Infof("[%d/%d] ingesting set %s (%s, series %s)...", i+1, len(listings), listing.Code, listing.Name, listing.Series)
 		n, err := in.ingestSet(ctx, set.ID, listing.Code)
 		if err != nil {
-			// ingestSet only returns an error for a caller-driven context
-			// cancellation (see its doc comment) - every other failure is
-			// recorded and ingestion of the set continues.
-			return summary, fmt.Errorf("ingesting set %s: %w", listing.Code, err)
+			if !apperr.IsCatalogPartial(err) {
+				return summary, err
+			}
+			in.recordFailure(IngestFailure{ExpansionCode: listing.Code, Stage: "ingesting set", Err: err})
+			continue
 		}
 		summary.Cards += n
 		logger.Infof("[%d/%d] finished set %s: %d card(s) ingested", i+1, len(listings), listing.Code, n)
@@ -319,9 +349,27 @@ func (in *Ingester) enumerateExpansions(ctx context.Context, seriesFilter, setFi
 func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, expansionCode string) (int, error) {
 	ids, rarityOptions, err := in.enumerateSetCardIDs(ctx, expansionCode)
 	if err != nil {
+		return 0, &apperr.CatalogPartialError{Err: err}
+	}
+	records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: expansionSetID, Routine: true})
+	if err != nil {
 		return 0, err
 	}
-	logger.Infof("set %s: %d card(s) to fetch", expansionCode, len(ids))
+	known := map[string]dto.CardSourceRecord{}
+	listed := map[string]bool{}
+	for _, id := range ids {
+		listed[id] = true
+	}
+	for _, record := range records {
+		if record.Source != entity.SourcePokemonAsia || record.ExpansionSetID != expansionSetID {
+			continue
+		}
+		known[record.UpstreamID] = record
+		if !listed[record.UpstreamID] && record.Work == "unfinished" {
+			ids = append(ids, record.UpstreamID)
+		}
+	}
+	logger.Infof("set %s: %d source record(s) to select", expansionCode, len(ids))
 
 	rarityByCard, sweepIncomplete, err := in.sweepRarities(ctx, expansionCode, rarityOptions)
 	if err != nil {
@@ -329,10 +377,11 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	}
 
 	var cardCount atomic.Int64
+	pending := make([]dto.IngestCardRequest, len(ids))
 	var processed atomic.Int64
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(maxConcurrency)
-	for _, id := range ids {
+	for index, id := range ids {
 		group.Go(func() error {
 			defer func() {
 				if done := processed.Add(1); done%20 == 0 || int(done) == len(ids) {
@@ -340,7 +389,18 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 				}
 			}()
 
+			if record, ok := known[id]; ok && record.Work != "unfinished" {
+				logger.Infof("set %s: source %s: %s", expansionCode, id, record.Work)
+				if record.Work == "hosting-only" && record.CardID != nil && !in.discovering {
+					in.hostCardImage(groupCtx, entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, expansionCode, id, entity.SourcePokemonAsia)
+				}
+				return nil
+			}
 			rarityCode, ok := rarityByCard[id]
+			if !ok && !listed[id] {
+				// A saved unfinished record remains retryable when a listing omits it.
+				ok = true
+			}
 			if !ok {
 				// A card enumerated via regulation=all but not returned by
 				// any known rarity[] filter id - log and skip it rather
@@ -361,16 +421,67 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 					ExpansionCode: expansionCode,
 					CardID:        id,
 					Stage:         "resolving rarity",
-					Err:           fmt.Errorf("%s", reason),
+					Err:           &apperr.CatalogPartialError{Err: fmt.Errorf("%s", reason)},
 				})
 				return nil
 			}
 
-			if err := in.ingestCard(groupCtx, expansionSetID, expansionCode, id, rarityCode); err != nil {
+			rarityID := known[id].RarityID
+			if rarityCode != "" {
+				var resolveErr error
+				rarityID, resolveErr = in.resolveRarityID(groupCtx, rarityCode)
+				if resolveErr != nil {
+					if groupCtx.Err() != nil {
+						return fmt.Errorf("ingesting card %s: %w", id, resolveErr)
+					}
+					in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: fmt.Errorf("resolving rarity %s: %w", rarityCode, resolveErr)})
+					return nil
+				}
+			}
+			if err := in.identity.TrackSource(groupCtx, dto.CardSourceDiscovery{ExpansionSetID: expansionSetID, Source: entity.SourcePokemonAsia, UpstreamID: id, ReferenceURL: baseURL + "/card-search/detail/" + id + "/", RarityID: rarityID}); err != nil {
+				return err
+			}
+			item, err := in.prepareCard(groupCtx, expansionSetID, id, rarityID)
+			if err != nil {
 				if groupCtx.Err() != nil {
 					return fmt.Errorf("ingesting card %s: %w", id, err)
 				}
 				in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: err})
+				return nil
+			}
+			pending[index] = item
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return 0, err
+	}
+
+	// Fetch the whole set before accepting new identities; arrival order cannot prove a reused number.
+	numberCounts := map[string]int{}
+	for _, record := range known {
+		if record.Work != "unfinished" {
+			numberCounts[catalogidentity.CardNumberKey(record.Number)]++
+		}
+	}
+	for _, item := range pending {
+		if item.Observation.UpstreamID != "" {
+			numberCounts[catalogidentity.CardNumberKey(item.Card.LocalID)]++
+		}
+	}
+	group, groupCtx = errgroup.WithContext(ctx)
+	group.SetLimit(maxConcurrency)
+	for _, item := range pending {
+		if item.Observation.UpstreamID == "" {
+			continue
+		}
+		item.Observation.ReusedNumber = numberCounts[catalogidentity.CardNumberKey(item.Card.LocalID)] > 1
+		group.Go(func() error {
+			if err := in.ingestCard(groupCtx, expansionCode, item); err != nil {
+				if groupCtx.Err() != nil {
+					return err
+				}
+				in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: item.Observation.UpstreamID, Stage: "ingesting card", Err: err})
 				return nil
 			}
 			cardCount.Add(1)
@@ -380,7 +491,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	if err := group.Wait(); err != nil {
 		return 0, err
 	}
-
+	logger.Infof("set %s: saved %d source record(s)", expansionCode, cardCount.Load())
 	return int(cardCount.Load()), nil
 }
 
@@ -445,7 +556,7 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 				in.recordFailure(IngestFailure{
 					ExpansionCode: expansionCode,
 					Stage:         fmt.Sprintf("fetching rarity %s results page %d", code, pageNo),
-					Err:           err,
+					Err:           &apperr.CatalogPartialError{Err: err},
 				})
 				incomplete = true
 				break
@@ -463,40 +574,31 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 	return byCard, incomplete, nil
 }
 
-// ingestCard fetches, parses, and upserts one card's detail page.
-// rarityCode is the card's already-resolved print rarity (from
-// sweepRarities), independent of anything the detail page itself exposes.
-func (in *Ingester) ingestCard(ctx context.Context, expansionSetID uuid.UUID, expansionCode, id, rarityCode string) error {
+// prepareCard parses source details using the rarity saved from listing discovery.
+func (in *Ingester) prepareCard(ctx context.Context, setID uuid.UUID, id string, rarityID uuid.UUID) (dto.IngestCardRequest, error) {
 	doc, raw, err := in.client.cardDetail(ctx, id)
 	if err != nil {
-		return fmt.Errorf("fetching card detail: %w", err)
+		return dto.IngestCardRequest{}, &apperr.CatalogPartialError{Err: fmt.Errorf("fetching card detail: %w", err)}
 	}
-
 	detail := parseCardDetail(doc)
-
-	// An empty LocalID is a zero value to gorm's Where(struct), which drops
-	// zero-value fields from the WHERE clause instead of matching them
-	// literally - an empty LocalID here would broaden the lookup to any
-	// existing row for the set and silently corrupt or overwrite it.
 	if detail.LocalID == "" {
-		return fmt.Errorf("card %s: missing local id", id)
+		return dto.IngestCardRequest{}, &apperr.CatalogPartialError{Err: fmt.Errorf("card %s: missing local id", id)}
 	}
-
-	rarityID, err := in.resolveRarityID(ctx, rarityCode)
-	if err != nil {
-		return fmt.Errorf("resolving rarity %s: %w", rarityCode, err)
-	}
-
 	imageURL := detail.ImageURL
 	if imageURL == "" {
 		imageURL = cardImageURL(id)
 	}
-	card := mapCard(detail, expansionSetID, rarityID, imageURL, raw)
-	saved, err := in.upsertCard(ctx, card)
+	return dto.IngestCardRequest{Card: mapCard(detail, setID, rarityID, imageURL, raw), Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: id, Number: detail.DisplayedNumber, ReferenceURL: baseURL + "/card-search/detail/" + id + "/"}}, nil
+}
+
+func (in *Ingester) ingestCard(ctx context.Context, expansionCode string, item dto.IngestCardRequest) error {
+	saved, err := in.upsertCard(ctx, item.Card, item.Observation)
 	if err != nil {
-		return fmt.Errorf("upserting card: %w", err)
+		return err
 	}
-	in.hostCardImage(ctx, saved, expansionCode, id)
+	if !saved.IsZero() {
+		in.hostCardImage(ctx, saved, expansionCode, item.Observation.UpstreamID, entity.SourcePokemonAsia)
+	}
 	return nil
 }
 
@@ -557,8 +659,8 @@ func ownedByAsia(updatedBy string) bool {
 	return updatedBy == entity.SourcePokemonAsia
 }
 
-func (in *Ingester) upsertCard(ctx context.Context, card entity.Card) (entity.Card, error) {
-	saved, _, err := in.saveCard(ctx, card)
+func (in *Ingester) upsertCard(ctx context.Context, card entity.Card, observation dto.CardSourceObservation) (entity.Card, error) {
+	saved, _, err := in.saveCard(ctx, card, observation)
 	return saved, err
 }
 

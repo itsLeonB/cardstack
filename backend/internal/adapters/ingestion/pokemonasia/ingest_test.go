@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/stretchr/testify/assert"
@@ -208,21 +209,21 @@ func TestIngester_UpsertCard_KeepsAdminAndAsiaMetadata(t *testing.T) {
 			require.NoError(t, err)
 
 			hand := mapCard(cardDetail{LocalID: "001", Name: "Hand", Category: categoryTrainer}, set.ID, rarityID, "", nil)
-			hand.CreatedBy, hand.UpdatedBy = source, source
+			hand.CreatedBy, hand.UpdatedBy = entity.SourcePokemonAsia, source
 			hand.ImageKey = "cards/hand"
 			owned, err := in.cards.Insert(ctx, hand)
 			require.NoError(t, err)
-			sibling, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")))
+			sibling, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")), dto.CardSourceObservation{UpstreamID: "1002", Number: "002"})
 			require.NoError(t, err)
 
-			got, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "001", Name: "Site", Category: categoryTrainer}, set.ID, otherRarityID, "site-img", []byte("site-raw")))
+			got, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "001", Name: "Site", Category: categoryTrainer}, set.ID, otherRarityID, "site-img", []byte("site-raw")), dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 			require.NoError(t, err)
 			assert.Equal(t, owned.ID, got.ID)
-			siblingAgain, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling v2", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")))
+			siblingAgain, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "002", Name: "Sibling v2", Category: categoryTrainer}, set.ID, rarityID, "img", []byte("raw")), dto.CardSourceObservation{UpstreamID: "1002", Number: "002"})
 			require.NoError(t, err)
 			assert.Equal(t, sibling.ID, siblingAgain.ID)
 			assert.Equal(t, "Sibling", siblingAgain.Name)
-			created, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "003", Name: "New", Category: categoryTrainer}, set.ID, rarityID, "img3", []byte("raw")))
+			created, err := in.upsertCard(ctx, mapCard(cardDetail{LocalID: "003", Name: "New", Category: categoryTrainer}, set.ID, rarityID, "img3", []byte("raw")), dto.CardSourceObservation{UpstreamID: "1003", Number: "003"})
 			require.NoError(t, err)
 			assert.Equal(t, "New", created.Name)
 
@@ -325,12 +326,12 @@ func TestIngester_UpsertCard_KeepsAsiaMetadata(t *testing.T) {
 	localID := "001"
 	card := mapCard(cardDetail{LocalID: localID, Name: "First", Category: categoryTrainer}, set.ID, rarityID, "img1", []byte("raw1"))
 
-	first, err := in.upsertCard(ctx, card)
+	first, err := in.upsertCard(ctx, card, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	assert.Equal(t, "First", first.Name)
 
 	updated := mapCard(cardDetail{LocalID: localID, Name: "Second", Category: categoryTrainer}, set.ID, rarityID, "img2", []byte("raw2"))
-	second, err := in.upsertCard(ctx, updated)
+	second, err := in.upsertCard(ctx, updated, dto.CardSourceObservation{UpstreamID: "1001", Number: "001"})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, second.ID, "must update the existing row, not create a duplicate")
 	assert.Equal(t, "First", second.Name)
@@ -341,32 +342,6 @@ func TestIngester_UpsertCard_KeepsAsiaMetadata(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Len(t, rows, 1)
-}
-
-func TestIngester_Card_UniqueConstraint(t *testing.T) {
-	in := testIngester(t)
-	ctx := context.Background()
-
-	game, err := in.upsertGame(ctx)
-	require.NoError(t, err)
-	in.gameID = game.ID
-	locale, err := in.upsertLocale(ctx, "id")
-	require.NoError(t, err)
-	series, err := in.upsertSeries(ctx, game.ID, "Test Series "+uniqueCode(t))
-	require.NoError(t, err)
-	set, err := in.upsertExpansionSet(ctx, game.ID, locale.ID, series.ID, expansionListing{
-		Code: uniqueCode(t), Name: "Set", ReleaseDate: mustParseDate(t, "01-01-2026"),
-	})
-	require.NoError(t, err)
-	rarityID, err := in.resolveRarityID(ctx, "C")
-	require.NoError(t, err)
-
-	localID := "001"
-	_, err = in.cards.Insert(ctx, mapCard(cardDetail{LocalID: localID, Category: categoryTrainer}, set.ID, rarityID, "", nil))
-	require.NoError(t, err)
-
-	_, err = in.cards.Insert(ctx, mapCard(cardDetail{LocalID: localID, Category: categoryTrainer}, set.ID, rarityID, "", nil))
-	assert.Error(t, err, "duplicate (expansion_set_id, local_id) must be rejected by the unique index")
 }
 
 // TestIngester_Run_EndToEnd exercises the full Run() flow (enumerate with a
@@ -400,6 +375,10 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 			q := r.URL.Query()
 			switch {
 			case q.Get("regulation") == "all" && q.Get("pageNo") == "1":
+				if !failDetail.Load() {
+					_, _ = fmt.Fprint(w, `<html><body><ul class="list"></ul></body></html>`)
+					return
+				}
 				// The enumeration pass's own response also carries the
 				// rarity[] filter widget (real site behavior - see
 				// mapper.go's parseRarityFilterOptions).
@@ -447,6 +426,15 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 	summary, err := in.Run(context.Background(), "", "")
 	require.NoError(t, err)
 	require.NotEmpty(t, summary.Failures)
+	var failedSource entity.CardSourceRecord
+	require.NoError(t, db.Where("source = ? AND upstream_id = ?", entity.SourcePokemonAsia, cardDetailID).First(&failedSource).Error)
+	assert.Nil(t, failedSource.CardID)
+	assert.Empty(t, failedSource.Number)
+	assert.Empty(t, failedSource.ValidatedImageVersion)
+	assert.Equal(t, "unfinished", failedSource.RoutineWork())
+	var cardsBefore int64
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", failedSource.ExpansionSetID).Count(&cardsBefore).Error)
+	assert.Zero(t, cardsBefore)
 	failDetail.Store(false)
 
 	summary, err = in.Run(context.Background(), "", "")

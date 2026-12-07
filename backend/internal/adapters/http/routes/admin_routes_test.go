@@ -78,6 +78,8 @@ func TestAdminRoutes_EveryAdminRouteAnswersAsItDoesToAGuest(t *testing.T) {
 		{http.MethodPut, "/admin/expansion-sets/" + id},
 		{http.MethodGet, "/admin/cards"},
 		{http.MethodPost, "/admin/cards"},
+		{http.MethodPost, "/admin/cards/merge/preview"},
+		{http.MethodPost, "/admin/cards/merge/confirm"},
 		{http.MethodPut, "/admin/cards/" + id},
 		{http.MethodDelete, "/admin/cards/" + id},
 		{http.MethodPost, "/admin/cards/" + id + "/image-upload"},

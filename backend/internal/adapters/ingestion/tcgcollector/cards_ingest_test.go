@@ -85,7 +85,7 @@ func TestIngester_Apply_AddsTheCardsOfANewSetAndKeepsItUnpublished(t *testing.T)
 	pages := mocks.NewMockPageSource(t)
 	expectNewSetFetches(t, pages, "card-trainer-caitlin.html")
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -132,7 +132,7 @@ func TestIngester_Apply_RerunAddsNothingAndFetchesNoCardPages(t *testing.T) {
 
 	first := mocks.NewMockPageSource(t)
 	expectNewSetFetches(t, first, "card-trainer-caitlin.html")
-	in := NewIngester(db, first)
+	in := NewIngester(db, nil, first)
 	in.gameSlug = game.Slug
 	_, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -141,7 +141,7 @@ func TestIngester_Apply_RerunAddsNothingAndFetchesNoCardPages(t *testing.T) {
 	second := mocks.NewMockPageSource(t)
 	second.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	second.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-shiny-treasure.html"), nil)
-	in = NewIngester(db, second)
+	in = NewIngester(db, nil, second)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestIngester_DryRun_ListsTheCardsItWouldAddAndWritesNothing(t *testing.T) {
 	pages := mocks.NewMockPageSource(t)
 	expectNewSetFetches(t, pages, "card-trainer-caitlin.html")
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{})
 	require.NoError(t, err)
@@ -189,7 +189,7 @@ func TestIngester_Apply_SkipsBasicEnergyAndVictorySymbolInAnExistingSet(t *testi
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-shiny-treasure.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -211,13 +211,15 @@ func TestIngester_Apply_AddsIntoAPublishedSetWithItsOwnNumberWidth(t *testing.T)
 	locale := seedLocale(t, db)
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "1", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-shiny-treasure.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, victoryURL).Return(fixtureBytes(t, "card-trainer-caitlin.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -256,7 +258,7 @@ func TestIngester_Apply_CreatesTheRarityOfACardWhoseCodeIsNew(t *testing.T) {
 	pages := mocks.NewMockPageSource(t)
 	expectNewSetFetches(t, pages, "card-trainer-caitlin.html")
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -283,7 +285,7 @@ func TestIngester_DryRun_CreatesNoRarity(t *testing.T) {
 	pages := mocks.NewMockPageSource(t)
 	expectNewSetFetches(t, pages, "card-trainer-caitlin.html")
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{})
 	require.NoError(t, err)
@@ -320,6 +322,8 @@ func TestIngester_Apply_RerunAddsTheBasicEnergyAndVictorySymbolOfASetItCreated(t
 	set := seedTCGCollectorSet(t, db, game.ID, locale.ID, "SM-P")
 	// The first run wrote Oddish and then stopped, so the set is only partly filled.
 	seedCard(t, db, game.ID, set.ID, "001", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -327,7 +331,7 @@ func TestIngester_Apply_RerunAddsTheBasicEnergyAndVictorySymbolOfASetItCreated(t
 	pages.EXPECT().Fetch(mock.Anything, basicFireURL).Return(fixtureBytes(t, "card-energy-basic-fire.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, victoryURL).Return(fixtureBytes(t, "card-trainer-caitlin.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -348,6 +352,8 @@ func TestIngester_Apply_RerunOfAPublishedSetTheRunCreatedReportsItPublished(t *t
 	set := seedTCGCollectorSet(t, db, game.ID, locale.ID, "SM-P")
 	require.NoError(t, db.Model(&set).Update("published", true).Error)
 	seedCard(t, db, game.ID, set.ID, "001", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -355,7 +361,7 @@ func TestIngester_Apply_RerunOfAPublishedSetTheRunCreatedReportsItPublished(t *t
 	pages.EXPECT().Fetch(mock.Anything, basicFireURL).Return(fixtureBytes(t, "card-energy-basic-fire.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, victoryURL).Return(fixtureBytes(t, "card-trainer-caitlin.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -380,7 +386,7 @@ func TestIngester_Apply_BasicEnergyWhoseNumberIsHeldIsSkippedNotHeld(t *testing.
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-shiny-treasure.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -410,7 +416,7 @@ func TestIngester_Apply_RollsBackASetWhoseCardInsertFails(t *testing.T) {
 	pages.EXPECT().Fetch(mock.Anything, basicFireURL).Return(fixtureBytes(t, "card-energy-basic-fire.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, victoryURL).Return(fixtureBytes(t, "card-trainer-caitlin.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -438,7 +444,7 @@ func TestIngester_Apply_AddsACardWhoseNumberHasNoDigitsUnderItsWholeNumber(t *te
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -463,7 +469,7 @@ func TestIngester_DryRun_ListsACardWhoseNumberHasNoDigitsAndWritesNothing(t *tes
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{})
 	require.NoError(t, err)
@@ -484,7 +490,7 @@ func TestIngester_Apply_RerunHoldsACardWhoseNumberHasNoDigitsAndFetchesNoCardPag
 	first.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	first.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
 	first.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
-	in := NewIngester(db, first)
+	in := NewIngester(db, nil, first)
 	in.gameSlug = game.Slug
 	_, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -493,7 +499,7 @@ func TestIngester_Apply_RerunHoldsACardWhoseNumberHasNoDigitsAndFetchesNoCardPag
 	second := mocks.NewMockPageSource(t)
 	second.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	second.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
-	in = NewIngester(db, second)
+	in = NewIngester(db, nil, second)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -520,7 +526,7 @@ func TestIngester_Apply_HoldsACardWhoseNumberHasNoDigitsWhenTheSetHoldsIt(t *tes
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -531,31 +537,31 @@ func TestIngester_Apply_HoldsACardWhoseNumberHasNoDigitsWhenTheSetHoldsIt(t *tes
 	assert.Empty(t, cards.Failed)
 }
 
-func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsInTheList(t *testing.T) {
+func TestIngester_Apply_HoldsBothSourceRecordsWhoseTextNumberRepeats(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	game := seedCardGame(t, db)
 
-	// The second entry is failed before its page is fetched, so only the first has a page expectation.
+	// Neither source record can prove identity, so neither needs a detail page.
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb-twice.html"), nil)
-	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
 
 	cards := report.Cards[0]
-	assert.Equal(t, []string{"R/RGB Mew"}, cards.Added)
-	assert.Equal(t, []string{`Mew: number "R/RGB" is listed more than once in this card list`}, cards.Failed)
+	assert.Empty(t, cards.Added)
+	assert.Empty(t, cards.Failed)
+	assert.Equal(t, 2, cards.Held)
 
 	set := setsByCode(t, db, game.ID)["SM-P"]
-	assert.Len(t, cardsOfSet(t, db, set.ID), 1)
+	assert.Len(t, cardsOfSet(t, db, set.ID), 0)
 }
 
-func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsAHeldOne(t *testing.T) {
+func TestIngester_Apply_HoldsReusedTextNumbersWithoutChangingLegacyCard(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	game := seedCardGame(t, db)
@@ -563,19 +569,19 @@ func TestIngester_Apply_FailsASecondCardWhoseTextNumberRepeatsAHeldOne(t *testin
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "R/RGB", "")
 
-	// The first entry is held and the second fails, so no card page is fetched.
+	// Both records wait for review; the existing Card remains usable.
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb-twice.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
 
 	cards := report.Cards[0]
-	assert.Equal(t, 1, cards.Held)
-	assert.Equal(t, []string{`Mew: number "R/RGB" is listed more than once in this card list`}, cards.Failed)
+	assert.Equal(t, 2, cards.Held)
+	assert.Empty(t, cards.Failed)
 	assert.Empty(t, cards.Added)
 }
 
@@ -591,7 +597,7 @@ func TestIngester_Apply_FailsACardWhoseNumberHasNoDigitsAndNoTextHead(t *testing
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(list, nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -608,6 +614,8 @@ func TestIngester_Apply_PadsANumericCardToTheSetsWidthAndStoresATextIDWhole(t *t
 	locale := seedLocale(t, db)
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "100", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
@@ -615,7 +623,7 @@ func TestIngester_Apply_PadsANumericCardToTheSetsWidthAndStoresATextIDWhole(t *t
 	pages.EXPECT().Fetch(mock.Anything, oddishURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -637,13 +645,15 @@ func TestIngester_Apply_AddsATextIDWhoseCaseDiffersFromAHeldOne(t *testing.T) {
 	locale := seedLocale(t, db)
 	set := seedSet(t, db, game.ID, locale.ID, "SM-P")
 	seedCard(t, db, game.ID, set.ID, "r/rgb", "")
+	// This fixture tests same-source numbering, not cross-source admission.
+	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Updates(map[string]any{"created_by": entity.SourceTCGCollector, "updated_by": entity.SourceTCGCollector}).Error)
 
 	pages := mocks.NewMockPageSource(t)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}), nil)
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
@@ -670,7 +680,7 @@ func TestIngester_DryRun_ListsACardWhoseNumberHasNoDigitsInAnExistingSetAndWrite
 	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(fixtureBytes(t, "card-list-mew-rgb.html"), nil)
 	pages.EXPECT().Fetch(mock.Anything, mewRGBURL).Return(fixtureBytes(t, "card-pokemon-mega-venusaur.html"), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{})
 	require.NoError(t, err)

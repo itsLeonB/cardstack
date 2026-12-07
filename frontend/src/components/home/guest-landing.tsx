@@ -38,7 +38,7 @@ export function GuestLanding() {
             </p>
           }
         />
-        <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex flex-col flex-wrap gap-3 sm:flex-row">
           <Button size="lg" render={<Link to="/auth/register" />}>
             Create account
           </Button>

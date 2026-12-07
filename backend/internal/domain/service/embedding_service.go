@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/embedding"
@@ -89,7 +92,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 			}
 			input, err := s.embedder.Prepare(ctx, images)
 			if err != nil {
-				return err
+				return &apperr.CatalogPartialError{Err: err}
 			}
 			record.InputName = input
 			claimed, err := s.repo.ClaimIntent(ctx, &record, prepared)
@@ -109,7 +112,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 					cause = failure.Cause
 				}
 				logger.Errorf("embedding batch %s: creation failed or returned no job ID: %v", record.ID, cause)
-				return ungerr.Unknown("Embedding acceptance is unknown or rejected. Manual Restart may create another billable job; known jobs will be reused.")
+				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding acceptance is unknown or rejected. Manual Restart may create another billable job; known jobs will be reused.")}
 			}
 			record.JobName, record.State = job, entity.EmbeddingBatchSubmitted
 			if err := s.repo.SaveIntent(ctx, record); err != nil {

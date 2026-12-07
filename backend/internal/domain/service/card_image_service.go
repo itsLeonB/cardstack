@@ -2,11 +2,17 @@ package service
 
 import (
 	"context"
+	"errors"
+
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 )
 
@@ -15,17 +21,28 @@ type CardImageService interface {
 	Refresh(context.Context, dto.CardImageRefresh) (dto.CardImageResult, error)
 }
 type cardImageService struct {
-	tx    crud.Transactor
-	cards crud.Repository[entity.Card]
-	host  CardImageHost
+	tx      crud.Transactor
+	cards   crud.Repository[entity.Card]
+	host    CardImageHost
+	sources repository.CardSourceRepository
 }
 
-func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost) CardImageService {
-	return &cardImageService{tx, cards, host}
+func NewCardImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost, sources repository.CardSourceRepository) CardImageService {
+	return &cardImageService{tx, cards, host, sources}
 }
 func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh) (dto.CardImageResult, error) {
 	if req.CardID == uuid.Nil {
 		return dto.CardImageResult{State: "skipped", Warning: "Card is no longer available."}, nil
+	}
+	records, err := s.sources.ListForCard(ctx, req.CardID)
+	if err != nil {
+		return dto.CardImageResult{}, err
+	}
+	// Admin image maintenance is independent of routine source eligibility.
+	for _, record := range records {
+		if record.RoutineWork() == "final" && !record.Card.ImageUploadPending && record.Card.UpdatedBy != entity.SourceAdmin {
+			return dto.CardImageResult{State: "skipped", Warning: "Final Card; saved validation and hosting proof reused.", ImageVersion: record.Card.ImageVersion}, nil
+		}
 	}
 	spec := crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: req.CardID}}}
 	card, err := s.cards.FindFirst(ctx, spec)
@@ -60,7 +77,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		}
 	}
 	out := dto.CardImageResult{State: "skipped", Warning: "Upstream content is unchanged.", ImageVersion: card.ImageVersion, UpstreamVersion: card.UpstreamImageVersion}
-	if card.IsZero() || card.SourceImageURL == "" {
+	if card.IsZero() {
 		out.Warning = "Card or upstream image is no longer available."
 		return out, nil
 	}
@@ -68,9 +85,29 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		out.State, out.Warning = "warning", "Admin image upload is pending; the current image was preserved."
 		return out, nil
 	}
-	image, err := s.host.FetchCardImage(ctx, card)
+	records, err = s.sources.FindAll(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{CardID: &card.ID}})
 	if err != nil {
 		return out, err
+	}
+	if len(records) > 0 {
+		return s.refreshSources(ctx, dto.CardSourceImagesRefresh{Card: card, Records: records, Source: req.Source})
+	}
+	if card.SourceImageURL == "" {
+		out.MissingImage = card.ImageKey == ""
+		if out.MissingImage {
+			out.State, out.Warning = "warning", "No upstream or hosted image is available."
+		}
+		return out, nil
+	}
+	image, err := s.host.FetchCardImage(ctx, card)
+	if err != nil {
+		var imageErr *objectstore.ImageError
+		if errors.As(err, &imageErr) && imageErr.Permanent {
+			out.State, out.Warning = "warning", "No usable upstream image; the current image was preserved."
+			out.MissingImage = true
+			return out, nil
+		}
+		return out, &apperr.CatalogPartialError{Err: err}
 	}
 	out.UpstreamVersion = image.Version
 	var observed entity.Card
@@ -109,7 +146,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 	}
 	// Immutable keys keep a delayed PUT from changing either an Admin or source photo.
 	if err := s.host.StoreCardImage(ctx, image); err != nil {
-		return out, err
+		return out, &apperr.CatalogPartialError{Err: err}
 	}
 	err = s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		current, err := s.cards.FindFirst(ctx, spec)

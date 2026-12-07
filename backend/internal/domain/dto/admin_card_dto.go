@@ -60,8 +60,9 @@ type CardImageUpload struct {
 	ExpiresAt   time.Time `json:"expiresAt"`
 }
 
-// CardLookup names the Card an Admin looks up by its set and collector number.
+// CardLookup selects a Card by ID or an unambiguous set and collector number.
 type CardLookup struct {
+	ID             uuid.UUID
 	ExpansionSetID uuid.UUID
 	LocalID        string
 }

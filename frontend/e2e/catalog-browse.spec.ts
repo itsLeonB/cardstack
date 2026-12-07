@@ -1,4 +1,5 @@
 import { test, expect } from "playwright/test"
+import { waitForAppReady } from "./support/clerk-auth"
 
 // Exercises /catalog against the seeded e2e fixture (see
 // backend/internal/adapters/db/postgres/testdata/e2e_seed.sql): a grouped
@@ -9,6 +10,7 @@ test.describe("Catalog browse", () => {
     page,
   }) => {
     await page.goto("/catalog")
+    await waitForAppReady(page)
 
     await expect(
       page.getByRole("heading", { name: "Test Series Alpha", level: 2 })
@@ -36,7 +38,19 @@ test.describe("Catalog browse", () => {
   test("lists an Ungrouped Expansion Set and drills into its card", async ({
     page,
   }) => {
+    // Clerk startup can exceed the catalog assertion timeout on a cold load.
+    await page.route(
+      (url) =>
+        url.hostname.endsWith(".clerk.accounts.dev") &&
+        url.pathname === "/v1/client",
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 6_000))
+        await route.continue()
+      },
+      { times: 1 }
+    )
     await page.goto("/catalog")
+    await waitForAppReady(page)
 
     await expect(
       page.getByRole("heading", { name: "Ungrouped Expansion Sets", level: 2 })

@@ -2,6 +2,7 @@ package pokemonasia
 
 import (
 	"context"
+
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -9,11 +10,14 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
@@ -131,7 +135,11 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", &objectstore.ImageError{Message: fmt.Sprintf("unexpected status %d for image", resp.StatusCode), Permanent: resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
+		state := ""
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+			state = "missing"
+		}
+		return nil, "", &objectstore.ImageError{State: state, Message: fmt.Sprintf("unexpected status %d for image", resp.StatusCode), Permanent: resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	if resp.ContentLength > maxImageBytes {
 		return nil, "", &objectstore.ImageError{Message: "image exceeds the size limit", Permanent: true}
@@ -147,7 +155,7 @@ func (c *client) fetchFrom(ctx context.Context, rawURL, scheme, host string, hc 
 
 	contentType := http.DetectContentType(body)
 	if !allowedImageTypes[contentType] {
-		return nil, "", &objectstore.ImageError{Message: "content is not a supported image", Permanent: true}
+		return nil, "", &objectstore.ImageError{Message: "content is not a supported image", Permanent: true, State: "invalid"}
 	}
 	return body, contentType, nil
 }
@@ -159,50 +167,62 @@ func (in *Ingester) hostImage(ctx context.Context, fetch imageFetcher, key, sour
 	}
 	body, contentType, err := fetch(ctx, sourceURL)
 	if err != nil {
-		return fmt.Errorf("downloading %s: %w", sourceURL, err)
+		return &apperr.CatalogPartialError{Err: fmt.Errorf("downloading %s: %w", sourceURL, err)}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := in.store.Put(ctx, key, contentType, body); err != nil {
-		return fmt.Errorf("uploading %s: %w", key, err)
+		return &apperr.CatalogPartialError{Err: fmt.Errorf("uploading %s: %w", key, err)}
 	}
 	in.imagesHosted.Add(1)
 	return nil
 }
 
-// hostCardImage hosts card's image unless it is already hosted, has no source
-// address, or hosting is off. A failure is recorded and swallowed: the key
-// stays empty so the API serves no image and a later run retries.
-func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansionCode, siteCardID string) {
+// A source filter keeps manual ingestion source-limited; catalog hosting can use all confirmed links.
+// Failures preserve the working image and remain in the ingestion summary.
+func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansionCode, siteCardID, source string) {
 	if in.store == nil {
 		return
 	}
+	db, err := in.cards.GetGormInstance(ctx)
+	if err != nil {
+		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID, Stage: "hosting card image", Err: err})
+		return
+	}
 	row, err := in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: card.ID}}})
-	if err == nil && !row.IsZero() && row.ImageKey == "" && row.UpdatedBy != entity.SourceAdmin {
-		_, err = service.NewCardImageService(in.transactor, in.cards, in).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID})
+	if err == nil && !row.IsZero() && row.UpdatedBy != entity.SourceAdmin {
+		_, err = service.NewCardImageService(in.transactor, in.cards, in, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db))).Refresh(ctx, dto.CardImageRefresh{CardID: row.ID, Source: source})
 	}
 	if err != nil {
 		in.recordImageFailure(ctx, IngestFailure{ExpansionCode: expansionCode, CardID: siteCardID, Stage: "hosting card image", Err: err})
 	}
 }
 
-// FetchCardImage shares source validation with manual and durable hosting.
+// NewCardImageReader uses the same host allowlists and placeholder checks as hosting.
+func NewCardImageReader() service.CardImageReader { return newClient() }
+
 func (in *Ingester) FetchCardImage(ctx context.Context, card entity.Card) (dto.SourceCardImage, error) {
-	if in.store == nil {
-		return dto.SourceCardImage{}, ungerr.Unknownf("image store is not configured")
-	}
+	return in.client.FetchCardImage(ctx, card)
+}
+
+func (c *client) FetchCardImage(ctx context.Context, card entity.Card) (dto.SourceCardImage, error) {
 	// The upstream address, not Admin metadata ownership, selects its allow-listed host.
-	fetch := in.client.fetchImage
+	fetch := c.fetchImage
+	source := entity.SourcePokemonAsia
 	if u, err := url.Parse(card.SourceImageURL); err == nil && strings.EqualFold(u.Host, logoHost) {
-		fetch = in.client.fetchTCGCollector
+		fetch = c.fetchTCGCollector
+		source = entity.SourceTCGCollector
 	}
 	body, contentType, err := fetch(ctx, card.SourceImageURL)
 	if err != nil {
 		return dto.SourceCardImage{}, err
 	}
+	if err := validateCardImage(body, card.SourceImageURL); err != nil {
+		return dto.SourceCardImage{}, err
+	}
 	version := fmt.Sprintf("%x", sha256.Sum256(body))
-	return dto.SourceCardImage{Body: body, ContentType: contentType, Version: version, Key: cardImageKey(card.ID) + "/" + version}, nil
+	return dto.SourceCardImage{Source: source, Body: body, ContentType: contentType, Version: version, Key: cardImageKey(card.ID) + "/" + version}, nil
 }
 
 func (in *Ingester) StoreCardImage(ctx context.Context, image dto.SourceCardImage) error {

@@ -113,11 +113,11 @@ describe("CardHoldings", () => {
     setup(
       { isAuthenticated: false },
       { isPending: true, isError: false, data: undefined },
-      "/catalog/cards/s1/001"
+      "/catalog/cards/card-1"
     )
     expect(
       screen.getByRole("link", { name: "Sign in" }).getAttribute("href")
-    ).toBe("/auth/login?redirect=%2Fcatalog%2Fcards%2Fs1%2F001")
+    ).toBe("/auth/login?redirect=%2Fcatalog%2Fcards%2Fcard-1")
   })
 
   it("prompts sign-in and does not enable the holdings query when signed out", () => {

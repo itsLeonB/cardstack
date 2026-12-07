@@ -14,7 +14,7 @@ function ExpansionSetsPage() {
     <PageContainer>
       <PageHeader
         title="Expansion Sets"
-        description="Create an Expansion Set, or pick one to edit it."
+        description="Create an Expansion Set, or pick one to edit it and inspect pending Card Match Reviews."
       />
       <section aria-labelledby="expansion-set-heading" className="max-w-xl">
         <h2 id="expansion-set-heading" className="mb-4 text-lg font-medium">

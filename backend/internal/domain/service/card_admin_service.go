@@ -187,6 +187,13 @@ func tagsOf(tags []string) datatypes.JSONSlice[string] {
 }
 
 func (s *cardAdminService) GetCard(ctx context.Context, req dto.CardLookup) (dto.AdminCard, error) {
+	if req.ID != uuid.Nil {
+		card, err := s.getCard(ctx, req.ID, false)
+		if err != nil {
+			return dto.AdminCard{}, err
+		}
+		return mapper.ToAdminCard(s.images, card), nil
+	}
 	// A zero field would drop out of the Model below and widen the match.
 	if req.ExpansionSetID == uuid.Nil || req.LocalID == "" {
 		return dto.AdminCard{}, ungerr.NotFoundError(adminCardNotFoundMsg)

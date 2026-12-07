@@ -3,13 +3,17 @@ package tcgcollector
 import (
 	"bytes"
 	"context"
+
 	"fmt"
 	"strings"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
@@ -62,6 +66,7 @@ type SetCards struct {
 
 // cardListing is one card on a set's card list page.
 type cardListing struct {
+	ReusedNumber   bool
 	TCGCollectorID string
 	Name           string
 	// Number is as printed: "119/126", "001/SM-P" or "No. 201".
@@ -416,6 +421,30 @@ func (in *Ingester) setCards(
 		}
 	}
 
+	known := map[string]dto.CardSourceRecord{}
+	upstreamIDs := make([]string, 0, len(listed))
+	for _, card := range listed {
+		upstreamIDs = append(upstreamIDs, card.TCGCollectorID)
+	}
+	if matched || len(upstreamIDs) > 0 {
+		records, err := in.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID, Routine: true, Source: entity.SourceTCGCollector, UpstreamIDs: upstreamIDs})
+		if err != nil {
+			return SetCards{}, err
+		}
+		seen := map[string]bool{}
+		for _, card := range listed {
+			seen[card.TCGCollectorID] = true
+		}
+		for _, record := range records {
+			if record.Source != entity.SourceTCGCollector {
+				continue
+			}
+			known[record.UpstreamID] = record
+			if !seen[record.UpstreamID] && record.ExpansionSetID == set.ID && record.Work == "unfinished" {
+				listed = append(listed, cardListing{TCGCollectorID: record.UpstreamID, Number: record.Number, PageURL: record.ReferenceURL, ImageURL: record.ImageURL})
+			}
+		}
+	}
 	held := map[int]bool{}
 	localIDs := map[string]bool{}
 	for _, card := range existing {
@@ -434,12 +463,35 @@ func (in *Ingester) setCards(
 	var observed []cardListing
 	seenNumbers := map[int]bool{}
 	seenText := map[string]bool{}
+	// Distinct upstream records sharing a number must all wait; listing order proves nothing.
+	numberIDs := map[string]map[string]bool{}
 	for _, card := range listed {
-		if matched {
-			if _, err := collectorLocalID(set, existing, card); err != nil {
-				result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", card.Name, err))
-				continue
-			}
+		key := catalogidentity.CardNumberKey(card.Number)
+		if numberIDs[key] == nil {
+			numberIDs[key] = map[string]bool{}
+		}
+		numberIDs[key][card.TCGCollectorID] = true
+	}
+	for _, card := range listed {
+		key := catalogidentity.CardNumberKey(card.Number)
+		record, knownSource := known[card.TCGCollectorID]
+		if knownSource && (record.ExpansionSetID != set.ID || catalogidentity.CardNumberKey(record.Number) != key) {
+			card.ReusedNumber = len(numberIDs[key]) > 1
+			observed = append(observed, card)
+			result.Held++
+			continue
+		}
+		if knownSource && record.Work != "unfinished" {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: %s", card.TCGCollectorID, record.Work))
+			continue
+		}
+		retryMetadata := knownSource && record.Reason == "metadata-unavailable"
+		approvedMetadata := retryMetadata && (record.Decision == "same" || record.Decision == "different")
+		card.ReusedNumber = len(numberIDs[key]) > 1
+		if card.ReusedNumber && !approvedMetadata {
+			observed = append(observed, card)
+			result.Held++
+			continue
 		}
 		number, ok := cardNumber(card.Number)
 		text, isText := textCardID(card.Number)
@@ -449,23 +501,25 @@ func (in *Ingester) setCards(
 		}
 		// The skips come before the held check, so a Card skipped for its kind
 		// counts as Skipped even when its number is held.
-		if !newSet && isBasicEnergy(card.Name) {
+		if !newSet && isBasicEnergy(card.Name) && !approvedMetadata {
+			observed = append(observed, card)
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: basic energy in a set that exists", card.Name))
 			continue
 		}
-		if !newSet && card.Name == victorySymbol && (localIDs[listing.Code] || localIDs[set.Code]) {
+		if !newSet && card.Name == victorySymbol && (localIDs[listing.Code] || localIDs[set.Code]) && !approvedMetadata {
+			observed = append(observed, card)
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: the set already has a card with ID %s", card.Name, listing.Code))
 			continue
 		}
 		// The integer held map cannot hold a text ID, so it is matched against the
 		// set's local IDs instead.
 		if isText {
-			if seenText[text] {
+			if seenText[text] && !approvedMetadata {
 				result.Failed = append(result.Failed, fmt.Sprintf("%s: number %q is listed more than once in this card list", card.Name, card.Number))
 				continue
 			}
 			seenText[text] = true
-			if localIDs[text] {
+			if localIDs[text] && !retryMetadata {
 				observed = append(observed, card)
 				result.Held++
 				continue
@@ -473,12 +527,12 @@ func (in *Ingester) setCards(
 			todo = append(todo, wanted{listing: card, localID: text})
 			continue
 		}
-		if seenNumbers[number] {
+		if seenNumbers[number] && !approvedMetadata {
 			result.Held++
 			continue
 		}
 		seenNumbers[number] = true
-		if held[number] {
+		if held[number] && !retryMetadata {
 			observed = append(observed, card)
 			result.Held++
 			continue
@@ -501,6 +555,9 @@ func (in *Ingester) setCards(
 		label := fmt.Sprintf("%s %s", item.localID, item.listing.Name)
 		card, err := in.newCard(ctx, item.localID, item.listing, run)
 		if err != nil {
+			if in.discovering && !apperr.IsCatalogPartial(err) {
+				return result, err
+			}
 			result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", label, err))
 			continue
 		}
@@ -533,7 +590,7 @@ func (in *Ingester) setCards(
 			if err != nil {
 				return err
 			}
-			if state == "skipped" {
+			if state != "success" {
 				result.Held++
 				continue
 			}
@@ -559,7 +616,7 @@ func (in *Ingester) newCard(
 ) (entity.Card, error) {
 	page, err := in.pages.Fetch(ctx, listing.PageURL)
 	if err != nil {
-		return entity.Card{}, err
+		return entity.Card{}, &apperr.CatalogPartialError{Err: err}
 	}
 	return in.cardFromPage(ctx, localID, listing, run, page)
 }
@@ -567,7 +624,7 @@ func (in *Ingester) newCard(
 func (in *Ingester) cardFromPage(ctx context.Context, localID string, listing cardListing, run setRun, page []byte) (entity.Card, error) {
 	detail, err := parseCardPage(page)
 	if err != nil {
-		return entity.Card{}, err
+		return entity.Card{}, &apperr.CatalogPartialError{Err: err}
 	}
 	rarityID, err := in.rarityFor(ctx, run, detail.Rarity)
 	if err != nil {

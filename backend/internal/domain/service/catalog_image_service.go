@@ -2,11 +2,15 @@ package service
 
 import (
 	"context"
+
 	"errors"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
 )
 
@@ -16,37 +20,59 @@ type CardImageHost interface {
 	StoreCardImage(context.Context, dto.SourceCardImage) error
 }
 
-type CatalogImageService struct {
-	tx    crud.Transactor
-	cards crud.Repository[entity.Card]
-	host  CardImageHost
+// CardImageReader validates source images without hosting them.
+type CardImageReader interface {
+	FetchCardImage(context.Context, entity.Card) (dto.SourceCardImage, error)
 }
 
-func NewCatalogImageService(tx crud.Transactor, cards crud.Repository[entity.Card], host CardImageHost) *CatalogImageService {
-	return &CatalogImageService{tx, cards, host}
+type CatalogImageService struct {
+	tx      crud.Transactor
+	cards   repository.CardRepository
+	host    CardImageHost
+	sources repository.CardSourceRepository
+}
+
+func NewCatalogImageService(tx crud.Transactor, cards repository.CardRepository, host CardImageHost, sources repository.CardSourceRepository) *CatalogImageService {
+	return &CatalogImageService{tx, cards, host, sources}
 }
 
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
-	cards, err := s.cards.FindAll(ctx, crud.Specification[entity.Card]{})
-	if err != nil {
-		return err
+	_, err := s.Repair(ctx, dto.CatalogImagesRepair{})
+	return err
+}
+
+func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesRepair) (dto.CatalogImageRepairs, error) {
+	var repaired dto.CatalogImageRepairs
+	cards := req.Cards
+	if cards == nil {
+		var err error
+		cards, err = s.cards.ListImageIDs(ctx)
+		if err != nil {
+			return repaired, err
+		}
 	}
 	var failures error
 	for i, card := range cards {
 		if err := ctx.Err(); err != nil {
-			return err
+			return repaired, err
 		}
-		if card.SourceImageURL == "" {
-			continue
+		result, err := NewCardImageService(s.tx, s.cards, s.host, s.sources).Refresh(ctx, dto.CardImageRefresh{CardID: card.ID})
+		if result.State == "success" {
+			repaired.Repaired++
 		}
-		result, err := NewCardImageService(s.tx, s.cards, s.host).Refresh(ctx, dto.CardImageRefresh{CardID: card.ID})
+		if result.MissingImage {
+			repaired.MissingLegacy++
+		}
 		if err != nil {
+			if !apperr.IsCatalogPartial(err) {
+				return repaired, errors.Join(failures, err)
+			}
 			failures = errors.Join(failures, err)
 			logger.Errorf("[%d/%d] card image failed", i+1, len(cards))
 			continue
 		}
 		logger.Infof("[%d/%d] Card %s: %s", i+1, len(cards), card.ID, result.State)
 	}
-	return failures
+	return repaired, failures
 }

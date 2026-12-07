@@ -28,6 +28,16 @@ const run = {
   state: "active",
   step: "host-images",
   error: "",
+  outcomes: {
+    missingImages: 0,
+    hostingOnly: 0,
+    retryableErrors: 0,
+    imageRepairs: 0,
+    metadataTakeovers: 0,
+    newCards: 0,
+    skipped: 0,
+    pendingReview: 0,
+  },
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 }
@@ -97,7 +107,7 @@ it("starts a run and opens its saved link", async () => {
   )
   expect(posts).toEqual(["/admin/catalog-runs"])
   expect((await screen.findByRole("status")).textContent).toContain(
-    "Ingest Pokémon Asia"
+    "Repair and discover Cards"
   )
   expect(
     screen.getByRole("button", { name: "Start" }).hasAttribute("disabled")
@@ -136,11 +146,36 @@ it.each(["failed", "active", "pending"])(
   }
 )
 
-it("does not offer Restart for a finished run", async () => {
-  current = { active: null, selected: { ...run, state: "success" } }
+it("shows saved outcomes without offering Restart for a finished run", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "success",
+      outcomes: {
+        missingImages: 2,
+        hostingOnly: 1,
+        retryableErrors: 0,
+        imageRepairs: 2,
+        metadataTakeovers: 1,
+        newCards: 3,
+        skipped: 4,
+        pendingReview: 1,
+      },
+    },
+  }
   renderAdminAt(`/catalog-workflow?run=${runID}`)
   expect((await screen.findByRole("status")).textContent).toContain("success")
   expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
+  const outcomes = screen.getByRole("region", { name: "Ingestion outcomes" })
+  expect(outcomes.textContent).toContain("Missing source images: 2")
+  expect(outcomes.textContent).toContain("Hosting only: 1")
+  expect(outcomes.textContent).toContain("Retryable error groups: 0")
+  expect(outcomes.textContent).toContain("Image repairs: 2")
+  expect(outcomes.textContent).toContain("Metadata takeovers: 1")
+  expect(outcomes.textContent).toContain("New Cards: 3")
+  expect(outcomes.textContent).toContain("Skipped source records: 4")
+  expect(outcomes.textContent).toContain("Pending review: 1")
 })
 
 it("shows a load error with one manual retry", async () => {

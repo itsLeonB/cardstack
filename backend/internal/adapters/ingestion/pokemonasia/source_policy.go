@@ -2,7 +2,8 @@ package pokemonasia
 
 import (
 	"context"
-	"strings"
+
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
@@ -64,67 +65,12 @@ func (in *Ingester) saveExpansionSet(ctx context.Context, gameID, localeID, seri
 	return saved, state, err
 }
 
-func (in *Ingester) saveCard(ctx context.Context, card entity.Card) (entity.Card, string, error) {
-	var saved entity.Card
-	state := "success"
-	if card.ExpansionSetID == uuid.Nil || card.LocalID == "" {
-		return saved, state, ungerr.ValidationError("Asia Card needs a set and number")
+func (in *Ingester) saveCard(ctx context.Context, card entity.Card, observation dto.CardSourceObservation) (entity.Card, string, error) {
+	observation.Source = entity.SourcePokemonAsia
+	imageSource := ""
+	if !in.discovering {
+		imageSource = entity.SourcePokemonAsia
 	}
-	err := in.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
-		set, err := in.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: card.ExpansionSetID}}, ForUpdate: true})
-		if err != nil {
-			return err
-		}
-		if set.IsZero() {
-			return ungerr.NotFoundError("Asia set not found")
-		}
-		cards, err := in.cards.ListIdentitiesInSet(ctx, card.ExpansionSetID, true)
-		if err != nil {
-			return err
-		}
-		number, numeric := catalogidentity.NumericCardID(card.LocalID)
-		for _, existing := range cards {
-			candidate, ok := catalogidentity.NumericCardID(existing.LocalID)
-			matches := existing.LocalID == card.LocalID || (numeric && ok && candidate == number)
-			if matches {
-				if !saved.IsZero() {
-					return &identityConflict{}
-				}
-				saved = existing
-				continue
-			}
-			head, _, slash := strings.Cut(existing.LocalID, "/")
-			if slash && head == card.LocalID {
-				return &identityConflict{}
-			}
-			// Asia type/set codes cannot identify the Collector's numbered special Cards.
-			if !numeric && ok && existing.CreatedBy == entity.SourceTCGCollector && (card.Category == categoryEnergi || catalogidentity.SetCode(card.LocalID) == catalogidentity.SetCode(set.Code)) {
-				return &identityConflict{}
-			}
-		}
-		if saved.IsZero() {
-			saved, err = in.cards.Insert(ctx, card)
-			return err
-		}
-		saved, err = in.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: saved.ID}}, ForUpdate: true})
-		if err != nil {
-			return err
-		}
-		saved.SourceImageURL = card.SourceImageURL
-		if saved.UpdatedBy == entity.SourceTCGCollector {
-			saved.Name = card.Name
-			saved.Category = card.Category
-			saved.Illustrator = card.Illustrator
-			saved.Tags = card.Tags
-			saved.RarityID = card.RarityID
-			saved.Attributes = card.Attributes
-			saved.Raw = card.Raw
-			saved.UpdatedBy = entity.SourcePokemonAsia
-		} else {
-			state = "skipped"
-		}
-		saved, err = in.cards.Update(ctx, saved)
-		return err
-	})
-	return saved, state, err
+	result, err := in.identity.Save(ctx, dto.IngestCardRequest{Card: card, Observation: observation, ImageSource: imageSource})
+	return result.Card, result.State, err
 }

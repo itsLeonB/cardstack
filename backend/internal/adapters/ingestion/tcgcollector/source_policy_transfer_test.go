@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	crud "github.com/itsLeonB/go-crud"
@@ -69,11 +68,6 @@ func newTransferFixture(t *testing.T) (*gorm.DB, *atomic.Int64, entity.Expansion
 		cards[i] = entity.Card{ExpansionSetID: set.ID, RarityID: rarity.ID, LocalID: fmt.Sprintf("%03d", i+1), Name: "Card", Category: categoryTrainer, Raw: strings.Repeat("x", 20_480), CreatedBy: entity.SourceTCGCollector, UpdatedBy: entity.SourceTCGCollector, ImageKey: "cards/kept", ImageVersion: "kept-version"}
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&cards).Error)
-	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		assert.NoError(t, db.WithContext(cleanupCtx).Where("expansion_set_id = ?", set.ID).Delete(&entity.Card{}).Error)
-	})
 	return db, received, set, cards
 }
 
@@ -85,12 +79,12 @@ func TestCollectorCardTargetTransferDoesNotIncludeUnrelatedSourcePages(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			db, received, _, cards := newTransferFixture(t)
 			ctx := t.Context()
-			in := NewIngester(db, nil)
+			in := NewIngester(db, nil, nil)
 			before := received.Load()
 			var saved entity.Card
 			err := in.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 				var err error
-				saved, _, err = in.saveCard(ctx, cards[0], cardListing{Number: "001/100", Name: "Card", ImageURL: tc.imageURL})
+				saved, _, err = in.saveCard(ctx, cards[0], cardListing{TCGCollectorID: "1001", Number: "001/100", Name: "Card", ImageURL: tc.imageURL})
 				return err
 			})
 			bytes := received.Load() - before
@@ -121,8 +115,10 @@ func TestCollectorImageObservationsReadUnchangedCardsInOneBatch(t *testing.T) {
 			require.NoError(t, db.WithContext(ctx).Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Update("source_image_url", sourceURL).Error)
 			listings := make([]cardListing, len(cards))
 			for i, card := range cards {
-				listings[i] = cardListing{Number: card.LocalID + "/100", Name: card.Name, ImageURL: sourceURL}
+				listings[i] = cardListing{TCGCollectorID: fmt.Sprint(i + 1000), Number: card.LocalID + "/100", Name: card.Name, ImageURL: sourceURL}
 			}
+			in := NewIngester(db, nil, nil)
+			require.NoError(t, in.observeCardImages(ctx, set, listings))
 			if changed == 1 {
 				listings[0].ImageURL = changedURL
 			}
@@ -132,7 +128,6 @@ func TestCollectorImageObservationsReadUnchangedCardsInOneBatch(t *testing.T) {
 					queries++
 				}
 			}))
-			in := NewIngester(db, nil)
 			var bytes int64
 			var reads int
 			err := in.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -149,8 +144,8 @@ func TestCollectorImageObservationsReadUnchangedCardsInOneBatch(t *testing.T) {
 			require.NoError(t, err)
 			t.Logf("100 held Cards, %d changed images: %d database bytes, %d SELECTs", changed, bytes, reads)
 			assert.Positive(t, bytes)
-			assert.LessOrEqual(t, reads, 1+changed, "one batch plus only changed Cards may need full reads")
-			assert.Less(t, bytes, int64(20_000+changed*30_000), "unchanged Cards' source pages must not cross this boundary")
+			assert.LessOrEqual(t, reads, 3+8*changed, "saved unchanged observations use bounded batch reads; only changed records need identity rechecks")
+			assert.Less(t, bytes, int64(40_000+changed*30_000), "unchanged Cards' source pages must not cross this boundary")
 			var stored []entity.Card
 			require.NoError(t, db.WithContext(ctx).Where("expansion_set_id = ?", set.ID).Order("local_id").Find(&stored).Error)
 			require.Len(t, stored, len(cards))

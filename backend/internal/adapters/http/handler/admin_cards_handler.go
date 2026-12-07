@@ -14,11 +14,12 @@ import (
 // (docs/adr/0019). Like AdminHandler's, they are mounted behind
 // authpkg.AdminOnly.
 type AdminCardsHandler struct {
-	cards service.CardAdminService
+	cards  service.CardAdminService
+	merges service.CardMergeService
 }
 
-func NewAdminCardsHandler(cards service.CardAdminService) *AdminCardsHandler {
-	return &AdminCardsHandler{cards: cards}
+func NewAdminCardsHandler(cards service.CardAdminService, merges service.CardMergeService) *AdminCardsHandler {
+	return &AdminCardsHandler{cards: cards, merges: merges}
 }
 
 type createCardInput struct {
@@ -58,12 +59,11 @@ type cardImageConfirmInput struct {
 	ID uuid.UUID `path:"id" doc:"Card ID"`
 }
 
-// cardLookupInput names the Card by its set and collector number, the identity
-// the Admin enters it by, so a Card whose upload failed (and so is in no
-// catalog list) can still be found.
+// Admin lookup includes imageless Cards that public catalog lists omit.
 type cardLookupInput struct {
-	ExpansionSetID uuid.UUID `query:"expansionSetId" required:"true" doc:"The Expansion Set the Card belongs to."`
-	LocalID        string    `query:"localId" required:"true" minLength:"1" maxLength:"32" doc:"The Card's collector number within the set."`
+	ID             uuid.UUID `query:"cardId" doc:"The Card ID; takes precedence over set and number."`
+	ExpansionSetID uuid.UUID `query:"expansionSetId" doc:"The Expansion Set the Card belongs to; required for number lookup."`
+	LocalID        string    `query:"localId" minLength:"1" maxLength:"32" doc:"The Card's collector number; required unless cardId is supplied."`
 }
 
 type cardDeleteInput struct {
@@ -71,7 +71,7 @@ type cardDeleteInput struct {
 }
 
 func (h *AdminCardsHandler) getCard(ctx context.Context, in cardLookupInput) (dto.AdminCard, error) {
-	return h.cards.GetCard(ctx, dto.CardLookup{ExpansionSetID: in.ExpansionSetID, LocalID: in.LocalID})
+	return h.cards.GetCard(ctx, dto.CardLookup{ID: in.ID, ExpansionSetID: in.ExpansionSetID, LocalID: in.LocalID})
 }
 
 func (h *AdminCardsHandler) deleteCard(ctx context.Context, in cardDeleteInput) error {
@@ -101,15 +101,27 @@ func (h *AdminCardsHandler) confirmImage(ctx context.Context, in cardImageConfir
 	return h.cards.ConfirmImage(ctx, dto.CardImageConfirm{CardID: in.ID})
 }
 
+type cardMergePreviewInput struct{ Body dto.CardMergeRequest }
+type cardMergeConfirmInput struct{ Body dto.CardMergeConfirmation }
+
+func (h *AdminCardsHandler) previewMerge(ctx context.Context, in cardMergePreviewInput) (dto.CardMergePreview, error) {
+	return h.merges.Preview(ctx, in.Body)
+}
+func (h *AdminCardsHandler) confirmMerge(ctx context.Context, in cardMergeConfirmInput) (dto.CardMergeResult, error) {
+	return h.merges.Confirm(ctx, in.Body)
+}
+
 // Routes returns every route AdminCardsHandler exposes, for registration via
 // endpoint.RegisterAll.
 func (h *AdminCardsHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
+		endpoint.New(endpoint.Endpoint[cardMergePreviewInput, dto.CardMergePreview]{OperationID: "preview-card-merge", Method: http.MethodPost, Path: "/admin/cards/merge/preview", Summary: "Preview a same-print Card merge; show aggregate blockers and protected outcome", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.previewMerge}),
+		endpoint.New(endpoint.Endpoint[cardMergeConfirmInput, dto.CardMergeResult]{OperationID: "confirm-card-merge", Method: http.MethodPost, Path: "/admin/cards/merge/confirm", Summary: "Confirm the unchanged preview atomically; retain repair evidence without retired-ID resolution", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.confirmMerge}),
 		endpoint.New(endpoint.Endpoint[cardLookupInput, dto.AdminCard]{
 			OperationID: "get-admin-card",
 			Method:      http.MethodGet,
 			Path:        "/admin/cards",
-			Summary:     "Find the Card at an Expansion Set and collector number, including one with no image yet (404 if there is none)",
+			Summary:     "Find a Card by ID or an unambiguous set and number, including Cards without images (404 missing; 409 ambiguous)",
 			Tags:        []string{"admin"},
 			SuccessCode: http.StatusOK,
 			Secured:     true,

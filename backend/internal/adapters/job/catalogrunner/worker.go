@@ -2,10 +2,13 @@ package catalogrunner
 
 import (
 	"context"
+
 	"crypto/subtle"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -17,7 +20,10 @@ import (
 // Step uses the same operations as the manual commands, without item-progress tables.
 type Step struct {
 	Name string
-	Run  func(context.Context) error
+	// ResumeFrom accepts a saved checkpoint from before steps were combined.
+	ResumeFrom string
+	Run        func(context.Context) error
+	Ingest     func(context.Context) (entity.CatalogIngestionOutcomes, error)
 }
 
 type Worker struct {
@@ -85,7 +91,7 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 	}
 	start := -1
 	for i, step := range w.steps {
-		if step.Name == run.Step {
+		if step.Name == run.Step || (step.ResumeFrom != "" && step.ResumeFrom == run.Step) {
 			start = i
 			break
 		}
@@ -113,34 +119,62 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
+	failedStep := ""
 	for i := start; i < len(w.steps); i++ {
 		step := w.steps[i]
+		if failedStep == "" {
+			run.Step = step.Name
+		}
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
 		err := ctx.Err()
 		if err == nil {
-			err = step.Run(ctx)
+			if step.Ingest != nil {
+				run.Outcomes, err = step.Ingest(ctx)
+			} else {
+				err = step.Run(ctx)
+			}
 		}
 		if err == nil {
 			err = ctx.Err()
 		}
 		if err != nil {
-			logger.Errorf("catalog run %s failed at %s: %v", run.ID, step.Name, err)
-			run.State, run.SafeError = "failed", "Step failed or stopped. Check worker logs, then Restart this step."
-			if step.Name == "submit-embeddings" {
-				run.SafeError = "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
+			if step.Ingest == nil && apperr.IsCatalogPartial(err) {
+				run.Outcomes.RetryableErrors++
 			}
-			w.save(ctx, run)
-			return
-		}
-		if i+1 < len(w.steps) {
-			run.Step = w.steps[i+1].Name
+			logger.Errorf("catalog run %s failed at %s: %v", run.ID, step.Name, err)
+			if failedStep == "" {
+				failedStep = step.Name
+			}
+			run.Step = failedStep
+			if run.SafeError != "" {
+				run.SafeError += " "
+			}
+			if step.Name == "submit-embeddings" {
+				run.SafeError += "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
+			} else if apperr.IsCatalogPartial(err) {
+				run.SafeError += "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
+			} else {
+				run.SafeError += "Step failed or stopped. Check worker logs, then Restart this step."
+			}
+			if ctx.Err() != nil || !apperr.IsCatalogPartial(err) {
+				run.State = "failed"
+				w.save(ctx, run)
+				return
+			}
 		} else {
-			run.State = "success"
+			if failedStep == "" && i+1 < len(w.steps) {
+				run.Step = w.steps[i+1].Name
+			}
 		}
 		if !w.save(ctx, run) {
 			return
 		}
 	}
+	run.State = "success"
+	if failedStep != "" {
+		run.State, run.Step = "failed", failedStep
+	}
+	w.save(ctx, run)
 }
 
 func (w *Worker) save(ctx context.Context, run entity.CatalogRun) bool {

@@ -8,8 +8,8 @@
 -- Rows carry the Pokémon Asia Source, as the catalog rows they stand in for do
 -- (ADR-0021).
 --
--- Idempotent (ON CONFLICT DO NOTHING keyed by each table's natural key), so
--- it's safe to run more than once against the same database.
+-- Cards use fixed internal IDs; printed numbers are not unique (ADR-0030).
+-- Other rows use their natural keys, so repeated seeds add no duplicate rows.
 --
 -- Covers every catalog browse/search facet (ticket 05) plus the
 -- series-less Expansion Set fix: two Rarities, two Categories, a Tag,
@@ -66,36 +66,36 @@ ON CONFLICT (game_id, code) DO NOTHING;
 --   003 E2E Trainer Card  / Support  / Common / tags: []
 -- image_key is left empty on every fixture Card so the UI renders its
 -- name-placeholder fallback deterministically, with no network dependency.
-INSERT INTO cards (expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
-SELECT es.id, '001', 'E2E Sparky', 'Creature', 'E2E Illustrator', '["Basic"]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
+INSERT INTO cards (id, expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
+SELECT '00000000-0000-4000-8000-00000000e201'::uuid, es.id, '001', 'E2E Sparky', 'Creature', 'E2E Illustrator', '["Basic"]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
 FROM expansion_sets es
 JOIN games g ON g.id = es.game_id
 JOIN rarities r ON r.game_id = g.id AND r.code = 'C'
 WHERE g.slug = 'e2e-test-game' AND es.code = 'TSA'
-ON CONFLICT (expansion_set_id, local_id) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO cards (expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
-SELECT es.id, '002', 'E2E Boulder', 'Creature', 'E2E Illustrator', '["Evolved"]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
+INSERT INTO cards (id, expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
+SELECT '00000000-0000-4000-8000-00000000e202'::uuid, es.id, '002', 'E2E Boulder', 'Creature', 'E2E Illustrator', '["Evolved"]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
 FROM expansion_sets es
 JOIN games g ON g.id = es.game_id
 JOIN rarities r ON r.game_id = g.id AND r.code = 'R'
 WHERE g.slug = 'e2e-test-game' AND es.code = 'TSA'
-ON CONFLICT (expansion_set_id, local_id) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO cards (expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
-SELECT es.id, '003', 'E2E Trainer Card', 'Support', 'E2E Illustrator', '[]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
+INSERT INTO cards (id, expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
+SELECT '00000000-0000-4000-8000-00000000e203'::uuid, es.id, '003', 'E2E Trainer Card', 'Support', 'E2E Illustrator', '[]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
 FROM expansion_sets es
 JOIN games g ON g.id = es.game_id
 JOIN rarities r ON r.game_id = g.id AND r.code = 'C'
 WHERE g.slug = 'e2e-test-game' AND es.code = 'TSA'
-ON CONFLICT (expansion_set_id, local_id) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
 -- Card in the ungrouped set (TSU):
 --   001 E2E Orphan Card / Creature / Common / tags: [Basic]
-INSERT INTO cards (expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
-SELECT es.id, '001', 'E2E Orphan Card', 'Creature', 'E2E Illustrator', '["Basic"]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
+INSERT INTO cards (id, expansion_set_id, local_id, name, category, illustrator, tags, rarity_id, image_key, created_by, updated_by)
+SELECT '00000000-0000-4000-8000-00000000e204'::uuid, es.id, '001', 'E2E Orphan Card', 'Creature', 'E2E Illustrator', '["Basic"]'::jsonb, r.id, '', 'pokemon-asia', 'pokemon-asia'
 FROM expansion_sets es
 JOIN games g ON g.id = es.game_id
 JOIN rarities r ON r.game_id = g.id AND r.code = 'C'
 WHERE g.slug = 'e2e-test-game' AND es.code = 'TSU'
-ON CONFLICT (expansion_set_id, local_id) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;

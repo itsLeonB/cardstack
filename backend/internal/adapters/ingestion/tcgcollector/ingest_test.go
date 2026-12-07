@@ -140,7 +140,7 @@ func TestIngester_Run_ClassifiesSetsAndWritesNothing(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 
 	report, err := in.Run(ctx, Options{})
@@ -184,7 +184,7 @@ func TestIngester_Run_SetFilterSelectsByEitherCode(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 
 	report, err := in.Run(context.Background(), Options{SetCode: "SMP"})
@@ -203,7 +203,7 @@ func TestIngester_Run_UnseenGameListsEverySetAsNew(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = uniqueCode(t)
 
 	report, err := in.Run(context.Background(), Options{})
@@ -291,7 +291,7 @@ func TestIngester_Apply_CreatesMissingSetsUnpublished(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 
 	report, err := in.Run(ctx, Options{Apply: true})
@@ -349,7 +349,7 @@ func TestIngester_Apply_FillsEmptyLogosWithoutTouchingTheRow(t *testing.T) {
 		pageSet{code: "SV-P", logo: "https://static.example/sv-p.webp"},
 	), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 
 	_, err := in.Run(ctx, Options{Apply: true})
@@ -378,7 +378,7 @@ func TestIngester_Apply_RerunChangesNothing(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil).Times(2)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 
 	_, err := in.Run(ctx, Options{Apply: true})
@@ -410,7 +410,7 @@ func TestIngester_Apply_SetCodeCreatesOnlyThatSet(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = game.Slug
 
 	report, err := in.Run(context.Background(), Options{SetCode: "MA6", Apply: true})
@@ -429,7 +429,7 @@ func TestIngester_Apply_NeedsTheGame(t *testing.T) {
 	noCardLists(pages)
 	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(fixturePage(t), nil)
 
-	in := NewIngester(db, pages)
+	in := NewIngester(db, nil, pages)
 	in.gameSlug = uniqueCode(t)
 
 	_, err := in.Run(context.Background(), Options{Apply: true})

@@ -7,6 +7,7 @@ import {
   SIGNED_IN_TAG,
   signInAsTestUser,
   useSignedInSuite,
+  waitForAppReady,
 } from "./support/clerk-auth"
 
 // Stubs the catalog API with 300 generated cards (60 per page, so five pages)
@@ -431,6 +432,16 @@ test.describe("Catalog search grid", { tag: SIGNED_IN_TAG }, () => {
     expect(enteredGrid).toBe(true)
     expect(reachedLoadMore).toBe(true)
 
+    // Let the focus change render before checking that auto-loading stayed paused.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    await expect(loadMore).toBeFocused()
+    await expect(page.getByText("60 of 66 cards loaded")).toBeVisible()
+
     await page.keyboard.press("Tab")
     await expect(
       page.getByRole("contentinfo").getByRole("link").first()
@@ -501,6 +512,7 @@ test.describe("Expansion Set legacy link", () => {
   }) => {
     const requests = await stubCatalog(page)
     await page.goto("/catalog/sets/set-1?page=3")
+    await waitForAppReady(page)
 
     await expect(
       page.getByRole("heading", { name: "Test Set", level: 1 })
