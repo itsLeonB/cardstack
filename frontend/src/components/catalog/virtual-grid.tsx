@@ -168,13 +168,13 @@ export function VirtualGrid<T>({
   const anchor = useRef({ columns, card: 0 })
   const anchorFrame = useRef(0)
   const trackTopCard = useCallback(() => {
-    // The virtualizer's range can start with a row hidden by the sticky header.
+    if (anchor.current.columns !== columns) return
+    // Keep the rows and column count from the same render during a resize.
     const firstVisibleRow =
-      virtualizer
-        .getVirtualItems()
-        .find((row) => row.end > window.scrollY + HEADER_HEIGHT)?.index ?? 0
+      virtualRows.find((row) => row.end > window.scrollY + HEADER_HEIGHT)
+        ?.index ?? 0
     anchor.current.card = firstVisibleRow * columns
-  }, [columns, virtualizer])
+  }, [columns, virtualRows])
   // A small scroll can change the uncovered row without changing the virtual
   // range, so it need not cause a render.
   useEffect(() => {
