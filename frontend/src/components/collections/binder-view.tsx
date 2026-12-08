@@ -36,6 +36,8 @@ import { ScanThisPageButton } from "@/components/scan/scan-this-page-button"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
 import {
   listPageReviews,
+  PageReviewBlockedError,
+  withPageReviewLock,
   loadPageInsertion,
   savePageInsertion,
   recoverPageInsertion,
@@ -167,12 +169,20 @@ export function BinderView({
     setAddingPage(true)
     try {
       const resolved = outcome ?? insertion.outcome
-      setInsertion(await recoverPageInsertion(insertion, resolved))
+      setInsertion(
+        await withPageReviewLock(insertion, () =>
+          recoverPageInsertion(insertion, resolved)
+        )
+      )
       setLeafError(null)
       setReviewsVersion((version) => version + 1)
       void invalidatePendingReviews(queryClient)
-    } catch {
-      setLeafError("Could not recover pending scans. Try again.")
+    } catch (reason) {
+      setLeafError(
+        reason instanceof PageReviewBlockedError
+          ? reason.message
+          : "Could not recover pending scans. Try again."
+      )
     } finally {
       setAddingPage(false)
     }
@@ -282,6 +292,7 @@ export function BinderView({
   async function addPage(placement: "before" | "after") {
     if (
       !binderPage ||
+      !userId ||
       addingPage ||
       reviewsBlocked ||
       queryClient.isMutating(slotWriteFilter) > 0
@@ -290,55 +301,65 @@ export function BinderView({
     setAddingPage(true)
     setLeafError(null)
     const boundary = binderPage.page + (placement === "after" ? 1 : 0)
-    const scope = userId === undefined ? undefined : { userId, collectionId }
+    const scope = { userId, collectionId }
     let saved = false
     let prepared: PageInsertion | undefined
     try {
-      // Without IndexedDB, scanning keeps no stored reviews to move.
-      const reviews =
-        scope && globalThis.indexedDB
-          ? await listPageReviews(scope.userId, collectionId)
-          : []
-      if (scope && globalThis.indexedDB) {
-        prepared = {
-          ...scope,
-          page: 0,
-          boundary,
-          operationId: crypto.randomUUID(),
-          outcome: "unknown",
-        }
-        await savePageInsertion(prepared)
-        setInsertion(prepared)
-      }
-      const response = await addPageMutation.mutateAsync({
-        id: collectionId,
-        data: {
-          page: binderPage.page,
-          placement,
-          reserveLastPage: reviews.some((review) => review.page === totalPages),
-        },
-      })
-      if (response.status !== 201) {
-        if (prepared) {
-          prepared = { ...prepared, outcome: "refused" }
+      await withPageReviewLock(scope, async () => {
+        if (globalThis.indexedDB) {
+          prepared = {
+            ...scope,
+            page: 0,
+            boundary,
+            operationId: crypto.randomUUID(),
+            outcome: "unknown",
+          }
+          await savePageInsertion(prepared)
           setInsertion(prepared)
-          setInsertion(await recoverPageInsertion(prepared))
         }
-        toast.error(errorDetail(response, "Could not add a Page.") ?? "")
-        return
-      }
-      saved = true
-      clearSlotMarks()
-      invalidateBinder(queryClient, collectionId)
-      if (prepared && scope) {
-        setInsertion({ ...prepared, outcome: "added" })
-        setInsertion(await recoverPageInsertion(prepared, "added"))
-      }
-      setReviewsVersion((version) => version + 1)
-      void invalidatePendingReviews(queryClient)
-      setRequestedPage(boundary)
-    } catch {
-      if (scope && globalThis.indexedDB)
+        // Claim first: autosave cannot add a last-Page review after this snapshot.
+        const reviews = globalThis.indexedDB
+          ? await listPageReviews(userId, collectionId)
+          : []
+        if (queryClient.isMutating(slotWriteFilter) > 0) {
+          if (prepared)
+            setInsertion(await recoverPageInsertion(prepared, "refused"))
+          throw new PageReviewBlockedError(
+            "Finish saving Slot changes before adding a Page."
+          )
+        }
+        const response = await addPageMutation.mutateAsync({
+          id: collectionId,
+          data: {
+            page: binderPage.page,
+            placement,
+            reserveLastPage: reviews.some(
+              (review) => review.page === totalPages
+            ),
+          },
+        })
+        if (response.status !== 201) {
+          if (prepared) {
+            prepared = { ...prepared, outcome: "refused" }
+            setInsertion(prepared)
+            setInsertion(await recoverPageInsertion(prepared))
+          }
+          toast.error(errorDetail(response, "Could not add a Page.") ?? "")
+          return
+        }
+        saved = true
+        clearSlotMarks()
+        invalidateBinder(queryClient, collectionId)
+        if (prepared) {
+          setInsertion({ ...prepared, outcome: "added" })
+          setInsertion(await recoverPageInsertion(prepared, "added"))
+        }
+        setReviewsVersion((version) => version + 1)
+        void invalidatePendingReviews(queryClient)
+        setRequestedPage(boundary)
+      })
+    } catch (reason) {
+      if (globalThis.indexedDB)
         await loadPageInsertion(scope).then(
           (found) => {
             if (found) setInsertion(found)
@@ -348,7 +369,9 @@ export function BinderView({
       toast.error(
         saved
           ? "Page added, but pending scans could not move. Do not add it again."
-          : NETWORK_ERROR
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : NETWORK_ERROR
       )
     } finally {
       setAddingPage(false)

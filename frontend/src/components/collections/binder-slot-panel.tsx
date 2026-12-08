@@ -12,6 +12,12 @@ import { Input } from "@/components/ui/input"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import type { SlotRef } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
+import { useSession } from "@/lib/session"
+import {
+  loadPageInsertion,
+  PageReviewBlockedError,
+  withPageReviewLock,
+} from "@/lib/page-review-store"
 import {
   useInfiniteCardResultsProps,
   useInfiniteCatalogCards,
@@ -63,6 +69,7 @@ export function SlotPanel({
   onMove: () => void
 }) {
   const queryClient = useQueryClient()
+  const { user } = useSession()
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const placeMutation = usePlaceBinderCard()
@@ -83,25 +90,45 @@ export function SlotPanel({
 
   // A refused write stays inline so the Slot can be tried again; an accepted
   // one refreshes every query it changed.
-  function settle(fallback: string) {
-    return {
-      onSuccess: (response: Written) => {
+  function writeSlot(write: () => Promise<Written>, fallback: string) {
+    const save = async () => {
+      if (
+        user &&
+        globalThis.indexedDB &&
+        (await loadPageInsertion({ userId: user.id, collectionId }).catch(
+          () => undefined
+        ))
+      )
+        throw new PageReviewBlockedError()
+      return write()
+    }
+    void (
+      navigator.locks && user
+        ? withPageReviewLock({ userId: user.id, collectionId }, save)
+        : save()
+    )
+      .then((response) => {
         if (response.status !== 200) {
           setError(errorDetail(response, fallback) ?? null)
           return
         }
         refreshAfterSlotWrite(queryClient, collectionId)
         onClose()
-      },
-      onError: () => setError(NETWORK_ERROR),
-    }
+      })
+      .catch((reason: Error) =>
+        setError(
+          reason instanceof PageReviewBlockedError
+            ? reason.message
+            : NETWORK_ERROR
+        )
+      )
   }
 
   function placeCard(cardId: string) {
     setError(null)
-    placeMutation.mutate(
-      { ...target, data: { cardId } },
-      settle("Could not place this Card.")
+    writeSlot(
+      () => placeMutation.mutateAsync({ ...target, data: { cardId } }),
+      "Could not place this Card."
     )
   }
 
@@ -112,11 +139,14 @@ export function SlotPanel({
     } else if (action === "move") {
       onMove()
     } else if (action === "clear") {
-      clearMutation.mutate(target, settle("Could not clear this Slot."))
+      writeSlot(
+        () => clearMutation.mutateAsync(target),
+        "Could not clear this Slot."
+      )
     } else {
-      markMutation.mutate(
-        target,
-        settle("Could not mark this Slot Unidentified.")
+      writeSlot(
+        () => markMutation.mutateAsync(target),
+        "Could not mark this Slot Unidentified."
       )
     }
   }

@@ -103,8 +103,10 @@ export interface PageInsertion extends Omit<PageReviewKey, "page"> {
 type ReviewScope = Omit<PageReviewKey, "page">
 
 export class PageReviewBlockedError extends Error {
-  constructor() {
-    super("This review moved or needs recovery. Open it again from the binder.")
+  constructor(
+    message = "This review moved or needs recovery. Open it again from the binder."
+  ) {
+    super(message)
   }
 }
 
@@ -120,6 +122,28 @@ function insertionCache() {
 }
 const scopeKey = (scope: ReviewScope) =>
   JSON.stringify([scope.userId, scope.collectionId])
+
+/** Holds ownership through the remote request; a closed tab cannot leave a live lock. */
+export async function withPageReviewLock<T>(
+  scope: ReviewScope,
+  work: () => Promise<T>
+): Promise<T> {
+  if (!navigator.locks)
+    throw new PageReviewBlockedError(
+      "This action needs HTTPS and a browser with Web Locks support."
+    )
+  return navigator.locks.request(
+    `cardstack-binder:${scopeKey(scope)}`,
+    { ifAvailable: true },
+    (lock) => {
+      if (!lock)
+        throw new PageReviewBlockedError(
+          "Another tab is saving this binder. Try again when it finishes."
+        )
+      return work()
+    }
+  )
+}
 
 export async function loadPageReviewRevision(
   scope: ReviewScope
@@ -155,16 +179,20 @@ export async function savePageInsertion(
 
 export async function assertPageReviewReady(
   scope: ReviewScope,
-  revision?: string
+  revision?: string,
+  memoryOnly = false
 ): Promise<void> {
-  if (!globalThis.indexedDB) return
+  if (!globalThis.indexedDB) {
+    if (memoryOnly) return
+    throw new PageReviewBlockedError()
+  }
   let insertion: PageInsertion | undefined
   let currentRevision: string | undefined
   try {
     insertion = await loadPageInsertion(scope)
     currentRevision = await loadPageReviewRevision(scope)
   } catch {
-    if (insertionCache().has(scopeKey(scope)))
+    if (!memoryOnly || insertionCache().has(scopeKey(scope)))
       throw new PageReviewBlockedError()
     return
   }

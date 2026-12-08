@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import { toast } from "sonner"
 import { BinderView } from "./binder-view"
@@ -78,6 +78,62 @@ function goToPage(page: number) {
 const BANNER = "This Page has an unfinished scan."
 
 describe("BinderView Add Page", () => {
+  it("claims before taking the capacity snapshot, so a racing last-Page autosave cannot overflow", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    await savePageReview(pendingReview(1))
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText(BANNER)
+    let racingSave: Promise<boolean> | undefined
+    const getAll = IDBObjectStore.prototype.getAll
+    const snapshot = vi
+      .spyOn(IDBObjectStore.prototype, "getAll")
+      .mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (!racingSave)
+          racingSave = savePageReview(pendingReview(4)).then(
+            () => true,
+            () => false
+          )
+        return getAll.apply(this, args)
+      })
+    fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
+    await screen.findByText("Page 1 of 4")
+    await waitFor(() =>
+      expect(binder.requests.some((request) => request.method === "POST")).toBe(
+        true
+      )
+    )
+    expect(await racingSave).toBe(false)
+    snapshot.mockRestore()
+    await screen.findByRole("button", { name: "Go to Page 2" })
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((review) => review.page)
+    ).toEqual([2])
+    expect(binder.leafCount).toBe(2)
+  })
+
+  it("requires Web Locks for insertion rather than sending an unowned request", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: undefined,
+    })
+    const error = vi.spyOn(toast, "error")
+    renderWithClient(<BinderView collectionId="col-1" />)
+    const add = await screen.findByRole("button", { name: "Add Page before" })
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(add)
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        "This action needs HTTPS and a browser with Web Locks support."
+      )
+    )
+    expect(binder.requests.some((request) => request.method === "POST")).toBe(
+      false
+    )
+  })
+
   it("claims insertion before POST across two independent binder views", async () => {
     stubBinderApi(fakeBinder({ leafCount: 2 }))
     const fetch = globalThis.fetch
@@ -104,6 +160,12 @@ describe("BinderView Add Page", () => {
     fireEvent.click(secondView.getByRole("button", { name: "Add Page before" }))
     await secondView.findByText(/Pending scans are blocked/)
     expect(posts).toBe(1)
+    fireEvent.click(
+      secondView.getByRole("button", { name: "I verified the Page was added" })
+    )
+    await secondView.findByText(
+      "Another tab is saving this binder. Try again when it finishes."
+    )
     expect(
       (await listPageReviews("user-1", "col-1")).map((review) => review.page)
     ).toEqual([1])

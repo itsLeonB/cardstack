@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
 import {
@@ -29,6 +29,7 @@ import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
   loadPageReviewRevision,
+  withPageReviewLock,
   PageReviewBlockedError,
   removePageReview,
   savePageReview,
@@ -162,6 +163,7 @@ export function ScanPageFlow({
   const [reviewing, setReviewing] = useState(resume !== undefined)
   // Set once a save fails (no IndexedDB): the review is then kept in memory only.
   const [memoryOnly, setMemoryOnly] = useState(false)
+  const durableReview = useRef(resume !== undefined)
   const [reviewRevision, setReviewRevision] = useState<
     { revision?: string } | undefined
   >(resume ? { revision: resume.revision } : undefined)
@@ -212,7 +214,10 @@ export function ScanPageFlow({
       photo: cutFrom.photo,
       corners: cutFrom.corners,
     })
-      .then(() => invalidatePendingReviews(queryClient))
+      .then(() => {
+        durableReview.current = true
+        return invalidatePendingReviews(queryClient)
+      })
       .catch((reason: Error) => {
         if (reason instanceof PageReviewBlockedError) setError(reason.message)
         else setMemoryOnly(true)
@@ -280,62 +285,63 @@ export function ScanPageFlow({
   }
 
   async function confirm() {
-    try {
-      if (!reviewRevision) return
+    // A cell still queued or loading holds the Confirm, marked or not.
+    if (!reviewRevision || matches.pending) return
+    const scope = { userId, collectionId }
+    const memoryFallback = memoryOnly && !durableReview.current
+    const submit = async () => {
       await assertPageReviewReady(
-        { userId, collectionId },
-        reviewRevision.revision
+        scope,
+        reviewRevision.revision,
+        memoryFallback
       )
       if (resume && resume.page !== page.page)
-        throw new Error("This review moved. Open it again from the binder.")
-    } catch {
-      setError(
-        "This review moved or needs recovery. Open it again from the binder."
+        throw new PageReviewBlockedError()
+      const slots = targets.filter(
+        (target): target is BinderPageSlotBody => target !== null
       )
-      return
-    }
-    // A cell still queued or loading holds the Confirm, marked or not.
-    if (matches.pending) return
-    const slots = targets.filter(
-      (target): target is BinderPageSlotBody => target !== null
-    )
-    setError(null)
-    replace.mutate(
-      { id: collectionId, page: page.page, data: { slots } },
-      {
-        onSuccess: (response) => {
-          if (response.status !== 200) {
-            setError(errorDetail(response, "Could not save this Page.") ?? null)
-            return
-          }
-          setEdited(false)
-          // Built before the review is removed, and not awaited: the save never waits for it.
-          const { rows, photos } = pageFeedbackRows(
-            collectionId,
-            page.page,
-            grid,
-            matches.cells,
-            cutFrom
-          )
-          void sendScanFeedback(rows, photos)
-          // A review that cannot be cleared stays listed, where it can be discarded.
-          void removePageReview({
-            userId,
-            collectionId,
-            page: page.page,
-          })
-            .catch(() => undefined)
-            .then(() => invalidatePendingReviews(queryClient))
-          refreshAfterSlotWrite(queryClient, collectionId)
-          const unknown = (response.data.data.slots ?? []).filter(
-            (slot) => slot.reason === "unknown_card"
-          )
-          if (unknown.length > 0) setUnknownCards(unknown)
-          else onClose()
-        },
-        onError: () => setError(NETWORK_ERROR),
+      setError(null)
+      const response = await replace.mutateAsync({
+        id: collectionId,
+        page: page.page,
+        data: { slots },
+      })
+      if (response.status !== 200) {
+        setError(errorDetail(response, "Could not save this Page.") ?? null)
+        return
       }
-    )
+      setEdited(false)
+      // Feedback never delays the binder save.
+      const { rows, photos } = pageFeedbackRows(
+        collectionId,
+        page.page,
+        grid,
+        matches.cells,
+        cutFrom
+      )
+      void sendScanFeedback(rows, photos)
+      // Clear the old position before releasing ownership to an insertion.
+      await removePageReview({ ...scope, page: page.page }).catch(
+        () => undefined
+      )
+      void invalidatePendingReviews(queryClient)
+      refreshAfterSlotWrite(queryClient, collectionId)
+      const unknown = (response.data.data.slots ?? []).filter(
+        (slot) => slot.reason === "unknown_card"
+      )
+      if (unknown.length > 0) setUnknownCards(unknown)
+      else onClose()
+    }
+    try {
+      if (!navigator.locks && memoryFallback) await submit()
+      else await withPageReviewLock(scope, submit)
+    } catch (reason) {
+      setError(
+        reason instanceof PageReviewBlockedError
+          ? reason.message
+          : NETWORK_ERROR
+      )
+    }
   }
 
   // Closing the dialog keeps the review; leaving takes the action or the route that asked.

@@ -17,6 +17,8 @@ import {
   createRouter,
 } from "@tanstack/react-router"
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { BinderView } from "@/components/collections/binder-view"
+
 import { Blob as NodeBlob } from "node:buffer"
 import { ScanPageFlow } from "./page-scan"
 import {
@@ -45,8 +47,16 @@ import type {
   ExpansionSetFacetOption,
 } from "@/generated/models"
 
-// Only the network is faked (`fetch`) and the camera and canvas are faked:
-// the frame source hands over a photo, and the cut returns one JPEG per cell.
+// oxlint-disable-next-line anti-slop/no-module-mocking
+vi.mock("@/lib/session", () => ({
+  useSession: () => ({
+    user: { id: "user-1", name: null, email: null },
+    isAuthenticated: true,
+    isLoading: false,
+  }),
+}))
+
+// The camera supplies a photo, the canvas returns one JPEG per cell, and fetch supplies API replies.
 const cardOf = (n: number): CardSummary => ({
   id: `card-${n}`,
   name: `Card ${n}`,
@@ -923,6 +933,10 @@ describe("ScanPageFlow", () => {
   it.each(["missing", "open fails"])(
     "submits a memory-only review when IndexedDB is %s",
     async (storage) => {
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: undefined,
+      })
       if (storage === "missing") vi.stubGlobal("indexedDB", undefined)
       else
         vi.spyOn(indexedDB, "open").mockImplementation(() => {
@@ -1096,6 +1110,91 @@ describe("ScanPageFlow, pending Page Review", () => {
     void router.history.push("/elsewhere")
     expect(await screen.findByText("Somewhere else")).toBeTruthy()
     expect(screen.queryByText("Leave this review?")).toBeNull()
+  })
+
+  it("holds ownership through Confirm's HTTP request so another view cannot insert", async () => {
+    const user = userEvent.setup()
+    await savePageReview(fourMatched)
+    resumeFlow((await loadPageReview(key))!)
+    await screen.findByText("Check each cell.")
+    let finish: ((response: Response) => void) | undefined
+    let posts = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith("/binder/pages/1")) {
+          if (init?.method === "PUT")
+            return new Promise<Response>((resolve) => {
+              finish = resolve
+            })
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: page }), { status: 200 })
+          )
+        }
+        if (
+          String(input).endsWith("/binder/pages") &&
+          init?.method === "POST"
+        ) {
+          posts++
+          return Promise.resolve(
+            new Response(JSON.stringify({ detail: "Try again" }), {
+              status: 503,
+            })
+          )
+        }
+        return fakeApi(input, init)
+      })
+    )
+    await user.click(confirmButton())
+    await waitFor(() => expect(finish).toBeTypeOf("function"))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const binder = render(
+      <QueryClientProvider client={client}>
+        <BinderView collectionId="col-1" />
+      </QueryClientProvider>
+    )
+    const binderView = within(binder.container)
+    const add = await binderView.findByRole("button", {
+      name: "Add Page before",
+    })
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    await user.click(add)
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    expect(posts).toBe(0)
+    finish?.(json({ title: "Try again" }, 503))
+    await screen.findByText("Could not save this Page.")
+    await user.click(add)
+    await waitFor(() => expect(posts).toBe(1))
+  })
+
+  it("does not bypass a saved review's revision when storage fails after another tab recovers", async () => {
+    const user = userEvent.setup()
+    await savePageReview(fourMatched)
+    resumeFlow((await loadPageReview(key))!)
+    await screen.findByText("Check each cell.")
+    const insertion = {
+      ...key,
+      page: 0 as const,
+      boundary: 1,
+      operationId: "other-tab",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(insertion)
+    await recoverPageInsertion(insertion, "added")
+    vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      throw new Error("Storage unavailable")
+    })
+    await pick(user, 1, 1, "Empty")
+    await screen.findByText(/This review is not being saved/)
+    await user.click(confirmButton())
+    expect(
+      await screen.findByText(
+        "This review moved or needs recovery. Open it again from the binder."
+      )
+    ).toBeTruthy()
+    expect(saves).toEqual([])
   })
 
   it("rejects stale autosave and Confirm after recovery, then confirms the reopened review on its new Page", async () => {
