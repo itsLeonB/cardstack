@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { defaultStringifySearch } from "@tanstack/react-router"
 import { RiShareLine } from "@remixicon/react"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { Button } from "@/components/ui/button"
@@ -10,7 +11,12 @@ import {
   useGetWishlist,
 } from "@/generated/endpoints/wishlist/wishlist"
 import { NETWORK_ERROR } from "@/lib/collections"
-import { invalidateSharedWishlist } from "@/lib/wishlist"
+import {
+  hasActiveWishlistFilters,
+  invalidateSharedWishlist,
+  wishlistSearchSchema,
+} from "@/lib/wishlist"
+import type { WishlistFilters } from "@/lib/wishlist"
 
 /**
  * The Share button in the Wishlist's header. Reads the shared flag from
@@ -18,7 +24,7 @@ import { invalidateSharedWishlist } from "@/lib/wishlist"
  * disabled until that flag is known: it never offers to share on a state it
  * has no answer for, and a failed read says so inline with a way to read again.
  */
-export function WishlistShare() {
+export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string>()
   const profile = useGetProfile()
@@ -105,10 +111,24 @@ export function WishlistShare() {
       })
   }
 
+  const link = `${window.location.origin}/s/${profileSlug}/wishlist`
+  const { status, ...filters } = wishlistSearchSchema
+    .omit({ viewerFilter: true, cardId: true })
+    .parse(search)
+  const sharedSearch = {
+    ...filters,
+    status: status === "all" ? undefined : status,
+  }
+
   return (
     <ShareDialog
       shared={isShared}
-      link={`${window.location.origin}/s/${profileSlug}/wishlist`}
+      link={link}
+      currentViewLink={
+        hasActiveWishlistFilters(sharedSearch)
+          ? `${link}${defaultStringifySearch(sharedSearch)}`
+          : undefined
+      }
       pending={pending}
       error={error}
       onShare={() => change(true)}

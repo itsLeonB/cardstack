@@ -21,7 +21,11 @@ import type {
   ListSharedWishlistEntriesViewerFilter,
   WishlistItem,
 } from "@/generated/models"
-import { catalogFilterSchema, hasActiveFilters } from "@/lib/catalog-search"
+import {
+  catalogFilterSchema,
+  hasActiveFilters,
+  sharedCatalogSearchSchema,
+} from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
 import { CATALOG_PAGE_SIZE } from "@/lib/infinite-catalog-cards"
 import { infinitePages, mergePages } from "@/lib/infinite-pages"
@@ -38,6 +42,25 @@ export const wishlistSearchSchema = catalogFilterSchema.extend({
   // and for the owner, who get no viewer overlay.
   viewerFilter: z.enum(["have", "dont-have"]).optional(),
 })
+
+export const sharedWishlistSearchSchema = z
+  .record(z.string(), z.unknown())
+  .transform((input) => {
+    const filters = sharedCatalogSearchSchema.parse(input)
+    const status = wishlistSearchSchema.pick({ status: true }).safeParse(input)
+    const viewerFilter = wishlistSearchSchema
+      .pick({ viewerFilter: true })
+      .safeParse(input)
+    return {
+      ...filters,
+      status: status.success ? status.data.status : "all",
+      viewerFilter: viewerFilter.success
+        ? viewerFilter.data.viewerFilter
+        : undefined,
+      filtersRemoved:
+        filters.filtersRemoved || !status.success || !viewerFilter.success,
+    }
+  })
 
 export type WishlistFilters = CatalogFilters & {
   status?: ListWishlistStatus

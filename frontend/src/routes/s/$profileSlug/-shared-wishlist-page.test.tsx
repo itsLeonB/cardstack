@@ -192,6 +192,298 @@ const metaOf = (router: Awaited<ReturnType<typeof renderSharedPage>>) =>
     ?.meta
 
 describe("Shared Wishlist page", () => {
+  it("removes unusable values with a notice and keeps the remaining filters at page one", async () => {
+    const requests = stubSharedApi()
+    const query = new URLSearchParams({
+      name: "Pika",
+      localId: "025",
+      status: "broken",
+      page: "8",
+      expansionSetId: '["00000000-0000-4000-8000-000000000001","bad"]',
+      rarityId: "bad",
+      category: '["Pokémon",{}]',
+      tag: '["Basic",null]',
+      viewerFilter: "invalid",
+    })
+    await renderSharedPage(`${PAGE}?${query}`)
+    expect(
+      await screen.findByText(
+        "Some filters were removed because they could not be used."
+      )
+    ).toBeTruthy()
+    await screen.findByText("Pikachu")
+    const entries = requests.filter((request) =>
+      request.startsWith(`${API}/entries?`)
+    )
+    expect(entries.length).toBeGreaterThan(0)
+    const params = new URL(entries[0], "http://api.test").searchParams
+    expect(Object.fromEntries(params)).toEqual({
+      name: "Pika",
+      localId: "025",
+      status: "all",
+      page: "1",
+      limit: "100",
+      expansionSetId: "00000000-0000-4000-8000-000000000001",
+      category: "Pokémon",
+      tag: "Basic",
+    })
+    expect(screen.getByLabelText("Card name")).toHaveProperty("value", "Pika")
+    expect(screen.getByLabelText("Card number")).toHaveProperty("value", "025")
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    await vi.waitFor(() =>
+      expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+    )
+  })
+
+  it.each(["needed", "fulfilled"])(
+    "keeps an empty %s view and lets the viewer clear every filter",
+    async (status) => {
+      window.scrollTo = vi.fn()
+      const requests = stubSharedApi({
+        entries: {
+          status: 200,
+          body: { data: [], meta: { total: 0, page: 1, limit: 100 } },
+        },
+      })
+      const router = await renderSharedPage(`${PAGE}?status=${status}`)
+      expect(
+        await screen.findByText(
+          "No Cards on this Wishlist match these filters."
+        )
+      ).toBeTruthy()
+      expect(router.state.location.search.status).toBe(status)
+      expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+      await vi.waitFor(() =>
+        expect(router.state.location.search.status).toBe("all")
+      )
+      expect(
+        await screen.findByText("This Wishlist has no Cards yet.")
+      ).toBeTruthy()
+      expect(
+        requests.some(
+          (request) =>
+            request.startsWith(`${API}/entries?`) &&
+            request.includes("status=all")
+        )
+      ).toBe(true)
+    }
+  )
+
+  it.each(["guest", "signed-in"] as const)(
+    "opens every shared filter for a %s with owner-relative status",
+    async (clerkSession) => {
+      window.scrollTo = vi.fn()
+      const requests = stubSharedApi({
+        entries: {
+          status: 200,
+          body: {
+            data: [
+              {
+                ...wanted,
+                ownedQuantity: 4,
+                fulfilled: true,
+                viewerOwnedQuantity: 0,
+              },
+            ],
+            meta: { total: 1, page: 1, limit: 100 },
+          },
+        },
+      })
+      const query = new URLSearchParams({
+        name: "Pika",
+        localId: "025",
+        status: "fulfilled",
+        page: "9",
+        expansionSetId:
+          '["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002"]',
+        rarityId:
+          '["00000000-0000-4000-8000-000000000003","00000000-0000-4000-8000-000000000004"]',
+        category: '["Pokémon","Trainer"]',
+        tag: '["Basic","2"]',
+      })
+      await renderSharedPage(`${PAGE}?${query}`, { clerkSession })
+      await screen.findByText("Pikachu")
+      const params = new URL(
+        requests.filter((request) => request.startsWith(`${API}/entries?`))[0],
+        "http://api.test"
+      ).searchParams
+      expect(params.getAll("expansionSetId")).toEqual([
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+      ])
+      expect(params.getAll("rarityId")).toEqual([
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+      ])
+      expect(params.getAll("category")).toEqual(["Pokémon", "Trainer"])
+      expect(params.getAll("tag")).toEqual(["Basic", "2"])
+      expect(params.get("name")).toBe("Pika")
+      expect(params.get("localId")).toBe("025")
+      expect(params.get("status")).toBe("fulfilled")
+      expect(params.get("page")).toBe("1")
+      expect(params.has("viewerFilter")).toBe(false)
+      const list = within(screen.getByRole("list"))
+      expect(list.getByText("Owns 4 of 3")).toBeTruthy()
+      expect(list.getByText("Fulfilled")).toBeTruthy()
+      expect(list.queryByRole("spinbutton")).toBeNull()
+      expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+      if (clerkSession === "signed-in") {
+        expect(list.getByText("You own 0")).toBeTruthy()
+        fireEvent.click(screen.getByRole("button", { name: "I have it" }))
+        await vi.waitFor(() =>
+          expect(
+            requests.some(
+              (request) =>
+                request.startsWith(`${API}/entries?`) &&
+                request.includes("viewerFilter=have") &&
+                request.includes("status=fulfilled")
+            )
+          ).toBe(true)
+        )
+        expect(
+          requests
+            .filter((request) => request.startsWith(`${API}/facets?`))
+            .every((request) => !request.includes("viewerFilter"))
+        ).toBe(true)
+      } else {
+        expect(list.queryByText("You own 0")).toBeNull()
+        expect(screen.queryByRole("button", { name: "I have it" })).toBeNull()
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+      await vi.waitFor(() =>
+        expect(screen.getByLabelText("Card name")).toHaveProperty("value", "")
+      )
+    }
+  )
+
+  it("opens the whole Wishlist with a notice when no usable filter remains", async () => {
+    const requests = stubSharedApi()
+    const query = new URLSearchParams({
+      name: "x".repeat(65),
+      localId: "{}",
+      status: "invalid",
+      expansionSetId: "bad",
+      rarityId: "bad",
+      category: "[{}]",
+      tag: "[false]",
+    })
+    await renderSharedPage(`${PAGE}?${query}`)
+    expect(
+      await screen.findByText(
+        "Some filters were removed because they could not be used."
+      )
+    ).toBeTruthy()
+    await screen.findByText("Pikachu")
+    const entries = requests.filter((request) =>
+      request.startsWith(`${API}/entries?`)
+    )
+    expect(entries.length).toBeGreaterThan(0)
+    expect(
+      Object.fromEntries(new URL(entries[0], "http://api.test").searchParams)
+    ).toEqual({ status: "all", page: "1", limit: "100" })
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
+  })
+
+  it("keeps the first twenty usable selections when a link exceeds the API limit", async () => {
+    const requests = stubSharedApi()
+    const query = new URLSearchParams({
+      category: JSON.stringify(
+        Array.from({ length: 21 }, (_, index) => `type-${index}`)
+      ),
+    })
+    await renderSharedPage(`${PAGE}?${query}`)
+    expect(
+      await screen.findByText(
+        "Some filters were removed because they could not be used."
+      )
+    ).toBeTruthy()
+    await screen.findByText("Pikachu")
+    const selections = new URL(
+      requests.filter((request) => request.startsWith(`${API}/entries?`))[0],
+      "http://api.test"
+    ).searchParams.getAll("category")
+    expect(selections).toHaveLength(20)
+    expect(selections[0]).toBe("type-0")
+    expect(selections[19]).toBe("type-19")
+    expect(selections).not.toContain("type-20")
+  })
+
+  it("keeps numeric-looking card numbers and single tags from legacy URLs", async () => {
+    const requests = stubSharedApi()
+    await renderSharedPage(`${PAGE}?localId=2&tag=2`)
+    await screen.findByText("Pikachu")
+    const params = new URL(
+      requests.filter((request) => request.startsWith(`${API}/entries?`))[0],
+      "http://api.test"
+    ).searchParams
+    expect(params.get("localId")).toBe("2")
+    expect(params.getAll("tag")).toEqual(["2"])
+    expect(screen.getByLabelText("Card number")).toHaveProperty("value", "2")
+    expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+  })
+
+  it("keeps valid unknown values that have no matches", async () => {
+    stubSharedApi({
+      entries: {
+        status: 200,
+        body: { data: [], meta: { total: 0, page: 1, limit: 100 } },
+      },
+    })
+    const router = await renderSharedPage(
+      `${PAGE}?name=Absent&expansionSetId=00000000-0000-4000-8000-000000000099&tag=unlisted`
+    )
+    expect(
+      await screen.findByText("No Cards on this Wishlist match these filters.")
+    ).toBeTruthy()
+    expect(screen.getByLabelText("Card name")).toHaveProperty("value", "Absent")
+    expect(router.state.location.search.expansionSetId).toEqual([
+      "00000000-0000-4000-8000-000000000099",
+    ])
+    expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy()
+  })
+
+  it("reads current quantities again when the same filtered link opens later", async () => {
+    const stub: SharedStub = {
+      entries: {
+        status: 200,
+        body: { data: [wanted], meta: { total: 1, page: 1, limit: 100 } },
+      },
+    }
+    stubSharedApi(stub)
+    const router = await renderSharedPage(`${PAGE}?name=Pika&status=needed`)
+    await screen.findByText("Owns 2 of 3")
+    cleanup()
+    stub.entries = {
+      status: 200,
+      body: {
+        data: [{ ...wanted, wantedQuantity: 5, ownedQuantity: 4 }],
+        meta: { total: 1, page: 1, limit: 100 },
+      },
+    }
+    await renderSharedPage(
+      `${PAGE}?name=Pika&status=needed`,
+      {},
+      router.options.context.queryClient
+    )
+    expect(await screen.findByText("Owns 4 of 5")).toBeTruthy()
+    cleanup()
+    stub.header = { status: 404, body: { detail: "not found" } }
+    await renderSharedPage(
+      `${PAGE}?name=Pika&status=needed`,
+      {},
+      router.options.context.queryClient
+    )
+    expect(
+      await screen.findByRole("heading", {
+        name: "Wishlist not found",
+        level: 1,
+      })
+    ).toBeTruthy()
+    expect(screen.queryByText("Owns 4 of 5")).toBeNull()
+  })
+
   it("shows who shares it and each item's wanted and owned, read-only", async () => {
     stubSharedApi()
     await renderSharedPage()
@@ -227,17 +519,25 @@ describe("Shared Wishlist page", () => {
     expect(list.getByText("Fulfilled")).toBeTruthy()
   })
 
-  it("shows the not-found page for a link that is private, unshared or missing", async () => {
-    stubSharedApi({ header: { status: 404, body: { detail: "not found" } } })
-    await renderSharedPage()
-
-    expect(
-      await screen.findByRole("heading", {
-        name: "Wishlist not found",
-        level: 1,
+  it.each([PAGE, `${PAGE}?name=Pika&status=needed`])(
+    "shows the same not-found for a private, stopped or missing link: %s",
+    async (path) => {
+      const requests = stubSharedApi({
+        header: { status: 404, body: { detail: "not found" } },
       })
-    ).toBeTruthy()
-  })
+      await renderSharedPage(path)
+
+      expect(
+        await screen.findByRole("heading", {
+          name: "Wishlist not found",
+          level: 1,
+        })
+      ).toBeTruthy()
+      expect(
+        requests.some((request) => request.startsWith(`${API}/entries`))
+      ).toBe(false)
+    }
+  )
 
   it("is kept out of search engines, not-found included", async () => {
     stubSharedApi({ header: { status: 404, body: { detail: "not found" } } })

@@ -18,6 +18,8 @@ interface ShareDialogProps {
   shared: boolean
   /** The read-only link, shown while Shared. */
   link: string
+  /** The current filters, when they differ from the whole list. */
+  currentViewLink?: string
   onShare: () => void
   onUnshare: () => void
   /** A change is in flight: the switch is disabled. */
@@ -28,12 +30,13 @@ interface ShareDialogProps {
 
 /**
  * Turns sharing on or off and copies the link. Holds no data of its own: the
- * caller passes the state, the link and the two callbacks, so the same dialog
- * serves every Shared thing (a Collection now, a Wishlist later).
+ * caller passes the state, links and callbacks, so the same dialog serves
+ * a Shared Collection or Wishlist.
  */
 export function ShareDialog({
   shared,
   link,
+  currentViewLink,
   onShare,
   onUnshare,
   pending = false,
@@ -41,11 +44,14 @@ export function ShareDialog({
 }: ShareDialogProps) {
   const [open, setOpen] = useState(false)
   const [confirmingOff, setConfirmingOff] = useState(false)
+  const [currentView, setCurrentView] = useState(true)
+  const selectedLink = currentView && currentViewLink ? currentViewLink : link
   const switchId = useId()
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
     setConfirmingOff(false)
+    setCurrentView(true)
   }
 
   // Turning sharing off ends every link at once, so it asks first.
@@ -72,6 +78,7 @@ export function ShareDialog({
           <DialogTitle>Share</DialogTitle>
           <DialogDescription>
             Share a read-only view. Turning sharing off ends every link.
+            {currentViewLink && " Viewers can change or clear the filters."}
           </DialogDescription>
         </DialogHeader>
 
@@ -91,7 +98,35 @@ export function ShareDialog({
         </div>
 
         {shared && !confirmingOff && (
-          <LinkDelivery key={`${link}:${open}`} link={link} />
+          <div className="flex flex-col gap-3">
+            {currentViewLink && (
+              <div
+                role="group"
+                aria-label="Link scope"
+                className="flex flex-wrap gap-2"
+              >
+                <Button
+                  type="button"
+                  variant={currentView ? "default" : "outline"}
+                  className="min-h-11"
+                  aria-pressed={currentView}
+                  onClick={() => setCurrentView(true)}
+                >
+                  Current view
+                </Button>
+                <Button
+                  type="button"
+                  variant={currentView ? "outline" : "default"}
+                  className="min-h-11"
+                  aria-pressed={!currentView}
+                  onClick={() => setCurrentView(false)}
+                >
+                  Whole list
+                </Button>
+              </div>
+            )}
+            <LinkDelivery key={`${selectedLink}:${open}`} link={selectedLink} />
+          </div>
         )}
 
         {shared && confirmingOff && (

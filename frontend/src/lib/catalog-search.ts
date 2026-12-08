@@ -25,6 +25,56 @@ export const catalogFilterSchema = catalogSearchSchema.omit({ page: true })
 
 export type CatalogFilters = z.infer<typeof catalogFilterSchema>
 
+const sharedFilterText = z.union([z.string(), z.number()]).transform(String)
+const sharedFilterValue = sharedFilterText.refine(
+  (value) => value.trim().length > 0
+)
+
+/** Shared links keep usable values without rejecting the entire page. */
+export const sharedCatalogSearchSchema = z
+  .record(z.string(), z.unknown())
+  .transform((input) => {
+    const filters: CatalogFilters = {
+      name: undefined,
+      localId: undefined,
+      expansionSetId: undefined,
+      rarityId: undefined,
+      category: undefined,
+      tag: undefined,
+    }
+    // The router can validate its normalized search again before rendering.
+    let filtersRemoved = input.filtersRemoved === true
+    for (const key of ["name", "localId"] as const) {
+      if (input[key] === undefined) continue
+      const text = sharedFilterText.safeParse(input[key])
+      const parsed = catalogFilterSchema.safeParse({
+        [key]: text.success ? text.data : input[key],
+      })
+      if (parsed.success) filters[key] = parsed.data[key]
+      else filtersRemoved = true
+    }
+    for (const key of [
+      "expansionSetId",
+      "rarityId",
+      "category",
+      "tag",
+    ] as const) {
+      if (input[key] === undefined) continue
+      const values = [input[key]].flat()
+      const schema =
+        key === "expansionSetId" || key === "rarityId"
+          ? z.guid()
+          : sharedFilterValue
+      const valid = values.flatMap((value) => {
+        const parsed = schema.safeParse(value)
+        return parsed.success ? [parsed.data] : []
+      })
+      filtersRemoved ||= valid.length !== values.length || valid.length > 20
+      if (valid.length) filters[key] = valid.slice(0, 20)
+    }
+    return { ...filters, filtersRemoved }
+  })
+
 export function hasActiveFilters(search: CatalogFilters) {
   return Boolean(
     search.name ||

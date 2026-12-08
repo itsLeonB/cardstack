@@ -15,10 +15,12 @@ import {
 } from "@/generated/endpoints/shared/shared"
 import type { ListSharedWishlistEntriesParams } from "@/generated/models/listSharedWishlistEntriesParams"
 import { useInfiniteCardResultsProps } from "@/lib/infinite-catalog-cards"
+import { hasActiveFilters } from "@/lib/catalog-search"
 import {
   hasActiveWishlistFilters,
   isWishlistStatus,
   useInfiniteSharedWishlist,
+  sharedWishlistSearchSchema,
   wishlistSearchSchema,
   wishlistStatus,
   WISHLIST_STATUS_OPTIONS,
@@ -34,7 +36,7 @@ import type { WishlistFilters } from "@/lib/wishlist"
 // the loader rather than thrown: a thrown notFound skips the route's head, and
 // the head carries `noindex` (ADR-0025).
 export const Route = createFileRoute("/s/$profileSlug/wishlist")({
-  validateSearch: wishlistSearchSchema,
+  validateSearch: sharedWishlistSearchSchema,
   // Read fresh on every visit: a cached header would keep showing a Wishlist
   // whose sharing was stopped since.
   loader: async ({ context: { queryClient }, params }) => {
@@ -91,7 +93,8 @@ function SharedWishlistPage() {
 
 function SharedWishlistList({ ownerName }: { ownerName: string }) {
   const { profileSlug } = Route.useParams()
-  const search = Route.useSearch()
+  const { filtersRemoved, ...sharedSearch } = Route.useSearch()
+  const search = wishlistSearchSchema.omit({ cardId: true }).parse(sharedSearch)
   const navigate = useNavigate({ from: Route.fullPath })
   const { isAuthenticated } = useSession()
   const isGuestViewer = useIsGuest()
@@ -152,6 +155,11 @@ function SharedWishlistList({ ownerName }: { ownerName: string }) {
     <PageContainer>
       <PageHeader title="Wishlist" description={<p>Shared by {ownerName}</p>} />
       <section className="flex flex-col gap-6" aria-label="Wishlist contents">
+        {filtersRemoved && (
+          <p role="status" className="text-sm">
+            Some filters were removed because they could not be used.
+          </p>
+        )}
         <CatalogFilterPanel
           search={search}
           facets={facets}
@@ -159,7 +167,7 @@ function SharedWishlistList({ ownerName }: { ownerName: string }) {
           onChange={(patch) => void changeSearch({ ...search, ...patch })}
           onClear={() =>
             void changeSearch({
-              status: wishlistStatus(search),
+              status: "all",
               viewerFilter: undefined,
             })
           }
@@ -191,6 +199,16 @@ function SharedWishlistList({ ownerName }: { ownerName: string }) {
               : undefined
           }
         />
+        {hasActiveWishlistFilters(activeSearch) &&
+          !hasActiveFilters(search) && (
+            <Button
+              variant="ghost"
+              className="self-start"
+              onClick={() => void changeSearch({ status: "all" })}
+            >
+              Clear filters
+            </Button>
+          )}
         {isGuestViewer && (
           <p role="status" className="text-sm text-muted-foreground">
             Sign in to see what you own of these Cards.
