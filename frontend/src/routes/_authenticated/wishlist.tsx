@@ -26,7 +26,10 @@ function WishlistPage() {
 
   return (
     <PageContainer variant="wide">
-      <PageHeader title="Wishlist" actions={<WishlistShare />} />
+      <PageHeader
+        title="Wishlist"
+        actions={<WishlistShare search={search} />}
+      />
       <Wishlist
         search={search}
         onSearchChange={(next) => void changeSearch(next)}

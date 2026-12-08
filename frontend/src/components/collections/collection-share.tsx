@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
+import { stringifySharedCatalogSearch } from "@/lib/catalog-search"
+import type { CatalogFilters } from "@/lib/catalog-search"
 import {
   NETWORK_ERROR,
   errorDetail,
@@ -16,7 +18,13 @@ import {
  * caller's profile Slug and the Collection's own Slug, so the button stays
  * disabled until the profile is known: it never offers a link it cannot build.
  */
-export function CollectionShare({ collectionId }: { collectionId: string }) {
+export function CollectionShare({
+  collectionId,
+  search = {},
+}: {
+  collectionId: string
+  search?: CatalogFilters
+}) {
   const [error, setError] = useState<string>()
   const query = useGetCollection(collectionId)
   const profile = useGetProfile()
@@ -64,6 +72,8 @@ export function CollectionShare({ collectionId }: { collectionId: string }) {
     ? `${window.location.origin}/s/${profileSlug}/${collection.slug}`
     : ""
 
+  const currentViewSearch = stringifySharedCatalogSearch(search)
+
   function outcome(fallback: string) {
     return {
       onSuccess: (response: Parameters<typeof errorDetail>[0]) =>
@@ -90,6 +100,9 @@ export function CollectionShare({ collectionId }: { collectionId: string }) {
     <ShareDialog
       shared={Boolean(collection.slug)}
       link={link}
+      currentViewLink={
+        currentViewSearch ? `${link}${currentViewSearch}` : undefined
+      }
       pending={share.isPending || unshare.isPending}
       error={error}
       onShare={() => change(true)}

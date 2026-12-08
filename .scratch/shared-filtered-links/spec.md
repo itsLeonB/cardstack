@@ -1,6 +1,6 @@
 # Share a filtered Wishlist or Collection
 
-Status: Owner confirmed. Design interview complete; implementation has not started.
+Status: Implemented on `feat/shared-filtered-links` in [PR #118](https://github.com/itsLeonB/cardstack/pull/118). Both tickets are resolved; final CI checks remain required before merge.
 
 ## Goal
 

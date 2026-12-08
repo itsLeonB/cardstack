@@ -19,7 +19,7 @@ import {
   hasActiveWishlistFilters,
   isWishlistStatus,
   useInfiniteSharedWishlist,
-  wishlistSearchSchema,
+  sharedWishlistSearchSchema,
   wishlistStatus,
   WISHLIST_STATUS_OPTIONS,
 } from "@/lib/wishlist"
@@ -34,7 +34,7 @@ import type { WishlistFilters } from "@/lib/wishlist"
 // the loader rather than thrown: a thrown notFound skips the route's head, and
 // the head carries `noindex` (ADR-0025).
 export const Route = createFileRoute("/s/$profileSlug/wishlist")({
-  validateSearch: wishlistSearchSchema,
+  validateSearch: sharedWishlistSearchSchema,
   // Read fresh on every visit: a cached header would keep showing a Wishlist
   // whose sharing was stopped since.
   loader: async ({ context: { queryClient }, params }) => {
@@ -91,7 +91,10 @@ function SharedWishlistPage() {
 
 function SharedWishlistList({ ownerName }: { ownerName: string }) {
   const { profileSlug } = Route.useParams()
-  const search = Route.useSearch()
+  // TanStack preserves unknown URL keys; strip them before API calls.
+  const { filtersRemoved, ...search } = sharedWishlistSearchSchema.parse(
+    Route.useSearch()
+  )
   const navigate = useNavigate({ from: Route.fullPath })
   const { isAuthenticated } = useSession()
   const isGuestViewer = useIsGuest()
@@ -152,17 +155,18 @@ function SharedWishlistList({ ownerName }: { ownerName: string }) {
     <PageContainer>
       <PageHeader title="Wishlist" description={<p>Shared by {ownerName}</p>} />
       <section className="flex flex-col gap-6" aria-label="Wishlist contents">
+        {filtersRemoved && (
+          <p role="status" className="text-sm">
+            Some filters were removed because they could not be used.
+          </p>
+        )}
         <CatalogFilterPanel
           search={search}
           facets={facets}
           series={series}
           onChange={(patch) => void changeSearch({ ...search, ...patch })}
-          onClear={() =>
-            void changeSearch({
-              status: wishlistStatus(search),
-              viewerFilter: undefined,
-            })
-          }
+          canClear={hasActiveWishlistFilters(activeSearch)}
+          onClear={() => void changeSearch({ status: "all" })}
           statusFilter={{
             value: wishlistStatus(search),
             options: WISHLIST_STATUS_OPTIONS,

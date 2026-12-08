@@ -10,7 +10,11 @@ import {
   useGetWishlist,
 } from "@/generated/endpoints/wishlist/wishlist"
 import { NETWORK_ERROR } from "@/lib/collections"
-import { invalidateSharedWishlist } from "@/lib/wishlist"
+import {
+  invalidateSharedWishlist,
+  stringifySharedWishlistSearch,
+} from "@/lib/wishlist"
+import type { WishlistFilters } from "@/lib/wishlist"
 
 /**
  * The Share button in the Wishlist's header. Reads the shared flag from
@@ -18,7 +22,7 @@ import { invalidateSharedWishlist } from "@/lib/wishlist"
  * disabled until that flag is known: it never offers to share on a state it
  * has no answer for, and a failed read says so inline with a way to read again.
  */
-export function WishlistShare() {
+export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string>()
   const profile = useGetProfile()
@@ -105,10 +109,16 @@ export function WishlistShare() {
       })
   }
 
+  const link = `${window.location.origin}/s/${profileSlug}/wishlist`
+  const currentViewSearch = stringifySharedWishlistSearch(search)
+
   return (
     <ShareDialog
       shared={isShared}
-      link={`${window.location.origin}/s/${profileSlug}/wishlist`}
+      link={link}
+      currentViewLink={
+        currentViewSearch ? `${link}${currentViewSearch}` : undefined
+      }
       pending={pending}
       error={error}
       onShare={() => change(true)}

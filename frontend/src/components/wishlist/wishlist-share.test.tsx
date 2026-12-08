@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { WishlistShare } from "@/components/wishlist/wishlist-share"
+import type { WishlistFilters } from "@/lib/wishlist"
 
 // The Wishlist header's Share button against a faked network: the shared flag
 // is the server's state, so a share or an unshare only shows once the flag is
@@ -85,14 +86,17 @@ function stubServer(server: Server) {
   return calls
 }
 
-function renderWishlistShare(server: Server) {
+function renderWishlistShare(
+  server: Server,
+  search: WishlistFilters & { page?: number } = {}
+) {
   const calls = stubServer(server)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 } },
   })
   render(
     <QueryClientProvider client={queryClient}>
-      <WishlistShare />
+      <WishlistShare search={search} />
     </QueryClientProvider>
   )
   return calls
@@ -134,6 +138,102 @@ afterEach(() => {
 })
 
 describe("Wishlist Share button", () => {
+  it("copies the current filters or the whole list and resets the choice on reopen", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { clipboard: { writeText } })
+    renderWishlistShare(
+      { shared: true },
+      {
+        name: "Pika & friends",
+        localId: "025",
+        status: "needed",
+        expansionSetId: [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000002",
+        ],
+        rarityId: [
+          "00000000-0000-4000-8000-000000000003",
+          "00000000-0000-4000-8000-000000000004",
+        ],
+        category: ["Pokémon", "Trainer"],
+        tag: ["Basic", "2"],
+        viewerFilter: "have",
+        cardId: ["private-card"],
+        page: 9,
+      }
+    )
+    fireEvent.click(await enabledButton("Shared"))
+    expect(
+      (
+        await screen.findByRole("button", { name: "Current view" })
+      ).getAttribute("aria-pressed")
+    ).toBe("true")
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }))
+    await screen.findByText("Copied")
+    const copied = new URL(writeText.mock.calls[0][0])
+    expect(copied.pathname).toBe("/s/profile-ash/wishlist")
+    expect(copied.searchParams.get("name")).toBe("Pika & friends")
+    expect(copied.searchParams.get("status")).toBe("needed")
+
+    fireEvent.click(screen.getByRole("button", { name: "Whole list" }))
+    expect(screen.queryByText("Copied")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }))
+    await screen.findByText("Copied")
+    expect(writeText).toHaveBeenLastCalledWith(linkFor())
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    fireEvent.click(await enabledButton("Shared"))
+    expect(
+      (
+        await screen.findByRole("button", { name: "Current view" })
+      ).getAttribute("aria-pressed")
+    ).toBe("true")
+    expect(
+      screen.getByRole("textbox", { name: "Share link" })
+    ).not.toHaveProperty("value", linkFor())
+  })
+
+  it.each<WishlistFilters>([
+    { name: "Pikachu" },
+    { localId: "2" },
+    { expansionSetId: ["00000000-0000-4000-8000-000000000001"] },
+    { rarityId: ["00000000-0000-4000-8000-000000000002"] },
+    { category: ["Pokémon"] },
+    { tag: ["2"] },
+    { status: "needed" },
+    { status: "fulfilled" },
+  ])(
+    "offers a current-view link for a single active filter: %j",
+    async (search) => {
+      renderWishlistShare({ shared: true }, search)
+      fireEvent.click(await enabledButton("Shared"))
+      expect(
+        await screen.findByRole("button", { name: "Current view" })
+      ).toBeTruthy()
+      expect(
+        screen.getByRole("textbox", { name: "Share link" })
+      ).not.toHaveProperty("value", linkFor())
+    }
+  )
+
+  it.each<WishlistFilters>([
+    {},
+    { status: "all" },
+    { status: "all", viewerFilter: "dont-have" },
+  ])(
+    "offers only the whole-list action without owner filters: %j",
+    async (search) => {
+      renderWishlistShare({ shared: true }, search)
+      fireEvent.click(await enabledButton("Shared"))
+      expect(
+        await screen.findByRole("textbox", { name: "Share link" })
+      ).toHaveProperty("value", linkFor())
+      expect(screen.queryByRole("button", { name: "Current view" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Whole list" })).toBeNull()
+      expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1)
+    }
+  )
+
   it("names the button from the meta flag, off by default", async () => {
     const calls = renderWishlistShare({ shared: false })
 
@@ -151,7 +251,10 @@ describe("Wishlist Share button", () => {
   })
 
   it("warns before the first share, and offers no link while the flag is off", async () => {
-    const calls = renderWishlistShare({ shared: false })
+    const calls = renderWishlistShare(
+      { shared: false },
+      { name: "Pika", status: "needed" }
+    )
 
     fireEvent.click(await enabledButton("Share"))
 
