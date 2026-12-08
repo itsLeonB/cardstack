@@ -168,7 +168,7 @@ export function VirtualGrid<T>({
   const anchor = useRef({ columns, card: 0 })
   const anchorFrame = useRef(0)
   const trackTopCard = useCallback(() => {
-    if (anchor.current.columns !== columns) return
+    if (anchor.current.columns !== columns || anchorFrame.current !== 0) return
     // Keep the rows and column count from the same render during a resize.
     const firstVisibleRow =
       virtualRows.find((row) => row.end > window.scrollY + HEADER_HEIGHT)
@@ -194,10 +194,11 @@ export function VirtualGrid<T>({
     const target = Math.floor(tracked.card / columns)
     // Two column changes within a frame must end in one scroll.
     cancelAnimationFrame(anchorFrame.current)
-    anchorFrame.current = requestAnimationFrame(() =>
+    anchorFrame.current = requestAnimationFrame(() => {
+      anchorFrame.current = 0
       // Never smooth: no animation, whatever the reduced-motion setting.
       virtualizer.scrollToIndex(target, { align: "start", behavior: "instant" })
-    )
+    })
   })
   useEffect(
     () => () => {

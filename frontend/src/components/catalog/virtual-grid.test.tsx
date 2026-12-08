@@ -191,18 +191,34 @@ describe("VirtualGrid", () => {
     }
   )
 
-  it("scrolls once when the columns change twice within a frame", () => {
-    const frames = queueFrames()
-    renderGrid(2000, false)
-    act(() => layout.scrollTo(4000))
-    vi.mocked(window.scrollTo).mockClear()
+  it.each([false, true])(
+    "keeps the anchor across two column changes in one frame (scroll: %s)",
+    (scrollBetweenResizes) => {
+      const frames = queueFrames()
+      render(
+        <VirtualGrid
+          items={items(2000, `double-resize-${scrollBetweenResizes}`)}
+          getKey={(item) => item}
+          renderItem={(item) => <button type="button">{item}</button>}
+          canLoadMore={false}
+          onLoadMore={vi.fn()}
+        />
+      )
+      act(() => layout.scrollTo(4000))
+      vi.mocked(window.scrollTo).mockClear()
 
-    act(() => layout.resize(600))
-    act(() => layout.resize(800))
-    act(() => frames.splice(0).forEach((run) => run(0)))
+      act(() => layout.resize(600))
+      if (scrollBetweenResizes) act(() => layout.scrollTo(4000))
+      act(() => layout.resize(800))
+      act(() => frames.splice(0).forEach((run) => run(0)))
 
-    expect(window.scrollTo).toHaveBeenCalledTimes(1)
-  })
+      expect(window.scrollTo).toHaveBeenCalledTimes(1)
+      // Card 45 stays in view: row 11 of the four-column layout.
+      expect(window.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 11 * 429 - 56 })
+      )
+    }
+  )
 
   it("does not scroll on the first column settle when still at the top", () => {
     const frames = queueFrames()
