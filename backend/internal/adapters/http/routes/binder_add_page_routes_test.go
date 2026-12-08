@@ -179,10 +179,14 @@ func TestBinderAddPageRollsBackSlotsAndNewLeafOnFailure(t *testing.T) {
 	decodeBinderPage(t, placeCardAt(api, owner, id, 1, 1, 1, card))
 	decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 2, 1, 1))
 	before := []binderPageEnvelope{getPage(t, api, owner, id, 1), getPage(t, api, owner, id, 2)}
-	// Fail after SQL has written a Slot, when the new Leaf also already exists.
+	// Fail on the second Page write, after the first Page and new Leaf were saved.
+	writes := 0
 	require.NoError(t, api.db.Callback().Update().After("gorm:update").Register("fail-page-shift", func(tx *gorm.DB) {
 		if tx.Statement.Table == "binder_slots" {
-			assert.Error(t, tx.AddError(errors.New("slot write failed")))
+			writes++
+			if writes == 2 {
+				assert.Error(t, tx.AddError(errors.New("slot write failed")))
+			}
 		}
 	}))
 	t.Cleanup(func() { assert.NoError(t, api.db.Callback().Update().Remove("fail-page-shift")) })

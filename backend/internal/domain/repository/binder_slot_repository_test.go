@@ -231,6 +231,51 @@ func TestBinderSlotRepository_ListSlotsFromPage(t *testing.T) {
 	assert.Empty(t, slots)
 }
 
+func TestBinderSlotRepository_MoveSlotsOnPage(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	repo := NewBinderSlotRepository(crud.NewRepository[entity.BinderSlot](db))
+	binder, first := newBinderWithLeaf(t, db, "Page batch")
+	second := entity.BinderLeaf{CollectionID: binder.ID, Position: 2}
+	require.NoError(t, db.Create(&second).Error)
+	slots := []entity.BinderSlot{
+		{CollectionID: binder.ID, LeafID: first.ID, Side: "front", Row: 1, Column: 1, Unidentified: true},
+		{CollectionID: binder.ID, LeafID: first.ID, Side: "front", Row: 2, Column: 2, Unidentified: true},
+		{CollectionID: binder.ID, LeafID: first.ID, Side: "back", Row: 1, Column: 1, Unidentified: true},
+		{CollectionID: binder.ID, LeafID: second.ID, Side: "back", Row: 2, Column: 2, Unidentified: true},
+	}
+	require.NoError(t, db.Create(&slots).Error)
+	readSlots := func() []entity.BinderSlot {
+		var got []entity.BinderSlot
+		require.NoError(t, db.Where("collection_id = ?", binder.ID).Order("id").Find(&got).Error)
+		return got
+	}
+	before := readSlots()
+	// A mismatched Collection must not move Slots even when the Leaf matches.
+	require.NoError(t, repo.MoveSlotsOnPage(ctx, uuid.New(), first.ID, "front", second.ID, "back"))
+	assert.Equal(t, before, readSlots())
+	// A collision in one row must leave the whole Page unchanged.
+	require.ErrorContains(t, repo.MoveSlotsOnPage(ctx, binder.ID, first.ID, "front", second.ID, "back"), "binder_slots_leaf_side_row_column_key")
+	assert.Equal(t, before, readSlots())
+	require.NoError(t, db.Model(&slots[3]).Update("side", "front").Error)
+	require.NoError(t, repo.MoveSlotsOnPage(ctx, binder.ID, first.ID, "front", second.ID, "back"))
+	got := readSlots()
+	require.Len(t, got, len(slots))
+	for _, slot := range got {
+		switch slot.ID {
+		case slots[0].ID, slots[1].ID:
+			assert.Equal(t, second.ID, slot.LeafID)
+			assert.Equal(t, "back", slot.Side)
+		case slots[2].ID:
+			assert.Equal(t, first.ID, slot.LeafID)
+			assert.Equal(t, "back", slot.Side)
+		case slots[3].ID:
+			assert.Equal(t, second.ID, slot.LeafID)
+			assert.Equal(t, "front", slot.Side)
+		}
+	}
+}
+
 func TestBinderSlotRepository_NilIDsMatchNothing(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
