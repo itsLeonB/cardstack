@@ -163,7 +163,7 @@ _Avoid_: calling it the "admin page" or "admin area" — those named the old `/a
 
 **Shared**:
 A Collection or a Wishlist its owner has made viewable by anyone who has its link, signed in or not (a Guest included). Sharing is off by default, and turning it off makes the link stop working at once. A shared page shows the owner's full name, never their email, and has no edit controls. A Collection that is not Shared is private to its owner.
-_Avoid_: "public" for a Collection that merely has a link nobody has been given — Shared is the owner's explicit choice, and a Collection is either Shared or private, nothing in between.
+_Avoid_: "public" for a Collection that merely has a link nobody has been given — Shared is the owner's explicit choice, and a Collection is either Shared or private, nothing in between. Filters in a Shared link set the starting view, not access limits; viewers can clear them.
 
 **Slug**:
 The readable, stable name of a profile or of a Shared Collection, as it appears in their link: the owner's name or the Collection's title, lower-cased and hyphenated, followed by a short random-looking tail so two with the same name still differ (a Collection's tail is drawn afresh each time sharing is turned on, so a revoked link never comes back). A profile always has a Slug. A Collection has one only while it is Shared; a Collection with no Slug is private.
