@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { NOINDEX_META, pageHead } from "@/lib/site"
@@ -89,6 +90,24 @@ function SharedCollectionPage() {
   return <SharedCollectionList shared={shared} />
 }
 
+function SharedBinderDisclosure({ children }: { children: React.ReactNode }) {
+  const [hasOpened, setHasOpened] = useState(false)
+
+  return (
+    <details
+      className="flex flex-col gap-6"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setHasOpened(true)
+      }}
+    >
+      <summary className="cursor-pointer rounded-md py-3 font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/30">
+        View full binder Pages
+      </summary>
+      {hasOpened && children}
+    </details>
+  )
+}
+
 function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
   const { profileSlug, collectionSlug } = Route.useParams()
   const { filtersRemoved, ...sharedSearch } = Route.useSearch()
@@ -143,15 +162,9 @@ function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
       />
       {binderPages &&
         (hasActiveFilters(search) ? (
-          <details
-            key={`${profileSlug}/${collectionSlug}`}
-            className="flex flex-col gap-6"
-          >
-            <summary className="cursor-pointer rounded-md py-3 font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/30">
-              View full binder Pages
-            </summary>
+          <SharedBinderDisclosure key={`${profileSlug}/${collectionSlug}`}>
             {binderPages}
-          </details>
+          </SharedBinderDisclosure>
         ) : (
           binderPages
         ))}

@@ -267,13 +267,15 @@ describe("Shared Wishlist page", () => {
       expect(
         await screen.findByText("This Wishlist has no Cards yet.")
       ).toBeTruthy()
-      expect(
-        requests.some(
-          (request) =>
-            request.startsWith(`${API}/entries?`) &&
-            request.includes("status=all")
-        )
-      ).toBe(true)
+      await vi.waitFor(() =>
+        expect(
+          requests.some(
+            (request) =>
+              request.startsWith(`${API}/entries?`) &&
+              request.includes("status=all")
+          )
+        ).toBe(true)
+      )
     }
   )
 

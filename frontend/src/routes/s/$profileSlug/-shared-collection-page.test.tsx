@@ -91,9 +91,9 @@ interface SharedStub {
 function stubSharedApi(stub: SharedStub = {}) {
   const requests: string[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    await new Promise((resolve) => setTimeout(resolve, 1))
     const url = new URL(String(input))
     requests.push(url.pathname + url.search)
+    await new Promise((resolve) => setTimeout(resolve, 1))
     const reply = (status: number, body: ApiBody) =>
       new Response(JSON.stringify(body), {
         status,
@@ -345,14 +345,17 @@ describe("Shared Collection page", () => {
     ).toBeTruthy()
     const summary = screen.getByText("View full binder Pages")
     const details = summary.closest("details")!
-    const binder = await within(details).findByRole("region", {
-      name: "Binder page",
-    })
-    // jsdom role queries ignore closed details; Playwright checks visibility.
     expect(details.open).toBe(false)
+    expect(requests.some((request) => request.includes("/pages/"))).toBe(false)
+    expect(
+      within(details).queryByRole("region", { name: "Binder page" })
+    ).toBeNull()
 
     fireEvent.click(summary)
     expect(details.open).toBe(true)
+    const binder = await within(details).findByRole("region", {
+      name: "Binder page",
+    })
     expect(
       within(binder).getByRole("group", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -365,6 +368,11 @@ describe("Shared Collection page", () => {
     expect(await screen.findByText("Page 1 of 2")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Next page" }))
     expect(await screen.findByText("Leaf 1, back")).toBeTruthy()
+    fireEvent.click(summary)
+    await vi.waitFor(() => expect(details.open).toBe(false))
+    fireEvent.click(summary)
+    await vi.waitFor(() => expect(details.open).toBe(true))
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy()
     expect(requests.filter((request) => request.includes("/pages/"))).toEqual([
       `${API}/pages/1`,
       `${API}/pages/2`,
