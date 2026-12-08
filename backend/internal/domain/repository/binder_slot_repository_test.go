@@ -189,6 +189,48 @@ func TestBinderSlotRepository_ListAllOccupiedSlots(t *testing.T) {
 // TestBinderSlotRepository_NilIDsMatchNothing: a nil Collection or a nil Card id
 // is refused before the query, so it cannot match the Unidentified Slots, whose
 // card_id is NULL.
+func TestBinderSlotRepository_ListSlotsFromPage(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	repo := NewBinderSlotRepository(crud.NewRepository[entity.BinderSlot](db))
+	binder, first := newBinderWithLeaf(t, db, "Page boundary")
+	second := entity.BinderLeaf{CollectionID: binder.ID, Position: 2}
+	require.NoError(t, db.Create(&second).Error)
+	elsewhere, otherLeaf := newBinderWithLeaf(t, db, "Other binder")
+	placeSlotRow(t, db, elsewhere, otherLeaf, 1, 1, nil, true)
+	for _, leaf := range []entity.BinderLeaf{first, second} {
+		placeSlotRow(t, db, binder, leaf, 1, 1, nil, true)
+		require.NoError(t, db.Create(&entity.BinderSlot{CollectionID: binder.ID, LeafID: leaf.ID, Side: "back", Row: 2, Column: 2, Unidentified: true}).Error)
+	}
+	for _, tt := range []struct {
+		name     string
+		boundary int
+		pages    []int
+	}{
+		{"front includes both faces", 3, []int{3, 4}},
+		{"back excludes its front", 2, []int{2, 3, 4}},
+		{"after final excludes all", 5, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			slots, err := repo.ListSlotsFromPage(ctx, binder.ID, tt.boundary)
+			require.NoError(t, err)
+			var pages []int
+			for _, slot := range slots {
+				page := slot.Leaf.Position * 2
+				if slot.Side == "front" {
+					page--
+				}
+				pages = append(pages, page)
+				assert.Equal(t, binder.ID, slot.CollectionID)
+			}
+			assert.ElementsMatch(t, tt.pages, pages)
+		})
+	}
+	slots, err := repo.ListSlotsFromPage(ctx, uuid.Nil, 1)
+	require.NoError(t, err)
+	assert.Empty(t, slots)
+}
+
 func TestBinderSlotRepository_NilIDsMatchNothing(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()

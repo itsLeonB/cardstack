@@ -11,7 +11,7 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import { toast } from "sonner"
 import { BinderView } from "./binder-view"
-import { savePageReview } from "@/lib/page-review-store"
+import { listPageReviews, savePageReview } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { fakeBinder, stubBinderApi } from "@/test-binder-api"
 
@@ -83,6 +83,7 @@ describe("BinderView Add Page", () => {
       const fetchMock = stubBinderApi(binder)
       const error = vi.spyOn(toast, "error")
       await savePageReview(pendingReview(1))
+      const original = await listPageReviews("user-1", "col-1")
       renderWithClient(<BinderView collectionId="col-1" />)
       await screen.findByText(BANNER)
       if (failure === "network")
@@ -92,8 +93,26 @@ describe("BinderView Add Page", () => {
 
       await waitFor(() => expect(error).toHaveBeenCalled())
       expect(screen.getByText("Page 1 of 4")).toBeTruthy()
-      expect(screen.getByText(BANNER)).toBeTruthy()
-      expect(screen.getByRole("button", { name: "Go to Page 1" })).toBeTruthy()
+      expect(await listPageReviews("user-1", "col-1")).toEqual(original)
+      if (failure === "network") {
+        expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
+        expect(
+          await screen.findByRole("button", {
+            name: "I verified the Page was not added",
+          })
+        ).toBeTruthy()
+        cleanup()
+        renderWithClient(<BinderView collectionId="col-1" />)
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "I verified the Page was not added",
+          })
+        )
+      }
+      expect(await screen.findByText(BANNER)).toBeTruthy()
+      expect(
+        await screen.findByRole("button", { name: "Go to Page 1" })
+      ).toBeTruthy()
       expect(screen.queryByRole("button", { name: "Go to Page 2" })).toBeNull()
     }
   )
@@ -114,7 +133,8 @@ describe("BinderView Add Page", () => {
     await screen.findByText(BANNER)
     fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
     await waitFor(() => expect(finish).toBeTypeOf("function"))
-    expect(screen.getByRole("button", { name: "Go to Page 1" })).toBeTruthy()
+    expect(await listPageReviews("user-1", "col-1")).toHaveLength(1)
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
     expect(
       screen
         .getByRole("button", { name: "Add Page before" })

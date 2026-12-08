@@ -774,6 +774,66 @@ func (_c *MockBinderSlotRepository_ListSlotsAt_Call) RunAndReturn(run func(conte
 	return _c
 }
 
+// ListSlotsFromPage provides a mock function with given fields: ctx, collectionID, boundary
+func (_m *MockBinderSlotRepository) ListSlotsFromPage(ctx context.Context, collectionID uuid.UUID, boundary int) ([]entity.BinderSlot, error) {
+	ret := _m.Called(ctx, collectionID, boundary)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListSlotsFromPage")
+	}
+
+	var r0 []entity.BinderSlot
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, int) ([]entity.BinderSlot, error)); ok {
+		return rf(ctx, collectionID, boundary)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, int) []entity.BinderSlot); ok {
+		r0 = rf(ctx, collectionID, boundary)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.BinderSlot)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, int) error); ok {
+		r1 = rf(ctx, collectionID, boundary)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockBinderSlotRepository_ListSlotsFromPage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListSlotsFromPage'
+type MockBinderSlotRepository_ListSlotsFromPage_Call struct {
+	*mock.Call
+}
+
+// ListSlotsFromPage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - collectionID uuid.UUID
+//   - boundary int
+func (_e *MockBinderSlotRepository_Expecter) ListSlotsFromPage(ctx interface{}, collectionID interface{}, boundary interface{}) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	return &MockBinderSlotRepository_ListSlotsFromPage_Call{Call: _e.mock.On("ListSlotsFromPage", ctx, collectionID, boundary)}
+}
+
+func (_c *MockBinderSlotRepository_ListSlotsFromPage_Call) Run(run func(ctx context.Context, collectionID uuid.UUID, boundary int)) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_ListSlotsFromPage_Call) Return(_a0 []entity.BinderSlot, _a1 error) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_ListSlotsFromPage_Call) RunAndReturn(run func(context.Context, uuid.UUID, int) ([]entity.BinderSlot, error)) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListSlotsOnPage provides a mock function with given fields: ctx, leafID, side, includeUnpublished
 func (_m *MockBinderSlotRepository) ListSlotsOnPage(ctx context.Context, leafID uuid.UUID, side string, includeUnpublished bool) ([]entity.BinderSlot, error) {
 	ret := _m.Called(ctx, leafID, side, includeUnpublished)

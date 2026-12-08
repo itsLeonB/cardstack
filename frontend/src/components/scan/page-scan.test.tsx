@@ -21,6 +21,7 @@ import { Blob as NodeBlob } from "node:buffer"
 import { ScanPageFlow } from "./page-scan"
 import {
   loadPageReview,
+  savePageInsertion,
   renamePageReview,
   savePageReview,
 } from "@/lib/page-review-store"
@@ -1084,6 +1085,22 @@ describe("ScanPageFlow, pending Page Review", () => {
     void router.history.push("/elsewhere")
     expect(await screen.findByText("Somewhere else")).toBeTruthy()
     expect(screen.queryByText("Leave this review?")).toBeNull()
+  })
+
+  it("blocks Confirm in an open scan while its Page insertion needs recovery", async () => {
+    const user = userEvent.setup()
+    await savePageReview(fourMatched)
+    resumeFlow(fourMatched)
+    await screen.findByText("Check each cell.")
+    await savePageInsertion({ ...key, page: 0, boundary: 1, outcome: "added" })
+    await user.click(confirmButton())
+    expect(
+      await screen.findByText(
+        "Recover pending scans in the binder before confirming."
+      )
+    ).toBeTruthy()
+    expect(saves).toEqual([])
+    expect((await loadPageReview(key))?.cells).toHaveLength(4)
   })
 
   it("clears the saved review when Confirm succeeds, and keeps it when Confirm fails", async () => {

@@ -26,7 +26,11 @@ import type {
 } from "@/generated/models"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
-import { removePageReview, savePageReview } from "@/lib/page-review-store"
+import {
+  assertPageReviewReady,
+  removePageReview,
+  savePageReview,
+} from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
 import { useCameraFrameSource } from "@/lib/frame-source"
@@ -252,7 +256,15 @@ export function ScanPageFlow({
     matches.reprint(index, card, position)
   }
 
-  function confirm() {
+  async function confirm() {
+    try {
+      await assertPageReviewReady({ userId, collectionId })
+      if (resume && resume.page !== page.page)
+        throw new Error("This review moved. Open it again from the binder.")
+    } catch {
+      setError("Recover pending scans in the binder before confirming.")
+      return
+    }
     // A cell still queued or loading holds the Confirm, marked or not.
     if (matches.pending) return
     const slots = targets.filter(
@@ -366,7 +378,7 @@ export function ScanPageFlow({
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={matches.pending || replace.isPending}
-                onClick={confirm}
+                onClick={() => void confirm()}
               >
                 {replace.isPending ? "Saving…" : "Confirm"}
               </Button>

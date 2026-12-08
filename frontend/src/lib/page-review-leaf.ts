@@ -8,6 +8,8 @@ import {
   listPageReviews,
   removePageReview,
   renamePageReview,
+  savePageInsertion,
+  recoverPageInsertion,
 } from "@/lib/page-review-store"
 
 /** `leaf` is the Leaf number the new Leaf takes, or the removed Leaf's number. */
@@ -73,13 +75,8 @@ export async function applyPageInsertion(
   scope: BinderScope,
   boundary: number
 ): Promise<void> {
-  const reviews = await listPageReviews(scope.userId, scope.collectionId)
-  const moved = reviews
-    .filter((review) => review.page >= boundary)
-    .sort((a, b) => b.page - a.page)
-  for (const review of moved) {
-    await renamePageReview(review, review.page + 1)
-  }
+  await savePageInsertion({ ...scope, page: 0, boundary, outcome: "added" })
+  await recoverPageInsertion(scope)
 }
 
 /** Discards reviews whose cells no longer fit the Layout. */

@@ -23,8 +23,13 @@ import { PendingReviewBanner } from "@/components/scan/pending-review-banner"
 import { PendingReviewNotice } from "@/components/scan/pending-review-notice"
 import { ScanThisPageButton } from "@/components/scan/scan-this-page-button"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
-import { listPageReviews } from "@/lib/page-review-store"
-import type { PendingPageReview } from "@/lib/page-review-store"
+import {
+  listPageReviews,
+  loadPageInsertion,
+  savePageInsertion,
+  recoverPageInsertion,
+} from "@/lib/page-review-store"
+import type { PageInsertion, PendingPageReview } from "@/lib/page-review-store"
 import {
   applyLeafChange,
   applyPageInsertion,
@@ -100,6 +105,50 @@ export function BinderView({
   const currentPage = binderPage?.page ?? requestedPage
 
   const [addingPage, setAddingPage] = useState(false)
+  const [insertion, setInsertion] = useState<PageInsertion>()
+  const [reviewsChecked, setReviewsChecked] = useState(false)
+  const reviewsBlocked = !reviewsChecked || insertion !== undefined
+
+  useEffect(() => {
+    setReviewsChecked(false)
+    if (!userId || !globalThis.indexedDB) {
+      setReviewsChecked(true)
+      return
+    }
+    let current = true
+    loadPageInsertion({ userId, collectionId }).then(
+      (found) => {
+        if (!current) return
+        setInsertion(found)
+        setReviewsChecked(true)
+      },
+      () => {
+        if (current)
+          setLeafError("Could not check pending scans. Reload to try again.")
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [userId, collectionId])
+
+  async function recoverInsertion(outcome?: PageInsertion["outcome"]) {
+    if (!userId || !insertion) return
+    setAddingPage(true)
+    try {
+      const resolved = outcome ?? insertion.outcome
+      await savePageInsertion({ ...insertion, outcome: resolved })
+      await recoverPageInsertion({ userId, collectionId })
+      setInsertion(undefined)
+      setLeafError(null)
+      setReviewsVersion((version) => version + 1)
+      void invalidatePendingReviews(queryClient)
+    } catch {
+      setLeafError("Could not recover pending scans. Try again.")
+    } finally {
+      setAddingPage(false)
+    }
+  }
   const addPageMutation = useAddBinderPage()
   const addLeafMutation = useAddBinderLeaf()
   const removeLeafMutation = useRemoveBinderLeaf()
@@ -132,7 +181,12 @@ export function BinderView({
   const rows = binderPage?.layout.rows
   const columns = binderPage?.layout.columns
   useEffect(() => {
-    if (userId === undefined || rows === undefined || columns === undefined) {
+    if (
+      reviewsBlocked ||
+      userId === undefined ||
+      rows === undefined ||
+      columns === undefined
+    ) {
       return
     }
     // Without IndexedDB nothing was saved, so there is nothing to discard.
@@ -147,7 +201,7 @@ export function BinderView({
       },
       () => undefined
     )
-  }, [queryClient, userId, collectionId, rows, columns])
+  }, [queryClient, userId, collectionId, rows, columns, reviewsBlocked])
 
   // Steps from the requested Page, not the shown one, so two quick taps move
   // two Pages even before the first has loaded.
@@ -198,18 +252,24 @@ export function BinderView({
   }
 
   async function addPage(placement: "before" | "after") {
-    if (!binderPage || addingPage) return
+    if (!binderPage || addingPage || reviewsBlocked) return
     setAddingPage(true)
     setLeafError(null)
     const boundary = binderPage.page + (placement === "after" ? 1 : 0)
     const scope = userId === undefined ? undefined : { userId, collectionId }
     let saved = false
+    let prepared: PageInsertion | undefined
     try {
       // Without IndexedDB, scanning keeps no stored reviews to move.
       const reviews =
         scope && globalThis.indexedDB
           ? await listPageReviews(scope.userId, collectionId)
           : []
+      if (scope && reviews.some((review) => review.page >= boundary)) {
+        prepared = { ...scope, page: 0, boundary, outcome: "unknown" }
+        await savePageInsertion(prepared)
+        setInsertion(prepared)
+      }
       const response = await addPageMutation.mutateAsync({
         id: collectionId,
         data: {
@@ -219,13 +279,24 @@ export function BinderView({
         },
       })
       if (response.status !== 201) {
+        if (prepared) {
+          prepared = { ...prepared, outcome: "refused" }
+          setInsertion(prepared)
+          await savePageInsertion(prepared)
+          await recoverPageInsertion(prepared)
+          setInsertion(undefined)
+        }
         toast.error(errorDetail(response, "Could not add a Page.") ?? "")
         return
       }
       saved = true
       clearSlotMarks()
       invalidateBinder(queryClient, collectionId)
-      if (scope && reviews.length > 0) await applyPageInsertion(scope, boundary)
+      if (prepared && scope) {
+        setInsertion({ ...prepared, outcome: "added" })
+        await applyPageInsertion(scope, boundary)
+        setInsertion(undefined)
+      }
       setReviewsVersion((version) => version + 1)
       void invalidatePendingReviews(queryClient)
       setRequestedPage(boundary)
@@ -407,7 +478,10 @@ export function BinderView({
     openerRef.current?.focus()
   }
   const leafBusy =
-    addingPage || addLeafMutation.isPending || removeLeafMutation.isPending
+    addingPage ||
+    reviewsBlocked ||
+    addLeafMutation.isPending ||
+    removeLeafMutation.isPending
 
   return (
     <div className="flex flex-col gap-6">
@@ -468,28 +542,68 @@ export function BinderView({
             {jumpError}
           </p>
         )}
-        <PendingReviewNotice
-          collectionId={collectionId}
-          onJump={setRequestedPage}
-        />
-        <PendingReviewBanner
-          key={reviewsVersion}
-          collectionId={collectionId}
-          page={binderPage.page}
-          onResume={(review) => {
-            setResuming(review)
-            setScanning(true)
-          }}
-        />
-        <ScanThisPageButton
-          collectionId={collectionId}
-          page={binderPage.page}
-          onScan={(review) => {
-            setResuming(review)
-            setScanning(true)
-          }}
-        />
+        {!reviewsBlocked && (
+          <>
+            <PendingReviewNotice
+              collectionId={collectionId}
+              onJump={setRequestedPage}
+            />
+            <PendingReviewBanner
+              key={reviewsVersion}
+              collectionId={collectionId}
+              page={binderPage.page}
+              onResume={(review) => {
+                setResuming(review)
+                setScanning(true)
+              }}
+            />
+            <ScanThisPageButton
+              collectionId={collectionId}
+              page={binderPage.page}
+              onScan={(review) => {
+                setResuming(review)
+                setScanning(true)
+              }}
+            />
+          </>
+        )}
       </div>
+
+      {insertion && (
+        <div role="alert" className="flex flex-col items-start gap-2">
+          <p>
+            Pending scans are blocked until their Page positions recover. Do not
+            add the Page again.
+          </p>
+          {insertion.outcome === "unknown" ? (
+            <>
+              <p>
+                Check the saved binder contents first. A wrong answer can send a
+                scan to the wrong Page.
+              </p>
+              <Button
+                disabled={addingPage}
+                onClick={() => void recoverInsertion("added")}
+              >
+                I verified the Page was added
+              </Button>
+              <Button
+                disabled={addingPage}
+                onClick={() => void recoverInsertion("refused")}
+              >
+                I verified the Page was not added
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={addingPage}
+              onClick={() => void recoverInsertion()}
+            >
+              Recover pending scans
+            </Button>
+          )}
+        </div>
+      )}
 
       {moving && (
         <BinderMoveBanner
@@ -503,7 +617,7 @@ export function BinderView({
       <section
         ref={pageRef}
         aria-label="Binder page"
-        inert={addingPage}
+        inert={addingPage || reviewsBlocked}
         className="flex flex-col gap-3"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -588,7 +702,10 @@ export function BinderView({
         )}
       </div>
 
-      <div className="flex flex-col gap-3 border-t pt-4" inert={addingPage}>
+      <div
+        className="flex flex-col gap-3 border-t pt-4"
+        inert={addingPage || reviewsBlocked}
+      >
         {!empty && (
           <p className="text-sm">
             The Layout and its rows and columns can change only while every Slot

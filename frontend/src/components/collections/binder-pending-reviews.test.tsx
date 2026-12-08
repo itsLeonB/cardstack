@@ -15,9 +15,13 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router"
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { BinderView } from "./binder-view"
-import { loadPageReview, savePageReview } from "@/lib/page-review-store"
+import {
+  listPageReviews,
+  loadPageReview,
+  savePageReview,
+} from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { catalogCard, fakeBinder, stubBinderApi } from "@/test-binder-api"
 
@@ -72,66 +76,107 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe("BinderView pending Page reviews", () => {
-  it("resumes the same choices after Add Page before and confirms only their new Page", async () => {
-    const user = userEvent.setup()
-    const first = catalogCard("card-1", "First Card", "1")
-    const chosen = catalogCard("card-2", "Chosen Card", "2")
-    const binder = fakeBinder({ leafCount: 2, catalog: [first, chosen] })
-    stubBinderApi(binder)
-    const review = reviewFor(3)
-    review.cells[0] = {
-      photo: new Blob(["cell"]),
-      match: {
-        status: "matched",
-        confident: false,
-        candidates: [first, chosen],
-      },
-      cardId: chosen.id,
-    }
-    review.cells[1]!.mark = "empty"
-    review.cells[2]!.mark = "unidentified"
-    review.cells[3]!.mark = "empty"
-    await savePageReview(review)
-    renderBinder()
-    await screen.findByText("Page 1 of 4")
-    await user.click(
-      await screen.findByRole("button", { name: "Go to Page 3" })
-    )
-    await screen.findByText("Page 3 of 4")
-    await user.click(screen.getByRole("button", { name: "Add Page before" }))
-    await waitFor(() =>
-      expect(screen.queryByText("This Page has an unfinished scan.")).toBeNull()
-    )
-    await user.click(
-      await screen.findByRole("button", { name: "Go to Page 4" })
-    )
-    await screen.findByText("Page 4 of 4")
-    await user.click(await screen.findByRole("button", { name: "Resume" }))
-    expect(await screen.findByText("Chosen Card")).toBeTruthy()
-    await user.click(await screen.findByRole("button", { name: "Confirm" }))
-    await waitFor(() =>
+  it.each([false, true])(
+    "resumes shifted reviews (%s)",
+    async (failStorage) => {
+      const user = userEvent.setup()
+      const first = catalogCard("card-1", "First Card", "1")
+      const chosen = catalogCard("card-2", "Chosen Card", "2")
+      const binder = fakeBinder({ leafCount: 2, catalog: [first, chosen] })
+      stubBinderApi(binder)
+      const review = reviewFor(3)
+      review.cells[0] = {
+        photo: new Blob(["cell"]),
+        match: {
+          status: "matched",
+          confident: false,
+          candidates: [first, chosen],
+        },
+        cardId: chosen.id,
+      }
+      review.cells[1]!.mark = "empty"
+      review.cells[2]!.mark = "unidentified"
+      review.cells[3]!.mark = "empty"
+      review.photo = new Blob(["page photo"])
+      await savePageReview(review)
+      await savePageReview(reviewFor(4))
+      const original = await listPageReviews("user-1", "col-1")
+      renderBinder()
+      await screen.findByText("Page 1 of 4")
+      await user.click(
+        await screen.findByRole("button", { name: "Go to Page 3" })
+      )
+      await screen.findByText("Page 3 of 4")
+      const put = IDBObjectStore.prototype.put
+      const storage = vi
+        .spyOn(IDBObjectStore.prototype, "put")
+        .mockImplementation(function (this: IDBObjectStore, ...args) {
+          const request = put.apply(this, args)
+          if (failStorage && args[0].page === 4) this.transaction.abort()
+          return request
+        })
+      await user.click(screen.getByRole("button", { name: "Add Page before" }))
+      if (failStorage) {
+        await screen.findByRole("button", { name: "Recover pending scans" })
+        expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
+        expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+        expect(await listPageReviews("user-1", "col-1")).toEqual(original)
+        // A new view must read the durable recovery state, not stale query data.
+        cleanup()
+        renderBinder()
+        await screen.findByRole("button", { name: "Recover pending scans" })
+        expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
+        storage.mockRestore()
+        await user.click(
+          screen.getByRole("button", { name: "Recover pending scans" })
+        )
+      } else storage.mockRestore()
+      await waitFor(() =>
+        expect(
+          screen.queryByText("This Page has an unfinished scan.")
+        ).toBeNull()
+      )
+      await user.click(
+        await screen.findByRole("button", { name: "Go to Page 4" })
+      )
+      await screen.findByText("Page 4 of 6")
       expect(
-        binder.requests.find((request) => request.method === "PUT")?.path
-      ).toBe("/collections/col-1/binder/pages/4")
-    )
-    expect(
-      binder.requests.find((request) => request.method === "PUT")?.body
-    ).toEqual({
-      slots: [
-        { state: "card", cardId: "card-2" },
-        { state: "empty" },
-        { state: "unidentified" },
-        { state: "empty" },
-      ],
-    })
-    await waitFor(() =>
-      expect(screen.queryByRole("group", { name: "Pending scans" })).toBeNull()
-    )
-  })
+        await loadPageReview({
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 4,
+        })
+      ).toEqual({ ...original[0], page: 4 })
+      await user.click(await screen.findByRole("button", { name: "Resume" }))
+      expect(await screen.findByText("Chosen Card")).toBeTruthy()
+      await user.click(await screen.findByRole("button", { name: "Confirm" }))
+      await waitFor(() =>
+        expect(
+          binder.requests.find((request) => request.method === "PUT")?.path
+        ).toBe("/collections/col-1/binder/pages/4")
+      )
+      expect(
+        binder.requests.find((request) => request.method === "PUT")?.body
+      ).toEqual({
+        slots: [
+          { state: "card", cardId: "card-2" },
+          { state: "empty" },
+          { state: "unidentified" },
+          { state: "empty" },
+        ],
+      })
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Go to Page 4" })
+        ).toBeNull()
+      )
+    }
+  )
 
   it("lists the pending Pages under the jump form, and a number jumps to that Page", async () => {
     const user = userEvent.setup()

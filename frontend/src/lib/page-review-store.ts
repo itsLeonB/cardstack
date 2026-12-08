@@ -53,6 +53,7 @@ const keyOf = ({ userId, collectionId, page }: PageReviewKey) => [
 ]
 
 export async function savePageReview(review: PendingPageReview): Promise<void> {
+  await assertPageReviewReady(review)
   await transact("readwrite", (store) => store.put(review))
 }
 
@@ -67,7 +68,7 @@ export function listPageReviews(
   collectionId: string
 ): Promise<PendingPageReview[]> {
   const range = IDBKeyRange.bound(
-    [userId, collectionId],
+    [userId, collectionId, 1],
     [userId, collectionId, Infinity]
   )
   return transact("readonly", (store) => store.getAll(range))
@@ -77,6 +78,71 @@ export async function removePageReview(key: PageReviewKey): Promise<void> {
   await transact("readwrite", (store) => store.delete(keyOf(key)))
 }
 
+// Page zero is a binder-scoped recovery record, never a review.
+export interface PageInsertion extends Omit<PageReviewKey, "page"> {
+  page: 0
+  boundary: number
+  outcome: "unknown" | "added" | "refused"
+}
+
+type ReviewScope = Omit<PageReviewKey, "page">
+
+export function loadPageInsertion(
+  scope: ReviewScope
+): Promise<PageInsertion | undefined> {
+  return transact("readonly", (store) =>
+    store.get(keyOf({ ...scope, page: 0 }))
+  )
+}
+
+export async function savePageInsertion(
+  insertion: PageInsertion
+): Promise<void> {
+  await transact("readwrite", (store) => store.put(insertion))
+}
+
+export async function assertPageReviewReady(scope: ReviewScope): Promise<void> {
+  if (!globalThis.indexedDB) return
+  if (await loadPageInsertion(scope))
+    throw new Error("Recover pending scans in the binder before confirming.")
+}
+
+/** Applies all destinations and clears recovery in one IndexedDB transaction. */
+export async function recoverPageInsertion(scope: ReviewScope): Promise<void> {
+  await transact("readwrite", (store) => {
+    const request: IDBRequest<PageInsertion | undefined> = store.get(
+      keyOf({ ...scope, page: 0 })
+    )
+    request.onsuccess = () => {
+      const insertion = request.result
+      if (!insertion) return
+      const resolved = insertion.outcome
+      if (resolved === "unknown") {
+        store.transaction.abort()
+        return
+      }
+      if (resolved === "refused") {
+        store.delete(keyOf(insertion))
+        return
+      }
+      const reviews: IDBRequest<PendingPageReview[]> = store.getAll(
+        IDBKeyRange.bound(
+          [scope.userId, scope.collectionId, insertion.boundary],
+          [scope.userId, scope.collectionId, Infinity]
+        )
+      )
+      reviews.onsuccess = () => {
+        for (const review of reviews.result.reverse()) {
+          store.delete(keyOf(review))
+          store.put({ ...review, page: review.page + 1 })
+        }
+        store.delete(keyOf(insertion))
+      }
+    }
+    return request
+  })
+}
+
 export async function renamePageReview(
   key: PageReviewKey,
   page: number
@@ -84,8 +150,8 @@ export async function renamePageReview(
   if (key.page === page) return
   const review = await loadPageReview(key)
   if (!review) return
-  // Save under the new key before removing the old one: a failure in between
-  // leaves a duplicate, never a lost review.
-  await savePageReview({ ...review, page })
-  await removePageReview(key)
+  await transact("readwrite", (store) => {
+    store.put({ ...review, page })
+    return store.delete(keyOf(key))
+  })
 }
