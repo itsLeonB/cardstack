@@ -297,12 +297,13 @@ func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) 
 		for _, leaf := range leaves {
 			leafIDs[leaf.Position] = leaf.ID
 		}
-		for _, slot := range slots {
+		for i, slot := range slots {
+			if i > 0 && slot.LeafID == slots[i-1].LeafID && slot.Side == slots[i-1].Side {
+				continue
+			}
 			page := mapper.PageOf(slot.Leaf.Position, slot.Side)
 			position, side := mapper.LeafOf(page + 1)
-			slot.LeafID, slot.Side = leafIDs[position], side
-			slot.Leaf = entity.BinderLeaf{}
-			if _, err := s.slots.Update(ctx, slot); err != nil {
+			if err := s.slots.MoveSlotsOnPage(ctx, c.ID, slot.LeafID, slot.Side, leafIDs[position], side); err != nil {
 				return err
 			}
 		}

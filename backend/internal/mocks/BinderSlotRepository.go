@@ -895,6 +895,57 @@ func (_c *MockBinderSlotRepository_ListSlotsOnPage_Call) RunAndReturn(run func(c
 	return _c
 }
 
+// MoveSlotsOnPage provides a mock function with given fields: ctx, collectionID, leafID, side, destinationLeafID, destinationSide
+func (_m *MockBinderSlotRepository) MoveSlotsOnPage(ctx context.Context, collectionID uuid.UUID, leafID uuid.UUID, side string, destinationLeafID uuid.UUID, destinationSide string) error {
+	ret := _m.Called(ctx, collectionID, leafID, side, destinationLeafID, destinationSide)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MoveSlotsOnPage")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string, uuid.UUID, string) error); ok {
+		r0 = rf(ctx, collectionID, leafID, side, destinationLeafID, destinationSide)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockBinderSlotRepository_MoveSlotsOnPage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MoveSlotsOnPage'
+type MockBinderSlotRepository_MoveSlotsOnPage_Call struct {
+	*mock.Call
+}
+
+// MoveSlotsOnPage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - collectionID uuid.UUID
+//   - leafID uuid.UUID
+//   - side string
+//   - destinationLeafID uuid.UUID
+//   - destinationSide string
+func (_e *MockBinderSlotRepository_Expecter) MoveSlotsOnPage(ctx interface{}, collectionID interface{}, leafID interface{}, side interface{}, destinationLeafID interface{}, destinationSide interface{}) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	return &MockBinderSlotRepository_MoveSlotsOnPage_Call{Call: _e.mock.On("MoveSlotsOnPage", ctx, collectionID, leafID, side, destinationLeafID, destinationSide)}
+}
+
+func (_c *MockBinderSlotRepository_MoveSlotsOnPage_Call) Run(run func(ctx context.Context, collectionID uuid.UUID, leafID uuid.UUID, side string, destinationLeafID uuid.UUID, destinationSide string)) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(uuid.UUID), args[3].(string), args[4].(uuid.UUID), args[5].(string))
+	})
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_MoveSlotsOnPage_Call) Return(_a0 error) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_MoveSlotsOnPage_Call) RunAndReturn(run func(context.Context, uuid.UUID, uuid.UUID, string, uuid.UUID, string) error) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SaveMany provides a mock function with given fields: ctx, models
 func (_m *MockBinderSlotRepository) SaveMany(ctx context.Context, models []entity.BinderSlot) ([]entity.BinderSlot, error) {
 	ret := _m.Called(ctx, models)
