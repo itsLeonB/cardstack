@@ -91,7 +91,10 @@ function SharedWishlistPage() {
 
 function SharedWishlistList({ ownerName }: { ownerName: string }) {
   const { profileSlug } = Route.useParams()
-  const { filtersRemoved, ...search } = Route.useSearch()
+  // TanStack preserves unknown URL keys; strip them before API calls.
+  const { filtersRemoved, ...search } = sharedWishlistSearchSchema.parse(
+    Route.useSearch()
+  )
   const navigate = useNavigate({ from: Route.fullPath })
   const { isAuthenticated } = useSession()
   const isGuestViewer = useIsGuest()

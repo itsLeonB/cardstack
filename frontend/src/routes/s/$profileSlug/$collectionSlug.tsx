@@ -109,7 +109,10 @@ function SharedBinderDisclosure({ children }: { children: React.ReactNode }) {
 
 function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
   const { profileSlug, collectionSlug } = Route.useParams()
-  const { filtersRemoved, ...search } = Route.useSearch()
+  // TanStack preserves unknown URL keys; strip them before API calls.
+  const { filtersRemoved, ...search } = sharedCatalogSearchSchema.parse(
+    Route.useSearch()
+  )
   const navigate = useNavigate({ from: Route.fullPath })
 
   // A filter change starts a fresh list, so return to its top.

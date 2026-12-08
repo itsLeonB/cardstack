@@ -377,9 +377,9 @@ describe("Shared Wishlist page", () => {
         expect(screen.getByLabelText("Card name")).toHaveProperty("value", "")
       )
       expect(screen.getByLabelText("Card number")).toHaveProperty("value", "")
-      expect(router.state.location.search).toMatchObject({
-        status: "all",
-        viewerFilter: undefined,
+      await vi.waitFor(() => {
+        expect(router.state.location.search.status).toBe("all")
+        expect(router.state.location.search.viewerFilter).toBeUndefined()
       })
     }
   )
