@@ -68,10 +68,21 @@ export async function applyLeafChange(
   return plan.discard
 }
 
-/**
- * Discards the reviews of this binder whose cell count no longer matches the
- * Layout's rows and columns. Resolves with the Pages discarded.
- */
+/** Shifts reviews after a successful one-Page correction, highest first. */
+export async function applyPageInsertion(
+  scope: BinderScope,
+  boundary: number
+): Promise<void> {
+  const reviews = await listPageReviews(scope.userId, scope.collectionId)
+  const moved = reviews
+    .filter((review) => review.page >= boundary)
+    .sort((a, b) => b.page - a.page)
+  for (const review of moved) {
+    await renamePageReview(review, review.page + 1)
+  }
+}
+
+/** Discards reviews whose cells no longer fit the Layout. */
 export async function discardMismatchedReviews(
   scope: BinderScope,
   layout: { rows: number; columns: number }

@@ -14,6 +14,8 @@ export * from './binderLayoutBody.ts';
 export * from './binderLeafBody.ts';
 export * from './binderLeafBodyPlacement.ts';
 export * from './binderPage.ts';
+export * from './binderPageBody.ts';
+export * from './binderPageBodyPlacement.ts';
 export * from './binderPageReplaceBody.ts';
 export * from './binderPageReplaceResult.ts';
 export * from './binderPageSide.ts';

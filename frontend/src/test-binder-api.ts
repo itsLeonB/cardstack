@@ -1,5 +1,9 @@
 import { vi } from "vitest"
-import type { CardSummary, InventoryItem } from "@/generated/models"
+import type {
+  BinderPageSlotBody,
+  CardSummary,
+  InventoryItem,
+} from "@/generated/models"
 import type { SlotRef } from "@/lib/binder"
 
 // An in-memory binder behind a faked `fetch`, for tests of the binder views.
@@ -43,6 +47,9 @@ export interface RequestBody {
   columns?: number
   leafCount?: number
   leaf?: number
+  page?: number
+  reserveLastPage?: boolean
+  slots?: BinderPageSlotBody[] | null
   placement?: string
   cardId?: string
   from?: SlotRef
@@ -231,6 +238,20 @@ function respond(
       data: b.catalog,
       meta: { total: b.catalog.length, page: 1, limit: 60 },
     })
+  }
+  if (method === "POST" && path.endsWith("/binder/pages")) {
+    if (b.writeError)
+      return json(b.writeError.status, { detail: b.writeError.detail })
+    const at = (body?.page ?? 1) + (body?.placement === "after" ? 1 : 0)
+    const last = b.leafCount * 2
+    if (
+      at > last ||
+      body?.reserveLastPage ||
+      Object.keys(b.filled[last] ?? {}).length > 0
+    )
+      b.leafCount += 1
+    shiftPages(b, at, 1)
+    return json(201, { data: layoutOf(b) })
   }
   if (method === "POST" && path.endsWith("/binder/leaves")) {
     const leaf = body?.leaf ?? 1

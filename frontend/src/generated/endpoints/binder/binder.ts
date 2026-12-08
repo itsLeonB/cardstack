@@ -28,6 +28,7 @@ import type {
   BinderGridBody,
   BinderLayoutBody,
   BinderLeafBody,
+  BinderPageBody,
   BinderPageReplaceBody,
   BinderSlotCardBody,
   BinderSlotMoveBody,
@@ -600,6 +601,118 @@ export const useRemoveBinderLeaf = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getRemoveBinderLeafMutationOptions(options), queryClient);
+    }
+    export type addBinderPageResponse201 = {
+  data: EnvelopeBinderLayout
+  status: 201
+}
+
+export type addBinderPageResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type addBinderPageResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201 | 503>
+}
+
+export type addBinderPageResponseSuccess = (addBinderPageResponse201) & {
+  headers: Headers;
+};
+export type addBinderPageResponseError = (addBinderPageResponse503 | addBinderPageResponseDefault) & {
+  headers: Headers;
+};
+
+export type addBinderPageResponse = (addBinderPageResponseSuccess | addBinderPageResponseError)
+
+export const getAddBinderPageUrl = (id: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/collections/${id}/binder/pages`
+}
+
+/**
+ * @summary Insert an empty Page, shifting later contents without changing quantities and appending a paired Leaf only when needed
+ */
+export const addBinderPage = async (id: string,
+    binderPageBody: BinderPageBody, options?: Parameters<typeof customFetch>[1]): Promise<addBinderPageResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<addBinderPageResponse>(getAddBinderPageUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(binderPageBody)
+  }
+);}
+
+
+
+
+
+export const getAddBinderPageMutationKey = () => ['addBinderPage'] as const;
+
+export const getAddBinderPageMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addBinderPage>>, TError,AddBinderPageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addBinderPage>>, TError,AddBinderPageMutationVariables, TContext> => {
+
+const mutationKey = getAddBinderPageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addBinderPage>>, AddBinderPageMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  addBinderPage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddBinderPageMutationResult = NonNullable<Awaited<ReturnType<typeof addBinderPage>>>
+    export type AddBinderPageMutationBody = BinderPageBody
+    export type AddBinderPageMutationError = ErrorModel
+    export type AddBinderPageMutationVariables = {id: string;data: BinderPageBody}
+
+    /**
+ * @summary Insert an empty Page, shifting later contents without changing quantities and appending a paired Leaf only when needed
+ */
+export const useAddBinderPage = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addBinderPage>>, TError,AddBinderPageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addBinderPage>>,
+        TError,
+        AddBinderPageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddBinderPageMutationOptions(options), queryClient);
     }
     export type getBinderPageResponse200 = {
   data: EnvelopeBinderPage

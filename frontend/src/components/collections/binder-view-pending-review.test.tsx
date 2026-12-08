@@ -72,6 +72,101 @@ function goToPage(page: number) {
 
 const BANNER = "This Page has an unfinished scan."
 
+describe("BinderView Add Page", () => {
+  it.each(["refused", "network"])(
+    "keeps pending reviews on their Pages when Add Page is %s",
+    async (failure) => {
+      const binder = fakeBinder({
+        leafCount: 2,
+        writeError: { status: 400, detail: "Cannot add this Page." },
+      })
+      const fetchMock = stubBinderApi(binder)
+      const error = vi.spyOn(toast, "error")
+      await savePageReview(pendingReview(1))
+      renderWithClient(<BinderView collectionId="col-1" />)
+      await screen.findByText(BANNER)
+      if (failure === "network")
+        fetchMock.mockRejectedValueOnce(new TypeError("offline"))
+
+      fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
+
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(screen.getByText("Page 1 of 4")).toBeTruthy()
+      expect(screen.getByText(BANNER)).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Go to Page 1" })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: "Go to Page 2" })).toBeNull()
+    }
+  )
+
+  it("does not move reviews before the server saves and blocks a second correction while saving", async () => {
+    stubBinderApi(fakeBinder({ leafCount: 2 }))
+    const fetch = globalThis.fetch
+    let finish: ((response: Response) => void) | undefined
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST")
+        return new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+      return fetch(input, init)
+    })
+    await savePageReview(pendingReview(1))
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText(BANNER)
+    fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
+    await waitFor(() => expect(finish).toBeTypeOf("function"))
+    expect(screen.getByRole("button", { name: "Go to Page 1" })).toBeTruthy()
+    expect(
+      screen
+        .getByRole("button", { name: "Add Page before" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    expect(
+      screen
+        .getByRole("button", { name: "Add Leaf after" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    finish?.(
+      new Response(JSON.stringify({ detail: "Try again." }), { status: 503 })
+    )
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Add Page before" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    expect(screen.getByRole("button", { name: "Go to Page 1" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Go to Page 2" })).toBeNull()
+  })
+
+  it("keeps an earlier review and shifts the empty final Page's review into new capacity", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    await savePageReview(pendingReview(1))
+    await savePageReview(pendingReview(4))
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText("Page 1 of 4")
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Page after" }))
+
+    expect(await screen.findByText("Page 2 of 6")).toBeTruthy()
+    expect(
+      await screen.findByRole("button", { name: "Go to Page 1" })
+    ).toBeTruthy()
+    expect(
+      await screen.findByRole("button", { name: "Go to Page 5" })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Go to Page 4" })).toBeNull()
+    expect(
+      binder.requests.find((request) => request.method === "POST")?.body
+    ).toEqual({
+      page: 1,
+      placement: "after",
+      reserveLastPage: true,
+    })
+  })
+})
+
 describe("BinderView pending Page Reviews follow their Leaf", () => {
   it("moves a pending review to its new Page when a Leaf is added before it", async () => {
     stubBinderApi(fakeBinder())

@@ -1,8 +1,10 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
@@ -38,6 +40,7 @@ type BinderService interface {
 	ChangeGrid(ctx context.Context, req dto.BinderGridRequest) (dto.BinderLayout, error)
 	RemoveBinder(ctx context.Context, req dto.CollectionLookup) error
 	AddLeaf(ctx context.Context, req dto.BinderLeafRequest) (dto.BinderLayout, error)
+	AddPage(ctx context.Context, req dto.BinderPageRequest) (dto.BinderLayout, error)
 	RemoveLeaf(ctx context.Context, req dto.BinderLeafLookup) (dto.BinderLayout, error)
 	GetPage(ctx context.Context, req dto.BinderPageLookup) (dto.BinderPage, error)
 }
@@ -237,6 +240,80 @@ func (s *binderService) AddLeaf(ctx context.Context, req dto.BinderLeafRequest) 
 		return dto.BinderLayout{}, err
 	}
 
+	return mapper.ToBinderLayout(layout, leafCount), nil
+}
+
+func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) (dto.BinderLayout, error) {
+	if req.Placement != dto.BinderPlacementBefore && req.Placement != dto.BinderPlacementAfter {
+		return dto.BinderLayout{}, ungerr.BadRequestError(placementMsg)
+	}
+	var layout entity.CollectionLayout
+	var leafCount int
+	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
+		if err != nil {
+			return err
+		}
+		layout, err = s.layouts.GetLayout(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		leaves, err := s.leaves.FindAll(ctx, crud.Specification[entity.BinderLeaf]{Model: entity.BinderLeaf{CollectionID: c.ID}})
+		if err != nil {
+			return err
+		}
+		leafCount = len(leaves)
+		if req.Page < 1 || req.Page > leafCount*2 {
+			return ungerr.NotFoundError("this binder has no Page with that number")
+		}
+		boundary := req.Page
+		if req.Placement == dto.BinderPlacementAfter {
+			boundary++
+		}
+		slots, err := s.slots.ListAllOccupiedSlots(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		// Descending Pages free each destination before it is filled.
+		slices.SortFunc(slots, func(a, b entity.BinderSlot) int {
+			return cmp.Compare(mapper.PageOf(b.Leaf.Position, b.Side), mapper.PageOf(a.Leaf.Position, a.Side))
+		})
+		grow := boundary > leafCount*2 || req.ReserveLastPage
+		if len(slots) > 0 && mapper.PageOf(slots[0].Leaf.Position, slots[0].Side) == leafCount*2 {
+			grow = true
+		}
+		if grow {
+			if leafCount >= maxLeaves {
+				return ungerr.BadRequestError(leafLimitMsg)
+			}
+			leaf, err := s.leaves.Insert(ctx, entity.BinderLeaf{CollectionID: c.ID, Position: leafCount + 1})
+			if err != nil {
+				return err
+			}
+			leaves = append(leaves, leaf)
+			leafCount++
+		}
+		leafIDs := make(map[int]uuid.UUID, len(leaves))
+		for _, leaf := range leaves {
+			leafIDs[leaf.Position] = leaf.ID
+		}
+		for _, slot := range slots {
+			page := mapper.PageOf(slot.Leaf.Position, slot.Side)
+			if page < boundary {
+				break
+			}
+			position, side := mapper.LeafOf(page + 1)
+			slot.LeafID, slot.Side = leafIDs[position], side
+			slot.Leaf = entity.BinderLeaf{}
+			if _, err := s.slots.Update(ctx, slot); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return dto.BinderLayout{}, err
+	}
 	return mapper.ToBinderLayout(layout, leafCount), nil
 }
 

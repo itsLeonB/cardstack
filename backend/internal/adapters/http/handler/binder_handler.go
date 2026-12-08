@@ -49,6 +49,17 @@ type binderLeafInput struct {
 	Body binderLeafBody
 }
 
+type binderPageBody struct {
+	Page            int    `json:"page" required:"true" minimum:"1" maximum:"200" doc:"Page the empty Page goes beside."`
+	Placement       string `json:"placement" required:"true" enum:"before,after" doc:"Insert before or after the selected Page."`
+	ReserveLastPage bool   `json:"reserveLastPage,omitempty" doc:"Keep space for a pending review on the final Page, even if it has no saved contents."`
+}
+
+type binderPageAddInput struct {
+	ID   uuid.UUID `path:"id" doc:"Collection ID"`
+	Body binderPageBody
+}
+
 type binderLeafPathInput struct {
 	ID   uuid.UUID `path:"id" doc:"Collection ID"`
 	Leaf int       `path:"leaf" minimum:"1" doc:"Number of the Leaf to remove, counted from 1 in turning order."`
@@ -129,6 +140,17 @@ func (h *BinderHandler) addLeaf(ctx context.Context, in binderLeafInput) (dto.Bi
 		CollectionID: in.ID,
 		Leaf:         in.Body.Leaf,
 		Placement:    in.Body.Placement,
+	})
+}
+
+func (h *BinderHandler) addPage(ctx context.Context, in binderPageAddInput) (dto.BinderLayout, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return dto.BinderLayout{}, err
+	}
+	return h.binderSvc.AddPage(ctx, dto.BinderPageRequest{
+		ProfileID: profileID, CollectionID: in.ID, Page: in.Body.Page,
+		Placement: in.Body.Placement, ReserveLastPage: in.Body.ReserveLastPage,
 	})
 }
 
@@ -226,6 +248,16 @@ func (h *BinderHandler) Routes() []endpoint.Registrable {
 			SuccessCode: http.StatusCreated,
 			Secured:     true,
 			HandlerFunc: h.addLeaf,
+		}),
+		endpoint.New(endpoint.Endpoint[binderPageAddInput, dto.BinderLayout]{
+			OperationID: "add-binder-page",
+			Method:      http.MethodPost,
+			Path:        "/collections/{id}/binder/pages",
+			Summary:     "Insert an empty Page, shifting later contents without changing quantities and appending a paired Leaf only when needed",
+			Tags:        []string{"binder"},
+			SuccessCode: http.StatusCreated,
+			Secured:     true,
+			HandlerFunc: h.addPage,
 		}),
 		endpoint.New(endpoint.Endpoint[binderLeafPathInput, dto.BinderLayout]{
 			OperationID: "remove-binder-leaf",

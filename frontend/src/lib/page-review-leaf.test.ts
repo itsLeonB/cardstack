@@ -3,6 +3,7 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import {
   applyLeafChange,
+  applyPageInsertion,
   discardMismatchedReviews,
   planPageReviewShift,
 } from "./page-review-leaf"
@@ -111,6 +112,62 @@ describe("applyLeafChange", () => {
     const [moved] = await listPageReviews("user-1", "col-1")
     expect(moved.page).toBe(7)
     expect(moved.cells).toHaveLength(2)
+  })
+})
+
+describe("applyPageInsertion", () => {
+  it("keeps adjacent reviews distinct, with their progress and photos, without touching another owner or binder", async () => {
+    const scope = { userId: "user-1", collectionId: "col-1" }
+    const earlier = review(1)
+    const pending = review(2)
+    pending.cells[0]!.match = { status: "loading" }
+    pending.cells[1]!.mark = "unidentified"
+    const later = review(3)
+    later.photo = photo()
+    await savePageReview(earlier)
+    await savePageReview(pending)
+    await savePageReview(later)
+    await savePageReview(review(2, { userId: "user-2" }))
+    await savePageReview(review(2, { collectionId: "col-2" }))
+
+    await applyPageInsertion(scope, 2)
+
+    const moved = await listPageReviews("user-1", "col-1")
+    expect(
+      moved.map((r) => ({
+        page: r.page,
+        cells: r.cells.map((c) => ({ match: c.match, mark: c.mark })),
+      }))
+    ).toEqual([
+      {
+        page: 1,
+        cells: [
+          { match: { status: "failed" }, mark: "empty" },
+          { match: { status: "failed" }, mark: "empty" },
+        ],
+      },
+      {
+        page: 3,
+        cells: [
+          { match: { status: "loading" }, mark: "empty" },
+          { match: { status: "failed" }, mark: "unidentified" },
+        ],
+      },
+      {
+        page: 4,
+        cells: [
+          { match: { status: "failed" }, mark: "empty" },
+          { match: { status: "failed" }, mark: "empty" },
+        ],
+      },
+    ])
+    expect(await moved[2]?.photo?.text()).toBe("cell")
+    expect(
+      (await listPageReviews("user-2", "col-1")).map((r) => r.page)
+    ).toEqual([2])
+    expect(
+      (await listPageReviews("user-1", "col-2")).map((r) => r.page)
+    ).toEqual([2])
   })
 })
 

@@ -121,6 +121,32 @@ export const RemoveBinderLeafResponse = zod.object({
 })
 
 /**
+ * @summary Insert an empty Page, shifting later contents without changing quantities and appending a paired Leaf only when needed
+ */
+export const AddBinderPageParams = zod.object({
+  "id": zod.string().describe('Collection ID')
+})
+
+export const addBinderPageBodyPageMax = 200;
+
+
+
+export const AddBinderPageBody = zod.object({
+  "page": zod.int().min(1).max(addBinderPageBodyPageMax).describe('Page the empty Page goes beside.'),
+  "placement": zod.enum(['before', 'after']).describe('Insert before or after the selected Page.'),
+  "reserveLastPage": zod.boolean().optional().describe('Keep space for a pending review on the final Page, even if it has no saved contents.')
+})
+
+export const AddBinderPageResponse = zod.object({
+  "data": zod.object({
+  "capacity": zod.int().describe('Number of Slots in the binder.'),
+  "columns": zod.int().describe('Columns of Slots on each Page.'),
+  "leafCount": zod.int().describe('Number of Leaves; each Leaf has a front and a back Page.'),
+  "rows": zod.int().describe('Rows of Slots on each Page.')
+})
+})
+
+/**
  * @summary Read one Page of a binder with its Slots in grid order
  */
 

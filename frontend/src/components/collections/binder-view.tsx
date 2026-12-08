@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   useAddBinderLeaf,
+  useAddBinderPage,
   useGetBinderPage,
   useRemoveBinder,
   useRemoveBinderLeaf,
@@ -22,9 +23,11 @@ import { PendingReviewBanner } from "@/components/scan/pending-review-banner"
 import { PendingReviewNotice } from "@/components/scan/pending-review-notice"
 import { ScanThisPageButton } from "@/components/scan/scan-this-page-button"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
+import { listPageReviews } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import {
   applyLeafChange,
+  applyPageInsertion,
   discardMismatchedReviews,
 } from "@/lib/page-review-leaf"
 import type { LeafChange } from "@/lib/page-review-leaf"
@@ -96,6 +99,8 @@ export function BinderView({
   const loadError = errorDetail(query.data, NETWORK_ERROR)
   const currentPage = binderPage?.page ?? requestedPage
 
+  const [addingPage, setAddingPage] = useState(false)
+  const addPageMutation = useAddBinderPage()
   const addLeafMutation = useAddBinderLeaf()
   const removeLeafMutation = useRemoveBinderLeaf()
   const updateGridMutation = useUpdateBinderGrid()
@@ -190,6 +195,49 @@ export function BinderView({
   function moveReviews(change: LeafChange): Promise<number[]> {
     if (userId === undefined) return Promise.resolve([])
     return applyLeafChange({ userId, collectionId }, change).catch(() => [])
+  }
+
+  async function addPage(placement: "before" | "after") {
+    if (!binderPage || addingPage) return
+    setAddingPage(true)
+    setLeafError(null)
+    const boundary = binderPage.page + (placement === "after" ? 1 : 0)
+    const scope = userId === undefined ? undefined : { userId, collectionId }
+    let saved = false
+    try {
+      // Without IndexedDB, scanning keeps no stored reviews to move.
+      const reviews =
+        scope && globalThis.indexedDB
+          ? await listPageReviews(scope.userId, collectionId)
+          : []
+      const response = await addPageMutation.mutateAsync({
+        id: collectionId,
+        data: {
+          page: binderPage.page,
+          placement,
+          reserveLastPage: reviews.some((review) => review.page === totalPages),
+        },
+      })
+      if (response.status !== 201) {
+        toast.error(errorDetail(response, "Could not add a Page.") ?? "")
+        return
+      }
+      saved = true
+      clearSlotMarks()
+      invalidateBinder(queryClient, collectionId)
+      if (scope && reviews.length > 0) await applyPageInsertion(scope, boundary)
+      setReviewsVersion((version) => version + 1)
+      void invalidatePendingReviews(queryClient)
+      setRequestedPage(boundary)
+    } catch {
+      toast.error(
+        saved
+          ? "Page added, but pending scans could not move. Do not add it again."
+          : NETWORK_ERROR
+      )
+    } finally {
+      setAddingPage(false)
+    }
   }
 
   function addLeaf(placement: "before" | "after") {
@@ -358,7 +406,8 @@ export function BinderView({
     setSelectedSlot(null)
     openerRef.current?.focus()
   }
-  const leafBusy = addLeafMutation.isPending || removeLeafMutation.isPending
+  const leafBusy =
+    addingPage || addLeafMutation.isPending || removeLeafMutation.isPending
 
   return (
     <div className="flex flex-col gap-6">
@@ -373,7 +422,7 @@ export function BinderView({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" inert={addingPage}>
         <Button
           variant="outline"
           aria-label="Previous page"
@@ -454,6 +503,7 @@ export function BinderView({
       <section
         ref={pageRef}
         aria-label="Binder page"
+        inert={addingPage}
         className="flex flex-col gap-3"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -497,6 +547,20 @@ export function BinderView({
           <Button
             variant="outline"
             disabled={leafBusy}
+            onClick={() => void addPage("before")}
+          >
+            Add Page before
+          </Button>
+          <Button
+            variant="outline"
+            disabled={leafBusy}
+            onClick={() => void addPage("after")}
+          >
+            Add Page after
+          </Button>
+          <Button
+            variant="outline"
+            disabled={leafBusy}
             onClick={() => addLeaf("before")}
           >
             Add Leaf before
@@ -512,6 +576,11 @@ export function BinderView({
             Remove Leaf
           </Button>
         </div>
+        {addingPage && (
+          <p role="status" className="text-sm">
+            Adding Page…
+          </p>
+        )}
         {leafError && (
           <p role="alert" className="text-sm text-destructive">
             {leafError}
@@ -519,7 +588,7 @@ export function BinderView({
         )}
       </div>
 
-      <div className="flex flex-col gap-3 border-t pt-4">
+      <div className="flex flex-col gap-3 border-t pt-4" inert={addingPage}>
         {!empty && (
           <p className="text-sm">
             The Layout and its rows and columns can change only while every Slot
