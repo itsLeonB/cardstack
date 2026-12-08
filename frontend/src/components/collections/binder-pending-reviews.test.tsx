@@ -217,7 +217,9 @@ describe("BinderView pending Page reviews", () => {
     renderBinder()
     await screen.findByText("Page 1 of 20")
 
-    await user.click(screen.getByRole("button", { name: "Scan this Page" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Scan this Page" })
+    )
     const dialog = await screen.findByRole("alertdialog")
     await user.click(within(dialog).getByRole("button", { name: "Start over" }))
 
@@ -234,7 +236,9 @@ describe("BinderView pending Page reviews", () => {
     renderBinder()
     await screen.findByText("Page 1 of 20")
 
-    await user.click(screen.getByRole("button", { name: "Scan this Page" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Scan this Page" })
+    )
     const dialog = await screen.findByRole("alertdialog")
     await user.click(within(dialog).getByRole("button", { name: "Resume" }))
 
