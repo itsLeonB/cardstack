@@ -3,12 +3,16 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import {
   applyLeafChange,
-  applyPageInsertion,
   discardMismatchedReviews,
   planPageReviewShift,
 } from "./page-review-leaf"
 import type { PageReviewShift } from "./page-review-leaf"
-import { listPageReviews, savePageReview } from "./page-review-store"
+import {
+  listPageReviews,
+  savePageReview,
+  savePageInsertion,
+  recoverPageInsertion,
+} from "./page-review-store"
 import type { PendingPageReview } from "./page-review-store"
 import type { Corners } from "./page-cut"
 
@@ -115,7 +119,7 @@ describe("applyLeafChange", () => {
   })
 })
 
-describe("applyPageInsertion", () => {
+describe("recoverPageInsertion", () => {
   it("keeps adjacent reviews distinct, with their progress and photos, without touching another owner or binder", async () => {
     const scope = { userId: "user-1", collectionId: "col-1" }
     const earlier = review(1)
@@ -130,7 +134,15 @@ describe("applyPageInsertion", () => {
     await savePageReview(review(2, { userId: "user-2" }))
     await savePageReview(review(2, { collectionId: "col-2" }))
 
-    await applyPageInsertion(scope, 2)
+    const insertion = {
+      ...scope,
+      page: 0 as const,
+      boundary: 2,
+      operationId: "shift",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(insertion)
+    await recoverPageInsertion(insertion, "added")
 
     const moved = await listPageReviews("user-1", "col-1")
     expect(

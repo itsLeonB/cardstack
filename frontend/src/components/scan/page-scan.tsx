@@ -28,6 +28,8 @@ import { refreshAfterSlotWrite } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
+  loadPageReviewRevision,
+  PageReviewBlockedError,
   removePageReview,
   savePageReview,
 } from "@/lib/page-review-store"
@@ -160,6 +162,19 @@ export function ScanPageFlow({
   const [reviewing, setReviewing] = useState(resume !== undefined)
   // Set once a save fails (no IndexedDB): the review is then kept in memory only.
   const [memoryOnly, setMemoryOnly] = useState(false)
+  const [reviewRevision, setReviewRevision] = useState<
+    { revision?: string } | undefined
+  >(resume ? { revision: resume.revision } : undefined)
+  useEffect(() => {
+    if (resume) return
+    loadPageReviewRevision({ userId, collectionId }).then(
+      (revision) => setReviewRevision({ revision }),
+      () => {
+        setMemoryOnly(true)
+        setReviewRevision({})
+      }
+    )
+  }, [userId, collectionId, resume])
   const [cutting, setCutting] = useState(false)
   // Set by a mark or a candidate pick, and cleared when the photo is cut again or saved.
   const [edited, setEdited] = useState(false)
@@ -182,19 +197,27 @@ export function ScanPageFlow({
 
   // Every change to the cells is saved, so the review survives leaving or a reload.
   useEffect(() => {
-    if (memoryOnly || matches.cells.length === 0) return
+    if (memoryOnly || !reviewRevision || matches.cells.length === 0) return
+    if (resume && resume.page !== page.page) {
+      setError(new PageReviewBlockedError().message)
+      return
+    }
     savePageReview({
       userId,
       collectionId,
       page: page.page,
+      revision: reviewRevision.revision,
       grid,
       cells: matches.cells,
       photo: cutFrom.photo,
       corners: cutFrom.corners,
     })
       .then(() => invalidatePendingReviews(queryClient))
-      .catch(() => setMemoryOnly(true))
-  }, [matches.cells])
+      .catch((reason: Error) => {
+        if (reason instanceof PageReviewBlockedError) setError(reason.message)
+        else setMemoryOnly(true)
+      })
+  }, [matches.cells, reviewRevision])
 
   const targets = matches.cells.map(slotTarget)
 
@@ -258,11 +281,17 @@ export function ScanPageFlow({
 
   async function confirm() {
     try {
-      await assertPageReviewReady({ userId, collectionId })
+      if (!reviewRevision) return
+      await assertPageReviewReady(
+        { userId, collectionId },
+        reviewRevision.revision
+      )
       if (resume && resume.page !== page.page)
         throw new Error("This review moved. Open it again from the binder.")
     } catch {
-      setError("Recover pending scans in the binder before confirming.")
+      setError(
+        "This review moved or needs recovery. Open it again from the binder."
+      )
       return
     }
     // A cell still queued or loading holds the Confirm, marked or not.

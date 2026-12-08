@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import {
   listPageReviews,
+  loadPageInsertion,
+  savePageInsertion,
+  recoverPageInsertion,
   loadPageReview,
   removePageReview,
   renamePageReview,
@@ -47,6 +50,80 @@ beforeEach(() => {
 })
 
 describe("page review store", () => {
+  it("claims a binder exclusively until recovery and never replays a consumed operation", async () => {
+    await savePageReview(review(3))
+    const first = {
+      ...key(0),
+      page: 0 as const,
+      operationId: "first",
+      boundary: 2,
+      outcome: "unknown" as const,
+    }
+    const second = { ...first, operationId: "second" }
+    const claims = await Promise.allSettled([
+      savePageInsertion(first),
+      savePageInsertion(second),
+    ])
+    expect(claims.map((claim) => claim.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ])
+    const claimed = (await loadPageInsertion(first))!
+    await Promise.all([
+      recoverPageInsertion(claimed, "added"),
+      recoverPageInsertion(claimed, "added"),
+    ])
+    await recoverPageInsertion(claimed, "added")
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([4])
+    const next = { ...first, operationId: "third" }
+    await savePageInsertion(next)
+    await recoverPageInsertion(claimed, "added")
+    expect((await loadPageInsertion(next))?.operationId).toBe("third")
+    await recoverPageInsertion(next, "refused")
+  })
+
+  it("retries aborted recovery without losing or shifting reviews twice", async () => {
+    await savePageReview(review(3))
+    const insertion = {
+      ...key(0),
+      page: 0 as const,
+      boundary: 2,
+      operationId: "abort",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(insertion)
+    const put = IDBObjectStore.prototype.put
+    const abort = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementationOnce(function (
+        this: IDBObjectStore,
+        value,
+        recordKey
+      ) {
+        const request = put.call(this, value, recordKey)
+        request.addEventListener("success", () => this.transaction.abort(), {
+          once: true,
+        })
+        return request
+      })
+    await expect(recoverPageInsertion(insertion, "added")).rejects.toBeDefined()
+    abort.mockRestore()
+    expect(await loadPageInsertion(insertion)).toEqual({
+      ...insertion,
+      outcome: "added",
+    })
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([3])
+    await recoverPageInsertion(insertion, "added")
+    await recoverPageInsertion(insertion, "added")
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([4])
+  })
+
   it("saves a review and loads it back by user, Collection and Page", async () => {
     await savePageReview(review(3))
 

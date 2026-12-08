@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from "react"
-import { keepPreviousData, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  useIsMutating,
+  useQueryClient,
+} from "@tanstack/react-query"
+import type { MutationFilters } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  getClearBinderSlotMutationKey,
+  getMarkBinderSlotUnidentifiedMutationKey,
+  getMoveBinderSlotMutationKey,
+  getPlaceBinderCardMutationKey,
+  getPlaceBinderCardsMutationKey,
+  getReplaceBinderPageMutationKey,
   useAddBinderLeaf,
   useAddBinderPage,
   useGetBinderPage,
@@ -32,7 +43,6 @@ import {
 import type { PageInsertion, PendingPageReview } from "@/lib/page-review-store"
 import {
   applyLeafChange,
-  applyPageInsertion,
   discardMismatchedReviews,
 } from "@/lib/page-review-leaf"
 import type { LeafChange } from "@/lib/page-review-leaf"
@@ -62,6 +72,27 @@ export function BinderView({
   onJumpApplied?: () => void
 }) {
   const queryClient = useQueryClient()
+  const slotWriteKeys = [
+    getClearBinderSlotMutationKey(),
+    getMarkBinderSlotUnidentifiedMutationKey(),
+    getMoveBinderSlotMutationKey(),
+    getPlaceBinderCardMutationKey(),
+    getPlaceBinderCardsMutationKey(),
+    getReplaceBinderPageMutationKey(),
+  ]
+  const slotWriteFilter: MutationFilters = {
+    predicate: (mutation) => {
+      if (
+        !slotWriteKeys.some(
+          (key) => key[0] === mutation.options.mutationKey?.[0]
+        )
+      )
+        return false
+      // SAFETY: each matching generated binder mutation requires a Collection id.
+      return (mutation.state.variables as { id: string }).id === collectionId
+    },
+  }
+  const slotWritesPending = useIsMutating(slotWriteFilter) > 0
   const [requestedPage, setRequestedPage] = useState(1)
   const [jumpText, setJumpText] = useState("")
   const [jumpError, setJumpError] = useState<string | null>(null)
@@ -123,8 +154,7 @@ export function BinderView({
         setReviewsChecked(true)
       },
       () => {
-        if (current)
-          setLeafError("Could not check pending scans. Reload to try again.")
+        if (current) setReviewsChecked(true)
       }
     )
     return () => {
@@ -137,9 +167,7 @@ export function BinderView({
     setAddingPage(true)
     try {
       const resolved = outcome ?? insertion.outcome
-      await savePageInsertion({ ...insertion, outcome: resolved })
-      await recoverPageInsertion({ userId, collectionId })
-      setInsertion(undefined)
+      setInsertion(await recoverPageInsertion(insertion, resolved))
       setLeafError(null)
       setReviewsVersion((version) => version + 1)
       void invalidatePendingReviews(queryClient)
@@ -252,7 +280,13 @@ export function BinderView({
   }
 
   async function addPage(placement: "before" | "after") {
-    if (!binderPage || addingPage || reviewsBlocked) return
+    if (
+      !binderPage ||
+      addingPage ||
+      reviewsBlocked ||
+      queryClient.isMutating(slotWriteFilter) > 0
+    )
+      return
     setAddingPage(true)
     setLeafError(null)
     const boundary = binderPage.page + (placement === "after" ? 1 : 0)
@@ -265,8 +299,14 @@ export function BinderView({
         scope && globalThis.indexedDB
           ? await listPageReviews(scope.userId, collectionId)
           : []
-      if (scope && reviews.some((review) => review.page >= boundary)) {
-        prepared = { ...scope, page: 0, boundary, outcome: "unknown" }
+      if (scope && globalThis.indexedDB) {
+        prepared = {
+          ...scope,
+          page: 0,
+          boundary,
+          operationId: crypto.randomUUID(),
+          outcome: "unknown",
+        }
         await savePageInsertion(prepared)
         setInsertion(prepared)
       }
@@ -282,9 +322,7 @@ export function BinderView({
         if (prepared) {
           prepared = { ...prepared, outcome: "refused" }
           setInsertion(prepared)
-          await savePageInsertion(prepared)
-          await recoverPageInsertion(prepared)
-          setInsertion(undefined)
+          setInsertion(await recoverPageInsertion(prepared))
         }
         toast.error(errorDetail(response, "Could not add a Page.") ?? "")
         return
@@ -294,13 +332,19 @@ export function BinderView({
       invalidateBinder(queryClient, collectionId)
       if (prepared && scope) {
         setInsertion({ ...prepared, outcome: "added" })
-        await applyPageInsertion(scope, boundary)
-        setInsertion(undefined)
+        setInsertion(await recoverPageInsertion(prepared, "added"))
       }
       setReviewsVersion((version) => version + 1)
       void invalidatePendingReviews(queryClient)
       setRequestedPage(boundary)
     } catch {
+      if (scope && globalThis.indexedDB)
+        await loadPageInsertion(scope).then(
+          (found) => {
+            if (found) setInsertion(found)
+          },
+          () => undefined
+        )
       toast.error(
         saved
           ? "Page added, but pending scans could not move. Do not add it again."
@@ -480,6 +524,7 @@ export function BinderView({
   const leafBusy =
     addingPage ||
     reviewsBlocked ||
+    slotWritesPending ||
     addLeafMutation.isPending ||
     removeLeafMutation.isPending
 

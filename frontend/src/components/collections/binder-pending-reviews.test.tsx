@@ -151,7 +151,7 @@ describe("BinderView pending Page reviews", () => {
           collectionId: "col-1",
           page: 4,
         })
-      ).toEqual({ ...original[0], page: 4 })
+      ).toEqual({ ...original[0], page: 4, revision: expect.any(String) })
       await user.click(await screen.findByRole("button", { name: "Resume" }))
       expect(await screen.findByText("Chosen Card")).toBeTruthy()
       await user.click(await screen.findByRole("button", { name: "Confirm" }))

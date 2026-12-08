@@ -22,6 +22,7 @@ import { ScanPageFlow } from "./page-scan"
 import {
   loadPageReview,
   savePageInsertion,
+  recoverPageInsertion,
   renamePageReview,
   savePageReview,
 } from "@/lib/page-review-store"
@@ -118,7 +119,7 @@ function fakeApi(input: RequestInfo | URL, init?: RequestInit) {
     return new Promise<Response>((resolve) => held.push(resolve))
   }
   if (
-    url.pathname === "/collections/col-1/binder/pages/1" &&
+    /^\/collections\/col-1\/binder\/pages\/\d+$/.test(url.pathname) &&
     init?.method === "PUT"
   ) {
     const body: BinderPageReplaceBody = JSON.parse(String(init.body))
@@ -919,16 +920,26 @@ describe("ScanPageFlow", () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it("says the review is not saved, and guards leaving, when IndexedDB is missing", async () => {
-    vi.stubGlobal("indexedDB", undefined)
-    const user = userEvent.setup()
-    renderFlow()
-    await scanPhoto(user)
+  it.each(["missing", "open fails"])(
+    "submits a memory-only review when IndexedDB is %s",
+    async (storage) => {
+      if (storage === "missing") vi.stubGlobal("indexedDB", undefined)
+      else
+        vi.spyOn(indexedDB, "open").mockImplementation(() => {
+          throw new Error("Storage unavailable")
+        })
+      const user = userEvent.setup()
+      renderFlow()
+      await scanPhoto(user)
 
-    expect(
-      await screen.findByText(/This review is not being saved/)
-    ).toBeTruthy()
-  })
+      expect(
+        await screen.findByText(/This review is not being saved/)
+      ).toBeTruthy()
+      await answerAll(fourConfident)
+      await user.click(confirmButton())
+      await waitFor(() => expect(saves).toHaveLength(1))
+    }
+  )
 })
 
 describe("ScanPageFlow, photo-use notice", () => {
@@ -977,7 +988,7 @@ describe("ScanPageFlow, pending Page Review", () => {
       source(),
       cut,
       onClose,
-      page,
+      { ...page, page: saved.page },
       createMemoryHistory({ initialEntries: ["/"] }),
       saved
     )
@@ -1087,21 +1098,74 @@ describe("ScanPageFlow, pending Page Review", () => {
     expect(screen.queryByText("Leave this review?")).toBeNull()
   })
 
-  it("blocks Confirm in an open scan while its Page insertion needs recovery", async () => {
+  it("rejects stale autosave and Confirm after recovery, then confirms the reopened review on its new Page", async () => {
     const user = userEvent.setup()
     await savePageReview(fourMatched)
-    resumeFlow(fourMatched)
+    const view = resumeFlow((await loadPageReview(key))!)
     await screen.findByText("Check each cell.")
-    await savePageInsertion({ ...key, page: 0, boundary: 1, outcome: "added" })
+    const insertion = {
+      ...key,
+      page: 0 as const,
+      boundary: 1,
+      operationId: "shift",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(insertion)
+    await recoverPageInsertion(insertion, "added")
+    const shifted = await loadPageReview({ ...key, page: 2 })
+    await pick(user, 1, 1, "Empty")
     await user.click(confirmButton())
     expect(
       await screen.findByText(
-        "Recover pending scans in the binder before confirming."
+        "This review moved or needs recovery. Open it again from the binder."
       )
     ).toBeTruthy()
     expect(saves).toEqual([])
-    expect((await loadPageReview(key))?.cells).toHaveLength(4)
+    expect(await loadPageReview(key)).toBeUndefined()
+    expect(await loadPageReview({ ...key, page: 2 })).toEqual(shifted)
+    view.unmount()
+    resumeFlow(shifted!)
+    await user.click(await screen.findByRole("button", { name: "Confirm" }))
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/binder/pages/2") && init?.method === "PUT"
+        )
+    ).toBe(true)
   })
+
+  it.each(["available", "open fails"])(
+    "blocks Confirm for known recovery when storage is %s",
+    async (storage) => {
+      const user = userEvent.setup()
+      await savePageReview(fourMatched)
+      resumeFlow(fourMatched)
+      await screen.findByText("Check each cell.")
+      await savePageInsertion({
+        ...key,
+        page: 0,
+        boundary: 1,
+        operationId: "pending",
+        outcome: "added",
+      })
+      if (storage === "open fails")
+        vi.spyOn(indexedDB, "open").mockImplementation(() => {
+          throw new Error("Storage unavailable")
+        })
+      await user.click(confirmButton())
+      expect(
+        await screen.findByText(
+          "This review moved or needs recovery. Open it again from the binder."
+        )
+      ).toBeTruthy()
+      expect(saves).toEqual([])
+      vi.restoreAllMocks()
+      expect((await loadPageReview(key))?.cells).toHaveLength(4)
+    }
+  )
 
   it("clears the saved review when Confirm succeeds, and keeps it when Confirm fails", async () => {
     const user = userEvent.setup()

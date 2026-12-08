@@ -8,8 +8,6 @@ import {
   listPageReviews,
   removePageReview,
   renamePageReview,
-  savePageInsertion,
-  recoverPageInsertion,
 } from "@/lib/page-review-store"
 
 /** `leaf` is the Leaf number the new Leaf takes, or the removed Leaf's number. */
@@ -68,15 +66,6 @@ export async function applyLeafChange(
     await renamePageReview({ ...scope, page: from }, to)
   }
   return plan.discard
-}
-
-/** Shifts reviews after a successful one-Page correction, highest first. */
-export async function applyPageInsertion(
-  scope: BinderScope,
-  boundary: number
-): Promise<void> {
-  await savePageInsertion({ ...scope, page: 0, boundary, outcome: "added" })
-  await recoverPageInsertion(scope)
 }
 
 /** Discards reviews whose cells no longer fit the Layout. */
