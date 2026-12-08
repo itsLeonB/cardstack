@@ -16,6 +16,7 @@ import {
 import type { SharedCollectionSummary } from "@/generated/models"
 import {
   sharedCatalogSearchSchema,
+  catalogFilterSchema,
   hasActiveFilters,
 } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -90,7 +91,8 @@ function SharedCollectionPage() {
 
 function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
   const { profileSlug, collectionSlug } = Route.useParams()
-  const { filtersRemoved, ...search } = Route.useSearch()
+  const { filtersRemoved, ...sharedSearch } = Route.useSearch()
+  const search = catalogFilterSchema.omit({ cardId: true }).parse(sharedSearch)
   const navigate = useNavigate({ from: Route.fullPath })
 
   // A filter change starts a fresh list, so return to its top.

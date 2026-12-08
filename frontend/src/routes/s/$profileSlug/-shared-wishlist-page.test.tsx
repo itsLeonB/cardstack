@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   cleanup,
   fireEvent,
@@ -21,6 +21,7 @@ import { getGetSharedWishlistQueryKey } from "@/generated/endpoints/shared/share
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
 import { clerkUserResult } from "@/test-clerk"
 import { catalogCard } from "@/test-binder-api"
+import { stubGridLayout } from "@/test-grid-layout"
 import { Route as SharedRoute } from "./wishlist"
 import type * as ProfileModule from "@/generated/endpoints/profile/profile"
 
@@ -89,6 +90,7 @@ interface SharedStub {
 function stubSharedApi(stub: SharedStub = {}) {
   const requests: string[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    await new Promise((resolve) => setTimeout(resolve, 1))
     const url = new URL(String(input))
     requests.push(url.pathname + url.search)
     const reply = (status: number, body: ApiBody) =>
@@ -130,8 +132,13 @@ function stubSharedApi(stub: SharedStub = {}) {
   return requests
 }
 
+beforeEach(() => {
+  stubGridLayout()
+})
+
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 

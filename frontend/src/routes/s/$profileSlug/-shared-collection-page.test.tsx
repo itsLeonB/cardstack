@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   cleanup,
   fireEvent,
@@ -143,6 +143,10 @@ function stubSharedApi(stub: SharedStub = {}) {
   return requests
 }
 
+beforeEach(() => {
+  stubGridLayout()
+})
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -177,8 +181,13 @@ async function renderSharedPage(
     path: "/s/$profileSlug/$collectionSlug",
     ...pick(SharedRoute.options),
   })
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: () => <p>Home</p>,
+  })
   const router = createRouter({
-    routeTree: root.addChildren([shared]),
+    routeTree: root.addChildren([home, shared]),
     history: createMemoryHistory({ initialEntries: [path] }),
     context: { queryClient },
   })
@@ -195,7 +204,9 @@ async function revisit(
   router: Awaited<ReturnType<typeof renderSharedPage>>,
   path = PAGE
 ) {
-  await router.history.push(path)
+  await router.navigate({ to: "/" })
+  await screen.findByText("Home")
+  router.history.push(path)
   await router.load()
 }
 
@@ -237,6 +248,7 @@ describe("Shared Collection page", () => {
         ...query,
         page: "8",
         binderPage: "2",
+        cardId: '["unshared-filter"]',
       })
       await renderSharedPage(`${PAGE}?${params}`)
       expect(await screen.findByText(/Some filters were removed/)).toBeTruthy()
@@ -251,6 +263,17 @@ describe("Shared Collection page", () => {
       expect(
         Object.fromEntries(new URL(entries, "http://api.test").searchParams)
       ).toEqual({ ...expected, page: "1", limit: "100" })
+      await vi.waitFor(() =>
+        expect(
+          requests.some((request) => request.startsWith(`${API}/facets`))
+        ).toBe(true)
+      )
+      const facets = requests.find((request) =>
+        request.startsWith(`${API}/facets`)
+      )!
+      expect(
+        Object.fromEntries(new URL(facets, "http://api.test").searchParams)
+      ).toEqual(expected)
       expect(screen.getByLabelText("Card name")).toHaveProperty(
         "value",
         expected.name ?? ""
@@ -263,7 +286,6 @@ describe("Shared Collection page", () => {
   )
 
   it("keeps a valid empty view and lets the viewer clear it to see current cards", async () => {
-    stubGridLayout()
     const stub: SharedStub = {
       entries: {
         status: 200,
@@ -323,11 +345,14 @@ describe("Shared Collection page", () => {
     ).toBeTruthy()
     const summary = screen.getByText("View full binder Pages")
     const details = summary.closest("details")!
+    const binder = await within(details).findByRole("region", {
+      name: "Binder page",
+    })
+    // jsdom role queries ignore closed details; Playwright checks visibility.
     expect(details.open).toBe(false)
-    expect(screen.queryByRole("region", { name: "Binder page" })).toBeNull()
 
     fireEvent.click(summary)
-    const binder = await screen.findByRole("region", { name: "Binder page" })
+    expect(details.open).toBe(true)
     expect(
       within(binder).getByRole("group", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -351,7 +376,6 @@ describe("Shared Collection page", () => {
   })
 
   it("reads current quantities when the same copied link opens again", async () => {
-    stubGridLayout()
     const stub: SharedStub = {}
     stubSharedApi(stub)
     const queryClient = new QueryClient({
@@ -483,6 +507,7 @@ describe("Shared Collection page", () => {
           level: 1,
         })
       ).toBeTruthy()
+      expect(screen.queryByText("Quantity: 2")).toBeNull()
       const match = router.state.matches.find(
         (m) => m.routeId === "/s/$profileSlug/$collectionSlug"
       )
