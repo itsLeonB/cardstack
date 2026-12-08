@@ -7,6 +7,8 @@ import {
   catalogFilterSchema,
   catalogSearchSchema,
   guestFacets,
+  sharedCatalogSearchSchema,
+  stringifySharedCatalogSearch,
 } from "./catalog-search"
 import type { SeriesBrowseResult } from "@/generated/models"
 
@@ -44,6 +46,45 @@ describe("catalogFilterSchema", () => {
     const parsed = catalogFilterSchema.parse({ page: 3, name: "Pika" })
     expect(parsed).toEqual({ name: "Pika" })
   })
+})
+
+describe("Shared Collection search", () => {
+  it("opens copied filters unchanged without private lookups or pagination", () => {
+    const filters = {
+      name: "Pika & friends",
+      localId: "025",
+      expansionSetId: [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+      ],
+      rarityId: [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+      ],
+      category: ["Pokémon", "Trainer"],
+      tag: ["Basic", "2"],
+    }
+    const search = {
+      ...filters,
+      cardId: ["private-card"],
+      page: 9,
+      binderPage: 4,
+      filtersRemoved: true,
+    }
+    const copied = stringifySharedCatalogSearch(search)
+    expect(copied).toBeTruthy()
+    const parsed = defaultParseSearch(copied!)
+    expect(parsed).toEqual(filters)
+    expect(sharedCatalogSearchSchema.parse(parsed)).toEqual({
+      ...filters,
+      filtersRemoved: false,
+    })
+  })
+
+  it.each([{}, { tag: [] }, { cardId: ["private-card"] }])(
+    "offers no distinct current view without visible filters: %j",
+    (search) => expect(stringifySharedCatalogSearch(search)).toBeUndefined()
+  )
 })
 
 describe("guestFacets", () => {

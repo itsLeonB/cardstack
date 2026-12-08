@@ -260,7 +260,18 @@ describe("Shared Wishlist page", () => {
       ).toBeTruthy()
       expect(router.state.location.search.status).toBe(status)
       expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+      fireEvent.change(screen.getByLabelText("Card name"), {
+        target: { value: "Unsubmitted name" },
+      })
+      fireEvent.change(screen.getByLabelText("Card number"), {
+        target: { value: "025" },
+      })
+      expect(
+        screen.getAllByRole("button", { name: "Clear filters" })
+      ).toHaveLength(1)
       fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+      expect(screen.getByLabelText("Card name")).toHaveProperty("value", "")
+      expect(screen.getByLabelText("Card number")).toHaveProperty("value", "")
       await vi.waitFor(() =>
         expect(router.state.location.search.status).toBe("all")
       )
@@ -311,7 +322,9 @@ describe("Shared Wishlist page", () => {
         category: '["Pokémon","Trainer"]',
         tag: '["Basic","2"]',
       })
-      await renderSharedPage(`${PAGE}?${query}`, { clerkSession })
+      const router = await renderSharedPage(`${PAGE}?${query}`, {
+        clerkSession,
+      })
       await screen.findByText("Pikachu")
       const params = new URL(
         requests.filter((request) => request.startsWith(`${API}/entries?`))[0],
@@ -363,6 +376,11 @@ describe("Shared Wishlist page", () => {
       await vi.waitFor(() =>
         expect(screen.getByLabelText("Card name")).toHaveProperty("value", "")
       )
+      expect(screen.getByLabelText("Card number")).toHaveProperty("value", "")
+      expect(router.state.location.search).toMatchObject({
+        status: "all",
+        viewerFilter: undefined,
+      })
     }
   )
 
@@ -735,6 +753,7 @@ describe("Shared Wishlist page", () => {
       ).toBe(false)
     )
     // The viewer filter buttons are not shown for a Guest
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
     expect(screen.queryByRole("button", { name: "I have it" })).toBeNull()
     expect(
       screen.queryByRole("button", { name: "I do not have it" })

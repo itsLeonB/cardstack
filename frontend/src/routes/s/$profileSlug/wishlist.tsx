@@ -15,13 +15,11 @@ import {
 } from "@/generated/endpoints/shared/shared"
 import type { ListSharedWishlistEntriesParams } from "@/generated/models/listSharedWishlistEntriesParams"
 import { useInfiniteCardResultsProps } from "@/lib/infinite-catalog-cards"
-import { hasActiveFilters } from "@/lib/catalog-search"
 import {
   hasActiveWishlistFilters,
   isWishlistStatus,
   useInfiniteSharedWishlist,
   sharedWishlistSearchSchema,
-  wishlistSearchSchema,
   wishlistStatus,
   WISHLIST_STATUS_OPTIONS,
 } from "@/lib/wishlist"
@@ -93,8 +91,7 @@ function SharedWishlistPage() {
 
 function SharedWishlistList({ ownerName }: { ownerName: string }) {
   const { profileSlug } = Route.useParams()
-  const { filtersRemoved, ...sharedSearch } = Route.useSearch()
-  const search = wishlistSearchSchema.omit({ cardId: true }).parse(sharedSearch)
+  const { filtersRemoved, ...search } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const { isAuthenticated } = useSession()
   const isGuestViewer = useIsGuest()
@@ -165,12 +162,8 @@ function SharedWishlistList({ ownerName }: { ownerName: string }) {
           facets={facets}
           series={series}
           onChange={(patch) => void changeSearch({ ...search, ...patch })}
-          onClear={() =>
-            void changeSearch({
-              status: "all",
-              viewerFilter: undefined,
-            })
-          }
+          canClear={hasActiveWishlistFilters(activeSearch)}
+          onClear={() => void changeSearch({ status: "all" })}
           statusFilter={{
             value: wishlistStatus(search),
             options: WISHLIST_STATUS_OPTIONS,
@@ -199,16 +192,6 @@ function SharedWishlistList({ ownerName }: { ownerName: string }) {
               : undefined
           }
         />
-        {hasActiveWishlistFilters(activeSearch) &&
-          !hasActiveFilters(search) && (
-            <Button
-              variant="ghost"
-              className="self-start"
-              onClick={() => void changeSearch({ status: "all" })}
-            >
-              Clear filters
-            </Button>
-          )}
         {isGuestViewer && (
           <p role="status" className="text-sm text-muted-foreground">
             Sign in to see what you own of these Cards.

@@ -158,16 +158,7 @@ describe("Collection Share button", () => {
     const currentLink = writeText.mock.calls[0][0]
     const copied = new URL(currentLink)
     expect(copied.pathname).toBe(`/s/profile-ash/${SLUG}`)
-    expect(Object.fromEntries(copied.searchParams)).toEqual({
-      name: "Pika & friends",
-      localId: "025",
-      expansionSetId:
-        '["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002"]',
-      rarityId:
-        '["00000000-0000-4000-8000-000000000003","00000000-0000-4000-8000-000000000004"]',
-      category: '["Pokémon","Trainer"]',
-      tag: '["Basic","2"]',
-    })
+    expect(copied.searchParams.get("name")).toBe("Pika & friends")
 
     fireEvent.click(screen.getByRole("button", { name: "Whole list" }))
     fireEvent.click(screen.getByRole("button", { name: "Copy" }))

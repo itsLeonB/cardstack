@@ -17,7 +17,6 @@ import {
 import type { SharedCollectionSummary } from "@/generated/models"
 import {
   sharedCatalogSearchSchema,
-  catalogFilterSchema,
   hasActiveFilters,
 } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -110,8 +109,7 @@ function SharedBinderDisclosure({ children }: { children: React.ReactNode }) {
 
 function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
   const { profileSlug, collectionSlug } = Route.useParams()
-  const { filtersRemoved, ...sharedSearch } = Route.useSearch()
-  const search = catalogFilterSchema.omit({ cardId: true }).parse(sharedSearch)
+  const { filtersRemoved, ...search } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
 
   // A filter change starts a fresh list, so return to its top.

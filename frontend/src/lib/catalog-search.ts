@@ -1,3 +1,4 @@
+import { defaultStringifySearch } from "@tanstack/react-router"
 import { z } from "zod"
 import { SearchCatalogCardsQueryParams } from "@/generated/endpoints/catalog/catalog.zod"
 import type { CatalogFacets, SeriesBrowseResult } from "@/generated/models"
@@ -25,6 +26,11 @@ export const catalogFilterSchema = catalogSearchSchema.omit({ page: true })
 
 export type CatalogFilters = z.infer<typeof catalogFilterSchema>
 
+// Shared links use visible filters, not Card lookups or pagination.
+export const sharedCatalogFilterSchema = catalogFilterSchema.omit({
+  cardId: true,
+})
+
 const sharedFilterText = z.union([z.string(), z.number()]).transform(String)
 const sharedFilterValue = sharedFilterText.refine(
   (value) => value.trim().length > 0
@@ -34,7 +40,7 @@ const sharedFilterValue = sharedFilterText.refine(
 export const sharedCatalogSearchSchema = z
   .record(z.string(), z.unknown())
   .transform((input) => {
-    const filters: CatalogFilters = {
+    const filters: z.infer<typeof sharedCatalogFilterSchema> = {
       name: undefined,
       localId: undefined,
       expansionSetId: undefined,
@@ -47,7 +53,7 @@ export const sharedCatalogSearchSchema = z
     for (const key of ["name", "localId"] as const) {
       if (input[key] === undefined) continue
       const text = sharedFilterText.safeParse(input[key])
-      const parsed = catalogFilterSchema.safeParse({
+      const parsed = sharedCatalogFilterSchema.safeParse({
         [key]: text.success ? text.data : input[key],
       })
       if (parsed.success) filters[key] = parsed.data[key]
@@ -84,6 +90,12 @@ export function hasActiveFilters(search: CatalogFilters) {
     search.category?.length ||
     search.tag?.length
   )
+}
+
+/** The current-view search suffix, absent when the whole list is equivalent. */
+export function stringifySharedCatalogSearch(search: CatalogFilters) {
+  const filters = sharedCatalogFilterSchema.parse(search)
+  return hasActiveFilters(filters) ? defaultStringifySearch(filters) : undefined
 }
 
 /**

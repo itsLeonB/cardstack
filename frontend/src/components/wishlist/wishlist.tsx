@@ -100,7 +100,8 @@ export function Wishlist({ search, onSearchChange }: WishlistProps) {
         facets={facets}
         series={series}
         onChange={(patch) => onSearchChange({ ...search, ...patch })}
-        onClear={() => onSearchChange({ status: wishlistStatus(search) })}
+        canClear={hasActiveWishlistFilters(search)}
+        onClear={() => onSearchChange({ status: "all" })}
         statusFilter={{
           value: wishlistStatus(search),
           options: WISHLIST_STATUS_OPTIONS,

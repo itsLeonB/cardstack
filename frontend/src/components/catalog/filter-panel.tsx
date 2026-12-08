@@ -28,6 +28,8 @@ interface CatalogFilterPanelProps {
   /** Called with the changed filters; the caller resets the page. */
   onChange: (patch: Partial<CatalogFilters>) => void
   onClear: () => void
+  /** Includes page-owned filters such as Wishlist status. */
+  canClear?: boolean
   /** A Guest: the rarity, category and tag filters are disabled with a sign-in prompt. */
   guest?: boolean
   /** Path (with search) the sign-in prompt returns to. */
@@ -53,6 +55,7 @@ export function CatalogFilterPanel({
   series,
   onChange,
   onClear,
+  canClear = hasActiveFilters(search),
   guest = false,
   signInRedirect,
   statusFilter,
@@ -173,7 +176,7 @@ export function CatalogFilterPanel({
             <RiSearchLine data-icon="inline-start" />
             Search
           </Button>
-          {hasActiveFilters(search) && (
+          {Boolean(canClear || nameInput || localIdInput) && (
             <Button
               type="button"
               variant="ghost"

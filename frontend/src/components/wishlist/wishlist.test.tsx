@@ -244,6 +244,28 @@ describe("Wishlist", () => {
     })
   })
 
+  it.each<WishlistFilters>([
+    { status: "needed" },
+    { status: "fulfilled", name: "Pika", localId: "025", tag: ["Basic"] },
+  ])("clears status, applied filters and draft text: %j", async (search) => {
+    serve([])
+    renderWishlist(search)
+    await settle()
+    fireEvent.change(screen.getByLabelText("Card name"), {
+      target: { value: "Unsubmitted name" },
+    })
+    fireEvent.change(screen.getByLabelText("Card number"), {
+      target: { value: "999" },
+    })
+    expect(
+      screen.getAllByRole("button", { name: "Clear filters" })
+    ).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(onSearchChange).toHaveBeenLastCalledWith({ status: "all" })
+    expect(screen.getByLabelText("Card name")).toHaveProperty("value", "")
+    expect(screen.getByLabelText("Card number")).toHaveProperty("value", "")
+  })
+
   it("asks the API for the status filter", async () => {
     serve([])
     renderWishlist({ status: "needed" })

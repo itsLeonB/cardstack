@@ -1,11 +1,10 @@
 import { useState } from "react"
-import { defaultStringifySearch } from "@tanstack/react-router"
 import { RiShareLine } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
-import { catalogFilterSchema, hasActiveFilters } from "@/lib/catalog-search"
+import { stringifySharedCatalogSearch } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
 import {
   NETWORK_ERROR,
@@ -73,7 +72,7 @@ export function CollectionShare({
     ? `${window.location.origin}/s/${profileSlug}/${collection.slug}`
     : ""
 
-  const filters = catalogFilterSchema.omit({ cardId: true }).parse(search)
+  const currentViewSearch = stringifySharedCatalogSearch(search)
 
   function outcome(fallback: string) {
     return {
@@ -102,9 +101,7 @@ export function CollectionShare({
       shared={Boolean(collection.slug)}
       link={link}
       currentViewLink={
-        hasActiveFilters(filters)
-          ? `${link}${defaultStringifySearch(filters)}`
-          : undefined
+        currentViewSearch ? `${link}${currentViewSearch}` : undefined
       }
       pending={share.isPending || unshare.isPending}
       error={error}

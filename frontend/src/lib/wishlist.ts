@@ -1,5 +1,6 @@
 import { keepPreviousData, useQueries } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
+import { defaultStringifySearch } from "@tanstack/react-router"
 import { z } from "zod"
 import {
   listSharedWishlistEntries,
@@ -25,6 +26,7 @@ import {
   catalogFilterSchema,
   hasActiveFilters,
   sharedCatalogSearchSchema,
+  sharedCatalogFilterSchema,
 } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
 import { CATALOG_PAGE_SIZE } from "@/lib/infinite-catalog-cards"
@@ -92,6 +94,19 @@ export function hasActiveWishlistFilters(search: WishlistFilters) {
     hasActiveFilters(search) ||
     search.viewerFilter !== undefined
   )
+}
+
+/** Owner links keep status, never the recipient's holdings filter. */
+export function stringifySharedWishlistSearch(search: WishlistFilters) {
+  const filters = sharedCatalogFilterSchema.parse(search)
+  const { status } = wishlistSearchSchema.pick({ status: true }).parse(search)
+  const sharedSearch = {
+    ...filters,
+    status: status === "all" ? undefined : status,
+  }
+  return hasActiveWishlistFilters(sharedSearch)
+    ? defaultStringifySearch(sharedSearch)
+    : undefined
 }
 
 /**

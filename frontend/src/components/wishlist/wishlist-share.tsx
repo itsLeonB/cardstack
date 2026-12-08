@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { defaultStringifySearch } from "@tanstack/react-router"
 import { RiShareLine } from "@remixicon/react"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { Button } from "@/components/ui/button"
@@ -12,9 +11,8 @@ import {
 } from "@/generated/endpoints/wishlist/wishlist"
 import { NETWORK_ERROR } from "@/lib/collections"
 import {
-  hasActiveWishlistFilters,
   invalidateSharedWishlist,
-  wishlistSearchSchema,
+  stringifySharedWishlistSearch,
 } from "@/lib/wishlist"
 import type { WishlistFilters } from "@/lib/wishlist"
 
@@ -112,22 +110,14 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
   }
 
   const link = `${window.location.origin}/s/${profileSlug}/wishlist`
-  const { status, ...filters } = wishlistSearchSchema
-    .omit({ viewerFilter: true, cardId: true })
-    .parse(search)
-  const sharedSearch = {
-    ...filters,
-    status: status === "all" ? undefined : status,
-  }
+  const currentViewSearch = stringifySharedWishlistSearch(search)
 
   return (
     <ShareDialog
       shared={isShared}
       link={link}
       currentViewLink={
-        hasActiveWishlistFilters(sharedSearch)
-          ? `${link}${defaultStringifySearch(sharedSearch)}`
-          : undefined
+        currentViewSearch ? `${link}${currentViewSearch}` : undefined
       }
       pending={pending}
       error={error}
