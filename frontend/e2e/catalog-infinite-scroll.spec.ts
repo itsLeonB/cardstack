@@ -322,6 +322,16 @@ test.describe("Catalog search grid", { tag: SIGNED_IN_TAG }, () => {
       // Wait for the window to move: the first rows are gone from the DOM.
       await expect.poll(() => lowestRenderedPosition(page)).toBeGreaterThan(5)
 
+      // Leave the previous row behind the sticky header, but inside the
+      // virtualizer's viewport: it must not replace the card the user sees.
+      const aligned = await page.evaluate(() => {
+        const tile = [...document.querySelectorAll("[role=listitem]")].find(
+          (node) => node.getBoundingClientRect().top > 80
+        )!
+        window.scrollBy(0, tile.getBoundingClientRect().top - 56)
+        return tile.getAttribute("aria-posinset")!
+      })
+      await expect.poll(() => cardTop(page, aligned)).toBeCloseTo(56, 0)
       // The first tile of the top visible row is the one the grid anchors on.
       const anchor = await topCard(page)
       await page.setViewportSize({ width: to, height: 800 })
