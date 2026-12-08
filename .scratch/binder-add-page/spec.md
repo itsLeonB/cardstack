@@ -1,6 +1,6 @@
 # Correct binder contents recorded one face too early
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
