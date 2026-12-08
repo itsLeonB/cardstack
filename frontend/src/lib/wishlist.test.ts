@@ -27,9 +27,8 @@ it.each(["all", "needed", "fulfilled"] as const)(
     const copied = stringifySharedWishlistSearch(search)
     expect(copied).toBeTruthy()
     const parsed = defaultParseSearch(copied!)
-    const { status: copiedStatus, ...filters } = parsed
-    expect(filters).toEqual({ name: "Pika & friends", localId: "025" })
-    expect(copiedStatus).toBe(status === "all" ? undefined : status)
+    const filters = { name: "Pika & friends", localId: "025" }
+    expect(parsed).toEqual(status === "all" ? filters : { ...filters, status })
     expect(sharedWishlistSearchSchema.parse(parsed)).toMatchObject({
       name: "Pika & friends",
       localId: "025",
