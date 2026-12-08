@@ -260,6 +260,22 @@ async function cellColours(page: Page, jpegs: Buffer[]) {
   )
 }
 
+const target = new URL(
+  process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000"
+)
+// Web Locks need production’s secure context; Chromium’s headless shell ignores this flag.
+if (
+  target.protocol === "http:" &&
+  ["web", "localhost", "127.0.0.1", "[::1]"].includes(target.hostname)
+) {
+  test.use({
+    channel: "chromium",
+    launchOptions: {
+      args: [`--unsafely-treat-insecure-origin-as-secure=${target.origin}`],
+    },
+  })
+}
+
 test.describe("Page scan", { tag: SIGNED_IN_TAG }, () => {
   useSignedInSuite()
 
@@ -272,6 +288,12 @@ test.describe("Page scan", { tag: SIGNED_IN_TAG }, () => {
     // Reached by client navigation: a direct load runs the route loader on the
     // dev server, where these browser-level stubs don't apply.
     await page.goto("/")
+    expect(
+      await page.evaluate(() => ({
+        secure: isSecureContext,
+        locks: Boolean(navigator.locks),
+      }))
+    ).toEqual({ secure: true, locks: true })
     await expect(async () => {
       await page
         .getByRole("banner")
