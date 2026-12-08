@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { CollectionShare } from "@/components/collections/collection-share"
+import type { CatalogFilters } from "@/lib/catalog-search"
 
 // The header's Share button against a faked network: the Collection's slug
 // is the server's state, so a share or unshare only shows once the Collection
@@ -83,14 +84,17 @@ function stubServer(server: Server) {
   return calls
 }
 
-function renderShare(server: Server) {
+function renderShare(
+  server: Server,
+  search: CatalogFilters & { page?: number; binderPage?: number } = {}
+) {
   const calls = stubServer(server)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(
     <QueryClientProvider client={queryClient}>
-      <CollectionShare collectionId="col-1" />
+      <CollectionShare collectionId="col-1" search={search} />
     </QueryClientProvider>
   )
   return calls
@@ -120,6 +124,86 @@ afterEach(() => {
 })
 
 describe("Collection Share button", () => {
+  it("copies all current filters without either page, offers the whole list, and resets on reopen", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { clipboard: { writeText } })
+    const calls = renderShare(
+      { slug: SLUG, profileStatus: 200 },
+      {
+        name: "Pika & friends",
+        localId: "025",
+        expansionSetId: [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000002",
+        ],
+        rarityId: [
+          "00000000-0000-4000-8000-000000000003",
+          "00000000-0000-4000-8000-000000000004",
+        ],
+        category: ["Pokémon", "Trainer"],
+        tag: ["Basic", "2"],
+        page: 9,
+        binderPage: 4,
+        cardId: ["private-card"],
+      }
+    )
+    fireEvent.click(await enabledButton("Shared"))
+    expect(
+      (
+        await screen.findByRole("button", { name: "Current view" })
+      ).getAttribute("aria-pressed")
+    ).toBe("true")
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }))
+    await screen.findByText("Copied")
+    const currentLink = writeText.mock.calls[0][0]
+    const copied = new URL(currentLink)
+    expect(copied.pathname).toBe(`/s/profile-ash/${SLUG}`)
+    expect(Object.fromEntries(copied.searchParams)).toEqual({
+      name: "Pika & friends",
+      localId: "025",
+      expansionSetId:
+        '["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002"]',
+      rarityId:
+        '["00000000-0000-4000-8000-000000000003","00000000-0000-4000-8000-000000000004"]',
+      category: '["Pokémon","Trainer"]',
+      tag: '["Basic","2"]',
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Whole list" }))
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }))
+    await screen.findByText("Copied")
+    expect(writeText).toHaveBeenLastCalledWith(linkFor())
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    fireEvent.click(await enabledButton("Shared"))
+    expect(
+      (
+        await screen.findByRole("button", { name: "Current view" })
+      ).getAttribute("aria-pressed")
+    ).toBe("true")
+    expect(screen.getByRole("textbox", { name: "Share link" })).toHaveProperty(
+      "value",
+      currentLink
+    )
+    expect(calls).not.toContain(`POST ${COLLECTION}/share`)
+  })
+
+  it("keeps a filtered private Collection private until the owner enables sharing", async () => {
+    const calls = renderShare(
+      { slug: null, profileStatus: 200 },
+      { name: "Pikachu", tag: ["Basic"] }
+    )
+    fireEvent.click(await enabledButton("Share"))
+    expect(await screen.findByText(/full name/i)).toBeTruthy()
+    expect(
+      screen
+        .getByRole("switch", { name: "Anyone with the link can view" })
+        .getAttribute("aria-checked")
+    ).toBe("false")
+    expect(screen.queryByRole("textbox", { name: "Share link" })).toBeNull()
+    expect(calls).not.toContain(`POST ${COLLECTION}/share`)
+  })
+
   it("turns sharing on, then shows the link to copy and the Shared label", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", { clipboard: { writeText } })
@@ -135,6 +219,9 @@ describe("Collection Share button", () => {
       await screen.findByRole("textbox", { name: "Share link" })
     ).toHaveProperty("value", linkFor())
     expect(calls).toContain(`POST ${COLLECTION}/share`)
+    expect(screen.queryByRole("button", { name: "Current view" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Whole list" })).toBeNull()
+    expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1)
 
     fireEvent.click(screen.getByRole("button", { name: "Copy" }))
     expect(writeText).toHaveBeenCalledWith(linkFor())

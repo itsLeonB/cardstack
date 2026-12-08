@@ -85,7 +85,7 @@ function CollectionPage() {
             actions={
               <div className="flex flex-wrap gap-2">
                 <ScanLink collectionId={collectionId} />
-                <CollectionShare collectionId={collectionId} />
+                <CollectionShare collectionId={collectionId} search={search} />
                 {!collection.binder && (
                   <AddCardsLink collectionId={collectionId} />
                 )}

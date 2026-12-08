@@ -89,6 +89,53 @@ async function stubApi(page: Page) {
 test.describe("Collection sharing", { tag: SIGNED_IN_TAG }, () => {
   useSignedInSuite()
 
+  test("shares the owner's current route filters or the whole Collection", async ({
+    page,
+  }) => {
+    await stubApi(page)
+    await signInAsTestUser(page)
+    await page.goto("/")
+    const query = new URLSearchParams({
+      name: "Pika & friends",
+      localId: "025",
+      expansionSetId:
+        '["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002"]',
+      rarityId:
+        '["00000000-0000-4000-8000-000000000003","00000000-0000-4000-8000-000000000004"]',
+      category: '["Pokémon","Trainer"]',
+      tag: '["Basic","2"]',
+      page: "9",
+    })
+    await page.evaluate((path) => {
+      window.history.pushState(null, "", path)
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }))
+    }, `/collections/${COLLECTION}?${query}`)
+    await page.getByRole("button", { name: "Shared" }).click()
+    const link = page.getByRole("textbox", { name: "Share link" })
+    await expect(
+      page.getByRole("button", { name: "Current view" })
+    ).toHaveAttribute("aria-pressed", "true")
+    const currentLink = new URL(await link.inputValue())
+    expect(currentLink.pathname).toBe(`/s/profile-ash/${SLUG}`)
+    expect(Object.fromEntries(currentLink.searchParams)).toEqual({
+      name: "Pika & friends",
+      localId: "025",
+      expansionSetId:
+        '["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002"]',
+      rarityId:
+        '["00000000-0000-4000-8000-000000000003","00000000-0000-4000-8000-000000000004"]',
+      category: '["Pokémon","Trainer"]',
+      tag: '["Basic","2"]',
+    })
+    await page.getByRole("button", { name: "Whole list" }).click()
+    await expect(link).toHaveValue(
+      `${new URL(page.url()).origin}/s/profile-ash/${SLUG}`
+    )
+    await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: "Shared" }).click()
+    await expect(link).toHaveValue(currentLink.href)
+  })
+
   test("keeps publication controls and passes axe in both themes", async ({
     page,
   }) => {

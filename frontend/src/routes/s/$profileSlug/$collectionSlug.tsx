@@ -14,7 +14,10 @@ import {
   useListSharedCollectionFacets,
 } from "@/generated/endpoints/shared/shared"
 import type { SharedCollectionSummary } from "@/generated/models"
-import { catalogFilterSchema, hasActiveFilters } from "@/lib/catalog-search"
+import {
+  sharedCatalogSearchSchema,
+  hasActiveFilters,
+} from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
 import { useInfiniteCardResultsProps } from "@/lib/infinite-catalog-cards"
 import { useInfiniteSharedCollectionEntries } from "@/lib/infinite-inventory"
@@ -26,7 +29,7 @@ import { useInfiniteSharedCollectionEntries } from "@/lib/infinite-inventory"
 // the loader rather than thrown: a thrown notFound skips the route's head, and
 // the head carries `noindex` (ADR-0025).
 export const Route = createFileRoute("/s/$profileSlug/$collectionSlug")({
-  validateSearch: catalogFilterSchema,
+  validateSearch: sharedCatalogSearchSchema,
   // Read fresh on every visit: a cached header would keep showing a Collection
   // whose sharing was stopped since.
   loader: async ({ context: { queryClient }, params }) => {
@@ -87,7 +90,7 @@ function SharedCollectionPage() {
 
 function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
   const { profileSlug, collectionSlug } = Route.useParams()
-  const search = Route.useSearch()
+  const { filtersRemoved, ...search } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
 
   // A filter change starts a fresh list, so return to its top.
@@ -116,6 +119,15 @@ function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
       ? (seriesQuery.data.data.data?.series ?? [])
       : []
 
+  const binderPages = shared.binder && (
+    <SharedBinderView
+      key={`${profileSlug}/${collectionSlug}`}
+      profileSlug={profileSlug}
+      collectionSlug={collectionSlug}
+      binder={shared.binder}
+    />
+  )
+
   return (
     <PageContainer>
       <PageHeader
@@ -127,15 +139,26 @@ function SharedCollectionList({ shared }: { shared: SharedCollectionSummary }) {
           </>
         }
       />
-      {shared.binder && (
-        <SharedBinderView
-          key={`${profileSlug}/${collectionSlug}`}
-          profileSlug={profileSlug}
-          collectionSlug={collectionSlug}
-          binder={shared.binder}
-        />
-      )}
+      {binderPages &&
+        (hasActiveFilters(search) ? (
+          <details
+            key={`${profileSlug}/${collectionSlug}`}
+            className="flex flex-col gap-6"
+          >
+            <summary className="cursor-pointer rounded-md py-3 font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/30">
+              View full binder Pages
+            </summary>
+            {binderPages}
+          </details>
+        ) : (
+          binderPages
+        ))}
       <section className="flex flex-col gap-6" aria-label="Collection contents">
+        {filtersRemoved && (
+          <p role="status" className="text-sm">
+            Some filters were removed because they could not be used.
+          </p>
+        )}
         <CatalogFilterPanel
           search={search}
           facets={facets}

@@ -21,6 +21,7 @@ import {
   getGetSharedCollectionQueryKey,
 } from "@/generated/endpoints/shared/shared"
 import { catalogCard } from "@/test-binder-api"
+import { stubGridLayout } from "@/test-grid-layout"
 import { Route as SharedRoute } from "./$collectionSlug"
 
 // A Guest opens a Shared Collection: the page is served by the public
@@ -90,6 +91,7 @@ interface SharedStub {
 function stubSharedApi(stub: SharedStub = {}) {
   const requests: string[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    await new Promise((resolve) => setTimeout(resolve, 1))
     const url = new URL(String(input))
     requests.push(url.pathname + url.search)
     const reply = (status: number, body: ApiBody) =>
@@ -143,6 +145,7 @@ function stubSharedApi(stub: SharedStub = {}) {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -188,12 +191,186 @@ async function renderSharedPage(
 }
 
 // Leaves the page and comes back, as a second visit does.
-async function revisit(router: Awaited<ReturnType<typeof renderSharedPage>>) {
-  await router.history.push(PAGE)
+async function revisit(
+  router: Awaited<ReturnType<typeof renderSharedPage>>,
+  path = PAGE
+) {
+  await router.history.push(path)
   await router.load()
 }
 
 describe("Shared Collection page", () => {
+  it.each([
+    {
+      query: {
+        name: "Pika",
+        localId: "025",
+        expansionSetId: '["00000000-0000-4000-8000-000000000001","bad"]',
+        rarityId: "bad",
+        category: '["Pokémon",{}]',
+        tag: '["Basic",null]',
+      },
+      expected: {
+        name: "Pika",
+        localId: "025",
+        expansionSetId: "00000000-0000-4000-8000-000000000001",
+        category: "Pokémon",
+        tag: "Basic",
+      },
+    },
+    {
+      query: {
+        name: "x".repeat(65),
+        localId: '["025"]',
+        expansionSetId: "bad",
+        rarityId: "bad",
+        category: "[{}]",
+        tag: "[null]",
+      },
+      expected: {},
+    },
+  ])(
+    "removes unusable filters with a notice and sends the valid remainder: $expected",
+    async ({ query, expected }) => {
+      const requests = stubSharedApi()
+      const params = new URLSearchParams({
+        ...query,
+        page: "8",
+        binderPage: "2",
+      })
+      await renderSharedPage(`${PAGE}?${params}`)
+      expect(await screen.findByText(/Some filters were removed/)).toBeTruthy()
+      await vi.waitFor(() =>
+        expect(
+          requests.some((request) => request.startsWith(`${API}/entries?`))
+        ).toBe(true)
+      )
+      const entries = requests.find((request) =>
+        request.startsWith(`${API}/entries?`)
+      )!
+      expect(
+        Object.fromEntries(new URL(entries, "http://api.test").searchParams)
+      ).toEqual({ ...expected, page: "1", limit: "100" })
+      expect(screen.getByLabelText("Card name")).toHaveProperty(
+        "value",
+        expected.name ?? ""
+      )
+      expect(screen.getByLabelText("Card number")).toHaveProperty(
+        "value",
+        expected.localId ?? ""
+      )
+    }
+  )
+
+  it("keeps a valid empty view and lets the viewer clear it to see current cards", async () => {
+    stubGridLayout()
+    const stub: SharedStub = {
+      entries: {
+        status: 200,
+        body: { data: [], meta: { total: 0, page: 1, limit: 100 } },
+      },
+    }
+    const requests = stubSharedApi(stub)
+    await renderSharedPage(`${PAGE}?name=Missing&tag=Basic`)
+    expect(
+      await screen.findByText(
+        "No Cards in this Collection match these filters."
+      )
+    ).toBeTruthy()
+    expect(screen.getByLabelText("Card name")).toHaveProperty(
+      "value",
+      "Missing"
+    )
+    expect(screen.getByRole("button", { name: "Remove Basic" })).toBeTruthy()
+    expect(screen.queryByText(/Some filters were removed/)).toBeNull()
+
+    stub.entries = {
+      status: 200,
+      body: {
+        data: [{ card: pikachu, quantity: 7 }],
+        meta: { total: 1, page: 1, limit: 100 },
+      },
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(await screen.findByText("Quantity: 7")).toBeTruthy()
+    expect(screen.getByLabelText("Card name")).toHaveProperty("value", "")
+    const latest = new URL(
+      requests
+        .filter((request) => request.startsWith(`${API}/entries?`))
+        .at(-1)!,
+      "http://api.test"
+    )
+    expect(Object.fromEntries(latest.searchParams)).toEqual({
+      page: "1",
+      limit: "100",
+    })
+  })
+
+  it("opens a filtered binder on cards, with full unfiltered Pages available separately", async () => {
+    const requests = stubSharedApi({
+      header: { status: 200, body: binderHeader },
+      pages: [frontPage, backPage],
+      entries: {
+        status: 200,
+        body: { data: [], meta: { total: 0, page: 1, limit: 100 } },
+      },
+    })
+    await renderSharedPage(`${PAGE}?name=Missing&page=8&binderPage=2`)
+    expect(
+      await screen.findByText(
+        "No Cards in this Collection match these filters."
+      )
+    ).toBeTruthy()
+    const summary = screen.getByText("View full binder Pages")
+    const details = summary.closest("details")!
+    expect(details.open).toBe(false)
+    expect(screen.queryByRole("region", { name: "Binder page" })).toBeNull()
+
+    fireEvent.click(summary)
+    const binder = await screen.findByRole("region", { name: "Binder page" })
+    expect(
+      within(binder).getByRole("group", {
+        name: "Row 1, column 1: Pikachu, Base Set",
+      })
+    ).toBeTruthy()
+    expect(
+      within(binder).getByRole("group", { name: "Row 1, column 2: empty" })
+    ).toBeTruthy()
+    expect(within(binder).queryAllByRole("button")).toHaveLength(0)
+    expect(await screen.findByText("Page 1 of 2")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }))
+    expect(await screen.findByText("Leaf 1, back")).toBeTruthy()
+    expect(requests.filter((request) => request.includes("/pages/"))).toEqual([
+      `${API}/pages/1`,
+      `${API}/pages/2`,
+    ])
+    expect(screen.getByLabelText("Card name")).toHaveProperty(
+      "value",
+      "Missing"
+    )
+  })
+
+  it("reads current quantities when the same copied link opens again", async () => {
+    stubGridLayout()
+    const stub: SharedStub = {}
+    stubSharedApi(stub)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    await renderSharedPage(`${PAGE}?name=Pika`, queryClient)
+    await screen.findByText("Quantity: 2")
+    cleanup()
+    stub.entries = {
+      status: 200,
+      body: {
+        data: [{ card: pikachu, quantity: 9 }],
+        meta: { total: 1, page: 1, limit: 100 },
+      },
+    }
+    await renderSharedPage(`${PAGE}?name=Pika`, queryClient)
+    expect(await screen.findByText("Quantity: 9")).toBeTruthy()
+  })
+
   it("shows who shares it, its title and description, and the Cards read-only", async () => {
     stubSharedApi()
     await renderSharedPage()
@@ -208,17 +385,28 @@ describe("Shared Collection page", () => {
     expect(screen.queryByRole("spinbutton")).toBeNull()
   })
 
-  it("shows the not-found page for a link that is private, unshared or missing", async () => {
-    stubSharedApi({ header: { status: 404, body: { detail: "not found" } } })
-    await renderSharedPage()
-
-    expect(
-      await screen.findByRole("heading", {
-        name: "Collection not found",
-        level: 1,
+  it.each([PAGE, `${PAGE}?name=Pika&tag=Basic`])(
+    "shows the not-found page for a private, unshared or missing link: %s",
+    async (path) => {
+      const requests = stubSharedApi({
+        header: { status: 404, body: { detail: "not found" } },
       })
-    ).toBeTruthy()
-  })
+      await renderSharedPage(path)
+
+      expect(
+        await screen.findByRole("heading", {
+          name: "Collection not found",
+          level: 1,
+        })
+      ).toBeTruthy()
+      expect(
+        requests.some(
+          (request) =>
+            request.includes("/entries") || request.includes("/pages/")
+        )
+      ).toBe(false)
+    }
+  )
 
   it("asks for the Cards matching the name filter", async () => {
     window.scrollTo = vi.fn()
@@ -278,32 +466,35 @@ describe("Shared Collection page", () => {
     ).toBeTruthy()
   })
 
-  it("shows the not-found page on a revisit after the sharing was stopped", async () => {
-    const stub: SharedStub = {}
-    stubSharedApi(stub)
-    const router = await renderSharedPage()
-    await screen.findByRole("heading", { name: "Holiday Binder", level: 1 })
+  it.each([PAGE, `${PAGE}?name=Pika&tag=Basic`])(
+    "shows not-found on a revisit after sharing stops: %s",
+    async (path) => {
+      const stub: SharedStub = {}
+      stubSharedApi(stub)
+      const router = await renderSharedPage(path)
+      await screen.findByRole("heading", { name: "Holiday Binder", level: 1 })
 
-    stub.header = { status: 404, body: { detail: "not found" } }
-    await revisit(router)
+      stub.header = { status: 404, body: { detail: "not found" } }
+      await revisit(router, path)
 
-    expect(
-      await screen.findByRole("heading", {
-        name: "Collection not found",
-        level: 1,
-      })
-    ).toBeTruthy()
-    const match = router.state.matches.find(
-      (m) => m.routeId === "/s/$profileSlug/$collectionSlug"
-    )
-    expect(match?.meta).toContainEqual({ name: "robots", content: "noindex" })
-    // The not-found is not kept in the cache for the next visit to read.
-    expect(
-      router.options.context.queryClient.getQueryData(
-        getGetSharedCollectionQueryKey("profile-ash", "holiday-binder-3f9a2")
+      expect(
+        await screen.findByRole("heading", {
+          name: "Collection not found",
+          level: 1,
+        })
+      ).toBeTruthy()
+      const match = router.state.matches.find(
+        (m) => m.routeId === "/s/$profileSlug/$collectionSlug"
       )
-    ).toBeUndefined()
-  })
+      expect(match?.meta).toContainEqual({ name: "robots", content: "noindex" })
+      // The not-found is not kept in the cache for the next visit to read.
+      expect(
+        router.options.context.queryClient.getQueryData(
+          getGetSharedCollectionQueryKey("profile-ash", "holiday-binder-3f9a2")
+        )
+      ).toBeUndefined()
+    }
+  )
 
   it("requests the header again on a revisit", async () => {
     const requests = stubSharedApi()
