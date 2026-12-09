@@ -30,6 +30,12 @@ const CodeCollectionNotEmpty = "collection_not_empty"
 // removing its Layout, while a Slot holds a card.
 const CodeBinderLayoutLocked = "binder_layout_locked"
 
+// CodeBinderPageInsertionConflict refuses reuse of an operation ID for a different request.
+const CodeBinderPageInsertionConflict = "binder_page_insertion_conflict"
+
+// CodeBinderCapacityChanged refuses an insertion planned for a different Leaf count.
+const CodeBinderCapacityChanged = "binder_capacity_changed"
+
 // CodeBinderLeafInUse refuses removing a Leaf with a card on one of its Pages.
 const CodeBinderLeafInUse = "binder_leaf_in_use"
 

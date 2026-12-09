@@ -20,6 +20,11 @@ func ToBinderLayout(layout entity.CollectionLayout, leafCount int) dto.BinderLay
 	}
 }
 
+// ToBinderPageInsertionLayout returns the layout saved with the insertion, not its current state.
+func ToBinderPageInsertionLayout(insertion entity.BinderPageInsertion) dto.BinderLayout {
+	return ToBinderLayout(entity.CollectionLayout{Rows: insertion.ResultRows, Columns: insertion.ResultColumns}, insertion.ResultLeafCount)
+}
+
 // ToBinderSlots lays one Page's occupied Slots onto its grid in grid order.
 // A position with no entry in slots is empty.
 func ToBinderSlots(host ImageHost, layout entity.CollectionLayout, slots []entity.BinderSlot) []dto.BinderSlot {

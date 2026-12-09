@@ -50,9 +50,11 @@ type binderLeafInput struct {
 }
 
 type binderPageBody struct {
-	Page            int    `json:"page" required:"true" minimum:"1" maximum:"200" doc:"Page the empty Page goes beside."`
-	Placement       string `json:"placement" required:"true" enum:"before,after" doc:"Insert before or after the selected Page."`
-	ReserveLastPage bool   `json:"reserveLastPage,omitempty" doc:"Keep space for a pending review on the final Page, even if it has no saved contents."`
+	OperationID       uuid.UUID `json:"operationId" required:"true" format:"uuid" doc:"Reuse this ID only for retries of the same insertion."`
+	ExpectedLeafCount int       `json:"expectedLeafCount" required:"true" minimum:"1" maximum:"100" doc:"Leaf count the client used when planning the insertion."`
+	Page              int       `json:"page" required:"true" minimum:"1" maximum:"200" doc:"Page the empty Page goes beside."`
+	Placement         string    `json:"placement" required:"true" enum:"before,after" doc:"Insert before or after the selected Page."`
+	ReserveLastPage   bool      `json:"reserveLastPage,omitempty" doc:"Keep space for a pending review on the final Page, even if it has no saved contents."`
 }
 
 type binderPageAddInput struct {
@@ -151,6 +153,7 @@ func (h *BinderHandler) addPage(ctx context.Context, in binderPageAddInput) (dto
 	return h.binderSvc.AddPage(ctx, dto.BinderPageRequest{
 		ProfileID: profileID, CollectionID: in.ID, Page: in.Body.Page,
 		Placement: in.Body.Placement, ReserveLastPage: in.Body.ReserveLastPage,
+		OperationID: in.Body.OperationID, ExpectedLeafCount: in.Body.ExpectedLeafCount,
 	})
 }
 

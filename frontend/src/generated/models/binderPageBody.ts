@@ -9,6 +9,14 @@ import type { BinderPageBodyPlacement } from './binderPageBodyPlacement.ts';
 
 export interface BinderPageBody {
   /**
+     * Leaf count the client used when planning the insertion.
+     * @minimum 1
+     * @maximum 100
+     */
+  expectedLeafCount: number;
+  /** Reuse this ID only for retries of the same insertion. */
+  operationId: string;
+  /**
      * Page the empty Page goes beside.
      * @minimum 1
      * @maximum 200

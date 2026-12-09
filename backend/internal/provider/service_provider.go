@@ -169,6 +169,7 @@ func ProvideBinderService(ds *DataSources, images mapper.ImageHost) service.Bind
 			catalogrepository.NewBinderSlotRepository(crud.NewRepository[entity.BinderSlot](ds.Gorm)),
 			images,
 		),
+		crud.NewRepository[entity.BinderPageInsertion](ds.Gorm),
 	)
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,7 @@ func TestBinderAddPageShiftsContentsWithoutChangingQuantities(t *testing.T) {
 	decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 3, 1, 1))
 	before := getPage(t, api, owner, id, 1)
 
-	resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"page": 1, "placement": "after"})
+	resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 2, "page": 1, "placement": "after"})
 	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
 	var layout binderLayoutEnvelope
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &layout))
@@ -82,7 +83,7 @@ func TestBinderAddPagePositionsAndCapacity(t *testing.T) {
 				decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 4, 1, 2))
 			}
 			resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{
-				"page": tt.page, "placement": tt.placement, "reserveLastPage": tt.reserve,
+				"operationId": uuid.NewString(), "expectedLeafCount": 2, "page": tt.page, "placement": tt.placement, "reserveLastPage": tt.reserve,
 			})
 			require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
 			for page := 1; page <= tt.leaves*2; page++ {
@@ -135,13 +136,13 @@ func TestBinderAddPageRefusalsLeaveSavedContentsUnchanged(t *testing.T) {
 		{"bad placement", owner, "beside", 1, http.StatusUnprocessableEntity},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := api.Post(binderPath(id)+"/pages", bearer(tt.token), map[string]any{"page": tt.page, "placement": tt.placement})
+			resp := api.Post(binderPath(id)+"/pages", bearer(tt.token), map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 1, "page": tt.page, "placement": tt.placement})
 			assert.Equal(t, tt.status, resp.Code, resp.Body.String())
 			assert.Equal(t, before, []binderPageEnvelope{getPage(t, api, owner, id, 1), getPage(t, api, owner, id, 2)})
 		})
 	}
 	plain := newBinderCollection(t, api, owner)
-	resp := api.Post(binderPath(plain)+"/pages", bearer(owner), map[string]any{"page": 1, "placement": "before"})
+	resp := api.Post(binderPath(plain)+"/pages", bearer(owner), map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 1, "page": 1, "placement": "before"})
 	assert.Equal(t, http.StatusNotFound, resp.Code, resp.Body.String())
 	assert.Equal(t, 1, masterQuantity(t, api, owner, card))
 }
@@ -152,52 +153,73 @@ func TestBinderAddPageAtLeafLimit(t *testing.T) {
 	id := newBinderCollection(t, api, owner)
 	createBinder(t, api, owner, id, 1, 1, 100)
 	decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 1, 1, 1))
-	resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"page": 1, "placement": "before"})
+	resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 100, "page": 1, "placement": "before"})
 	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
 	assert.Equal(t, "unidentified", getPage(t, api, owner, id, 2).Data.Slots[0].State)
 	before := getPage(t, api, owner, id, 2)
 	for _, body := range []map[string]any{
-		{"page": 200, "placement": "after"},
-		{"page": 1, "placement": "before", "reserveLastPage": true},
+		{"operationId": uuid.NewString(), "expectedLeafCount": 100, "page": 200, "placement": "after"},
+		{"operationId": uuid.NewString(), "expectedLeafCount": 100, "page": 1, "placement": "before", "reserveLastPage": true},
 	} {
 		resp = api.Post(binderPath(id)+"/pages", bearer(owner), body)
 		assert.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
 		assert.Equal(t, before, getPage(t, api, owner, id, 2))
 	}
 	decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 200, 1, 1))
-	resp = api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"page": 1, "placement": "before"})
+	resp = api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 100, "page": 1, "placement": "before"})
 	assert.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
 	assert.Equal(t, "unidentified", getPage(t, api, owner, id, 200).Data.Slots[0].State)
 }
 
 func TestBinderAddPageRollsBackSlotsAndNewLeafOnFailure(t *testing.T) {
-	api := newTestAPI(t)
-	owner := api.newUserToken(t)
-	id := newBinderCollection(t, api, owner)
-	createBinder(t, api, owner, id, 1, 1, 1)
-	card := newTestCards(t, 1)[0]
-	decodeBinderPage(t, placeCardAt(api, owner, id, 1, 1, 1, card))
-	decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 2, 1, 1))
-	before := []binderPageEnvelope{getPage(t, api, owner, id, 1), getPage(t, api, owner, id, 2)}
-	// Fail on the second Page write, after the first Page and new Leaf were saved.
-	writes := 0
-	require.NoError(t, api.db.Callback().Update().After("gorm:update").Register("fail-page-shift", func(tx *gorm.DB) {
-		if tx.Statement.Table == "binder_slots" {
-			writes++
-			if writes == 2 {
-				assert.Error(t, tx.AddError(errors.New("slot write failed")))
+	for _, tt := range []struct {
+		name, table, after string
+		failAt             int
+	}{
+		{"second Page write", "binder_slots", "gorm:update", 2},
+		{"receipt write", "binder_page_insertions", "gorm:create", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			api := newTestAPI(t)
+			owner := api.newUserToken(t)
+			id := newBinderCollection(t, api, owner)
+			createBinder(t, api, owner, id, 1, 1, 1)
+			card := newTestCards(t, 1)[0]
+			decodeBinderPage(t, placeCardAt(api, owner, id, 1, 1, 1, card))
+			decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 2, 1, 1))
+			before := []binderPageEnvelope{getPage(t, api, owner, id, 1), getPage(t, api, owner, id, 2)}
+			writes := 0
+			callback := api.db.Callback().Update()
+			if tt.table == "binder_page_insertions" {
+				callback = api.db.Callback().Create()
 			}
-		}
-	}))
-	t.Cleanup(func() { assert.NoError(t, api.db.Callback().Update().Remove("fail-page-shift")) })
-	resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{"page": 1, "placement": "before"})
-	assert.Equal(t, http.StatusInternalServerError, resp.Code, resp.Body.String())
-	assert.Equal(t, before, []binderPageEnvelope{getPage(t, api, owner, id, 1), getPage(t, api, owner, id, 2)})
-	resp = api.Get(binderPath(id)+"/pages/3", bearer(owner))
-	assert.Equal(t, http.StatusNotFound, resp.Code, "the appended Leaf must also roll back")
-	rows := listEntryRows(t, api, owner, id)
-	quantity, positions := entryRow(t, rows, card)
-	assert.Equal(t, 1, quantity)
-	assert.Equal(t, []dto.BinderSlotTarget{{Page: 1, Row: 1, Column: 1}}, positions)
-	assert.Equal(t, 1, masterQuantity(t, api, owner, card))
+			require.NoError(t, callback.After(tt.after).Register("fail-page-insertion", func(tx *gorm.DB) {
+				if tx.Statement.Table == tt.table {
+					writes++
+					if writes == tt.failAt {
+						assert.Error(t, tx.AddError(errors.New("insertion write failed")))
+					}
+				}
+			}))
+			t.Cleanup(func() { assert.NoError(t, callback.Remove("fail-page-insertion")) })
+			body := map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 1, "page": 1, "placement": "before"}
+			resp := api.Post(binderPath(id)+"/pages", bearer(owner), body)
+			require.Equal(t, http.StatusInternalServerError, resp.Code, resp.Body.String())
+			assert.Equal(t, before, []binderPageEnvelope{getPage(t, api, owner, id, 1), getPage(t, api, owner, id, 2)})
+			resp = api.Get(binderPath(id)+"/pages/3", bearer(owner))
+			assert.Equal(t, http.StatusNotFound, resp.Code, "the appended Leaf must also roll back")
+			rows := listEntryRows(t, api, owner, id)
+			quantity, positions := entryRow(t, rows, card)
+			assert.Equal(t, 1, quantity)
+			assert.Equal(t, []dto.BinderSlotTarget{{Page: 1, Row: 1, Column: 1}}, positions)
+			assert.Equal(t, 1, masterQuantity(t, api, owner, card))
+			resp = api.Post(binderPath(id)+"/pages", bearer(owner), body)
+			require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
+			assert.Equal(t, "empty", getPage(t, api, owner, id, 1).Data.Slots[0].State)
+			assert.Equal(t, card.String(), getPage(t, api, owner, id, 2).Data.Slots[0].Card.ID)
+			assert.Equal(t, "unidentified", getPage(t, api, owner, id, 3).Data.Slots[0].State, "a failed insertion must not leave a receipt")
+			assert.Equal(t, 2, getPage(t, api, owner, id, 1).Data.Layout.LeafCount)
+			assert.Equal(t, 1, masterQuantity(t, api, owner, card))
+		})
+	}
 }

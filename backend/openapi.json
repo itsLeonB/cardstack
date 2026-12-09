@@ -276,6 +276,18 @@
       "BinderPageBody": {
         "additionalProperties": false,
         "properties": {
+          "expectedLeafCount": {
+            "description": "Leaf count the client used when planning the insertion.",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "operationId": {
+            "description": "Reuse this ID only for retries of the same insertion.",
+            "format": "uuid",
+            "type": "string"
+          },
           "page": {
             "description": "Page the empty Page goes beside.",
             "format": "int64",
@@ -297,6 +309,8 @@
           }
         },
         "required": [
+          "operationId",
+          "expectedLeafCount",
           "page",
           "placement"
         ],
@@ -2389,7 +2403,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
+            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
             "examples": [
               "login_required"
             ],

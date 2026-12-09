@@ -71,11 +71,13 @@ type BinderLeafRequest struct {
 
 // BinderPageRequest inserts an empty Page and shifts later contents forward.
 type BinderPageRequest struct {
-	ProfileID       uuid.UUID
-	CollectionID    uuid.UUID
-	Page            int
-	Placement       string
-	ReserveLastPage bool
+	OperationID       uuid.UUID
+	ExpectedLeafCount int
+	ProfileID         uuid.UUID
+	CollectionID      uuid.UUID
+	Page              int
+	Placement         string
+	ReserveLastPage   bool
 }
 
 // BinderLeafLookup addresses one Leaf of a binder by its number.

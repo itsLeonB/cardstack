@@ -53,6 +53,7 @@ type binderService struct {
 	slots       repository.BinderSlotRepository
 	entries     crud.Repository[entity.InventoryEntry]
 	pages       BinderPageService
+	insertions  crud.Repository[entity.BinderPageInsertion]
 }
 
 func NewBinderService(
@@ -63,6 +64,7 @@ func NewBinderService(
 	slots repository.BinderSlotRepository,
 	entries crud.Repository[entity.InventoryEntry],
 	pages BinderPageService,
+	insertions crud.Repository[entity.BinderPageInsertion],
 ) BinderService {
 	return &binderService{
 		transactor:  transactor,
@@ -72,6 +74,7 @@ func NewBinderService(
 		slots:       slots,
 		entries:     entries,
 		pages:       pages,
+		insertions:  insertions,
 	}
 }
 
@@ -244,25 +247,44 @@ func (s *binderService) AddLeaf(ctx context.Context, req dto.BinderLeafRequest) 
 }
 
 func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) (dto.BinderLayout, error) {
+	if req.OperationID == uuid.Nil {
+		return dto.BinderLayout{}, ungerr.BadRequestError("operationId must not be nil")
+	}
+	if !inRange(req.ExpectedLeafCount, maxLeaves) {
+		return dto.BinderLayout{}, ungerr.BadRequestError(leafCountRangeMsg)
+	}
 	if req.Placement != dto.BinderPlacementBefore && req.Placement != dto.BinderPlacementAfter {
 		return dto.BinderLayout{}, ungerr.BadRequestError(placementMsg)
 	}
-	var layout entity.CollectionLayout
-	var leafCount int
+	var result dto.BinderLayout
 	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
 		if err != nil {
 			return err
 		}
-		layout, err = s.layouts.GetLayout(ctx, c.ID)
+		layout, err := s.layouts.GetLayout(ctx, c.ID)
 		if err != nil {
 			return err
+		}
+		receipt, err := s.findPageInsertion(ctx, req)
+		if err != nil {
+			return err
+		}
+		if !receipt.IsZero() {
+			if receipt.Page != req.Page || receipt.Placement != req.Placement || receipt.ReserveLastPage != req.ReserveLastPage || receipt.ExpectedLeafCount != req.ExpectedLeafCount {
+				return apperr.WithCode(ungerr.ConflictError("operationId already records a different Page insertion"), apperr.CodeBinderPageInsertionConflict)
+			}
+			result = mapper.ToBinderPageInsertionLayout(receipt)
+			return nil
 		}
 		leaves, err := s.leaves.FindAll(ctx, crud.Specification[entity.BinderLeaf]{Model: entity.BinderLeaf{CollectionID: c.ID}})
 		if err != nil {
 			return err
 		}
-		leafCount = len(leaves)
+		leafCount := len(leaves)
+		if leafCount != req.ExpectedLeafCount {
+			return apperr.WithCode(ungerr.ConflictError("binder Leaf count changed; reload before inserting a Page"), apperr.CodeBinderCapacityChanged)
+		}
 		if req.Page < 1 || req.Page > leafCount*2 {
 			return ungerr.NotFoundError("this binder has no Page with that number")
 		}
@@ -307,12 +329,27 @@ func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) 
 				return err
 			}
 		}
-		return nil
+		result = mapper.ToBinderLayout(layout, leafCount)
+		_, err = s.insertions.Insert(ctx, entity.BinderPageInsertion{
+			CollectionID: c.ID, OperationID: req.OperationID,
+			Page: req.Page, Placement: req.Placement, ReserveLastPage: req.ReserveLastPage, ExpectedLeafCount: req.ExpectedLeafCount,
+			ResultRows: result.Rows, ResultColumns: result.Columns, ResultLeafCount: result.LeafCount,
+		})
+		return err
 	})
 	if err != nil {
 		return dto.BinderLayout{}, err
 	}
-	return mapper.ToBinderLayout(layout, leafCount), nil
+	return result, nil
+}
+
+func (s *binderService) findPageInsertion(ctx context.Context, req dto.BinderPageRequest) (entity.BinderPageInsertion, error) {
+	if req.CollectionID == uuid.Nil || req.OperationID == uuid.Nil {
+		return entity.BinderPageInsertion{}, ungerr.NotFoundError("Page insertion has not been recorded")
+	}
+	return s.insertions.FindFirst(ctx, crud.Specification[entity.BinderPageInsertion]{
+		Model: entity.BinderPageInsertion{CollectionID: req.CollectionID, OperationID: req.OperationID},
+	})
 }
 
 func (s *binderService) RemoveLeaf(ctx context.Context, req dto.BinderLeafLookup) (dto.BinderLayout, error) {

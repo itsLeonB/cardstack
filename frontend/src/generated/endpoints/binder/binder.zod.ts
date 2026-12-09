@@ -127,11 +127,15 @@ export const AddBinderPageParams = zod.object({
   "id": zod.string().describe('Collection ID')
 })
 
+export const addBinderPageBodyExpectedLeafCountMax = 100;
+
 export const addBinderPageBodyPageMax = 200;
 
 
 
 export const AddBinderPageBody = zod.object({
+  "expectedLeafCount": zod.int().min(1).max(addBinderPageBodyExpectedLeafCountMax).describe('Leaf count the client used when planning the insertion.'),
+  "operationId": zod.uuid().describe('Reuse this ID only for retries of the same insertion.'),
   "page": zod.int().min(1).max(addBinderPageBodyPageMax).describe('Page the empty Page goes beside.'),
   "placement": zod.enum(['before', 'after']).describe('Insert before or after the selected Page.'),
   "reserveLastPage": zod.boolean().optional().describe('Keep space for a pending review on the final Page, even if it has no saved contents.')
