@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Share and revoke Master Inventory.
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] For each Card, compute the visitor’s unmet need as wanted quantity minus their total owned quantity, with a minimum of zero. Include all their Collections and Trade Inbox in owned quantity. Cards absent from their Wishlist have no unmet need. Do not cap needed quantity by the owner’s held quantity or add a separate viewer-owned comparison.
 - [ ] Mark unmet matches with needed quantity beside the owner’s quantity. Start with all holdings, subject to any supported saved browsing values. “On my Wishlist” is optional and matches only positive need; fulfilled Wishlist Items do not match. Do not edit either user’s Wishlist or inventory.

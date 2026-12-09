@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Share and revoke Master Inventory.
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Shared Master Inventory supports the owner view’s existing search, supported filters, multiple selections, combinations, and ordering. Reuse any existing sorting; do not add a new sort control. Browsing remains read-only for Guests and signed-in visitors.
 - [ ] With active search or filters, the share dialog offers Current view and Whole list and defaults to Current view each time it opens. Without active search or filters, it shows one copy-link action. Current view retains supported browsing values but resets pagination; Whole list omits filters. Earlier links do not change when the owner changes controls.
