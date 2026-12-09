@@ -69,7 +69,7 @@ export function SlotPanel({
   /** Closes the panel, after a write succeeds or from the Close button. */
   onClose: () => void
   /** Picks this Slot as the source of a move; the binder view takes over from there. */
-  onMove: () => void
+  onMove: (revision: string | undefined) => void
 }) {
   const queryClient = useQueryClient()
   const { user } = useSession()
@@ -143,7 +143,7 @@ export function SlotPanel({
     if (action === "place" || action === "replace") {
       setSearching(true)
     } else if (action === "move") {
-      onMove()
+      onMove(selectedRevision)
     } else if (action === "clear") {
       writeSlot(
         () => clearMutation.mutateAsync(target),

@@ -164,10 +164,8 @@ export function BinderView({
     placeholderData: keepPreviousData,
     enabled: !detached,
   })
-  const { moving, moveError, startMove, cancelMove, moveTo } = useBinderMove(
-    collectionId,
-    query.data?.revision
-  )
+  const { moving, moveError, startMove, cancelMove, moveTo } =
+    useBinderMove(collectionId)
   const binderPage =
     query.data?.status === 200 ? query.data.data.data : undefined
   const totalPages = binderPage
@@ -753,9 +751,13 @@ export function BinderView({
     )
   }
 
-  function startSlotMove(slot: BinderSlot, source: SlotRef) {
+  function startSlotMove(
+    slot: BinderSlot,
+    source: SlotRef,
+    revision: string | undefined
+  ) {
     setSelectedSlot(null)
-    startMove(slot, source)
+    startMove(slot, source, revision)
   }
 
   if (!binderPage) {
@@ -987,7 +989,7 @@ export function BinderView({
               column: slot.column,
             }
             if (moving) {
-              moveTo(at)
+              moveTo(at, query.data?.revision)
               return
             }
             setHighlighted(null)
@@ -1003,7 +1005,7 @@ export function BinderView({
             slot={shownSlot}
             revision={query.data?.revision}
             onClose={closeSlot}
-            onMove={() => startSlotMove(shownSlot, openSlot)}
+            onMove={(revision) => startSlotMove(shownSlot, openSlot, revision)}
           />
         )}
       </section>

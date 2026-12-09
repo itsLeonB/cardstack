@@ -1047,7 +1047,11 @@ describe("ScanPageFlow, pending Page Review", () => {
     renderFlow()
     await scanPhoto(user)
     await answerAll(fourConfident)
+    await waitFor(() =>
+      expect(confirmButton().hasAttribute("disabled")).toBe(false)
+    )
     await user.click(confirmButton())
+    await waitFor(() => expect(confirmButton().closest("[inert]")).toBeNull())
 
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /moved|recovery/

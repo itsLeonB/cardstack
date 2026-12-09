@@ -12,6 +12,7 @@ import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import { toast } from "sonner"
 import { BinderView } from "./binder-view"
+import { getGetBinderPageQueryKey } from "@/generated/endpoints/binder/binder"
 import {
   listPageReviews,
   loadPageInsertion,
@@ -66,9 +67,10 @@ function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
   )
+  return { ...view, queryClient }
 }
 
 function goToPage(page: number) {
@@ -81,6 +83,133 @@ function goToPage(page: number) {
 const BANNER = "This Page has an unfinished scan."
 
 describe("BinderView Add Page", () => {
+  it.each(["panel", "destination"])(
+    "keeps the rendered %s revision when a move crosses a refetch",
+    async (stale) => {
+      Element.prototype.scrollIntoView = vi.fn()
+      const binder = fakeBinder({
+        leafCount: 3,
+        cardCount: 2,
+        filled: {
+          1: {
+            "1,1": {
+              state: "card",
+              card: catalogCard("bulbasaur", "Bulbasaur", "001"),
+            },
+          },
+          2: {
+            "1,1": {
+              state: "card",
+              card: catalogCard("pikachu", "Pikachu", "025"),
+            },
+          },
+        },
+      })
+      stubBinderApi(binder)
+      const first = renderWithClient(<BinderView collectionId="col-1" />)
+      const firstView = within(first.container)
+      const ready = await firstView.findByRole("button", {
+        name: "Add Page before",
+      })
+      await waitFor(() => expect(ready.hasAttribute("disabled")).toBe(false))
+      const turn = (page: number) => {
+        fireEvent.change(
+          firstView.getByRole("spinbutton", { name: "Page number" }),
+          { target: { value: String(page) } }
+        )
+        fireEvent.click(firstView.getByRole("button", { name: "Go to page" }))
+      }
+      if (stale === "panel") {
+        turn(2)
+        fireEvent.click(
+          await firstView.findByRole("button", {
+            name: "Row 1, column 1: Pikachu, Base Set",
+          })
+        )
+      }
+      const second = renderWithClient(<BinderView collectionId="col-1" />)
+      const secondView = within(second.container)
+      const add = await secondView.findByRole("button", {
+        name: "Add Page before",
+      })
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(add)
+      await waitFor(() =>
+        expect(binder.filled[3]?.["1,1"]?.card?.id).toBe("pikachu")
+      )
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+      second.unmount()
+      if (stale === "panel") {
+        await first.queryClient.invalidateQueries({
+          queryKey: getGetBinderPageQueryKey("col-1", 2),
+        })
+        await firstView.findByRole("button", {
+          name: "Row 1, column 1: Bulbasaur, Base Set",
+        })
+        fireEvent.click(firstView.getByRole("button", { name: "Move" }))
+        fireEvent.click(
+          firstView.getByRole("button", { name: "Row 1, column 2: empty" })
+        )
+        await firstView.findByText(
+          "This review moved or needs recovery. Open it again from the binder."
+        )
+      } else {
+        turn(3)
+        fireEvent.click(
+          await firstView.findByRole("button", {
+            name: "Row 1, column 1: Pikachu, Base Set",
+          })
+        )
+        fireEvent.click(firstView.getByRole("button", { name: "Move" }))
+        const fetch = globalThis.fetch
+        let finish: (() => void) | undefined
+        let pending: Promise<Response> | undefined
+        vi.stubGlobal(
+          "fetch",
+          (input: RequestInfo | URL, init?: RequestInit) => {
+            if (
+              (init?.method ?? "GET") === "GET" &&
+              String(input).endsWith("/binder/pages/1")
+            ) {
+              pending ??= new Promise<Response>((resolve) => {
+                finish = () => {
+                  void fetch(input, init).then(resolve)
+                }
+              })
+              return pending.then((response) => response.clone())
+            }
+            return fetch(input, init)
+          }
+        )
+        turn(1)
+        try {
+          await firstView.findByText("Page 1 of 6")
+          await waitFor(() => expect(finish).toBeTypeOf("function"))
+          fireEvent.click(
+            firstView.getByRole("button", {
+              name: "Row 1, column 1: Bulbasaur, Base Set",
+            })
+          )
+          await firstView.findByText(
+            "This review moved or needs recovery. Open it again from the binder."
+          )
+        } finally {
+          finish?.()
+        }
+        await firstView.findByRole("button", { name: "Row 1, column 1: empty" })
+      }
+      expect(
+        binder.requests.filter((request) =>
+          request.path.endsWith("/binder/slots/move")
+        )
+      ).toEqual([])
+      expect(
+        firstView.queryByRole("button", { name: "Cancel move" })
+      ).toBeNull()
+      expect(binder.filled[3]?.["1,1"]?.card?.id).toBe("pikachu")
+    }
+  )
+
   it.each(["Add Leaf before", "Remove Leaf"])(
     "keeps %s blocked across remount after local rollback, then recovers without another Leaf request",
     async (action) => {

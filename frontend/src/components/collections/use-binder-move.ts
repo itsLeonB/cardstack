@@ -17,7 +17,7 @@ import {
  * Tapping the source again cancels; any other Slot takes the card, or swaps
  * with the card it holds. Taps wait while a move is in flight.
  */
-export function useBinderMove(collectionId: string, revision?: string) {
+export function useBinderMove(collectionId: string) {
   const queryClient = useQueryClient()
   const { user } = useSession()
   const moveMutation = useMoveBinderSlot()
@@ -33,7 +33,11 @@ export function useBinderMove(collectionId: string, revision?: string) {
   // after the tap, too late for a second tap in the same frame.
   const moveInFlight = useRef(false)
 
-  function startMove(slot: BinderSlot, source: SlotRef) {
+  function startMove(
+    slot: BinderSlot,
+    source: SlotRef,
+    revision: string | undefined
+  ) {
     setMoveError(null)
     setMoving({
       source,
@@ -47,7 +51,7 @@ export function useBinderMove(collectionId: string, revision?: string) {
     setMoving(null)
   }
 
-  function moveTo(target: SlotRef) {
+  function moveTo(target: SlotRef, targetRevision: string | undefined) {
     if (!moving || moveInFlight.current) return
     if (slotKey(target) === slotKey(moving.source)) {
       setMoving(null)
@@ -75,6 +79,8 @@ export function useBinderMove(collectionId: string, revision?: string) {
     const write = async () => {
       if (user) {
         try {
+          if (moving.revision !== targetRevision)
+            throw new PageReviewBlockedError()
           await assertPageReviewReady(
             { userId: user.id, collectionId },
             moving.revision
