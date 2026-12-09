@@ -35,8 +35,9 @@ type InventoryEntry struct {
 
 // InventoryItem is one Card + quantity pair of a Collection's contents.
 type InventoryItem struct {
-	Card     CardSummary `json:"card"`
-	Quantity int         `json:"quantity"`
+	Card                 CardSummary `json:"card"`
+	Quantity             int         `json:"quantity"`
+	ViewerNeededQuantity *int        `json:"viewerNeededQuantity,omitempty" doc:"The authenticated non-owner viewer's unmet Wishlist quantity. Absent for Guests and the owner."`
 	// Positions is set only in a binder's entry list: one per Slot holding the Card.
 	Positions []BinderSlotTarget `json:"positions,omitempty" doc:"Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection."`
 }
@@ -124,6 +125,8 @@ type CardHolding struct {
 // MasterInventoryRequest lists or facets a profile's Master Inventory,
 // filtered like a catalog search (Page/Limit are ignored by facets).
 type MasterInventoryRequest struct {
-	ProfileID uuid.UUID
-	Filter    CardFilter
+	ProfileID       uuid.UUID
+	Filter          CardFilter
+	ViewerProfileID uuid.UUID
+	OnMyWishlist    bool
 }

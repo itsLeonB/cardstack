@@ -36,6 +36,7 @@ import type {
   EnvelopeCatalogFacets,
   EnvelopeInventoryEntry,
   EnvelopeInventoryMoveResult,
+  EnvelopeInventoryShareState,
   EnvelopeListCardHolding,
   EnvelopeListInventoryChangeResult,
   EnvelopeWithMetaListInventoryItemPaginationMeta,
@@ -1621,3 +1622,321 @@ export function useListCardHoldings<TData = Awaited<ReturnType<typeof listCardHo
 
 
 
+export type unshareInventoryResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unshareInventoryResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type unshareInventoryResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204 | 503>
+}
+
+export type unshareInventoryResponseSuccess = (unshareInventoryResponse204) & {
+  headers: Headers;
+};
+export type unshareInventoryResponseError = (unshareInventoryResponse503 | unshareInventoryResponseDefault) & {
+  headers: Headers;
+};
+
+export type unshareInventoryResponse = (unshareInventoryResponseSuccess | unshareInventoryResponseError)
+
+export const getUnshareInventoryUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/inventory/share`
+}
+
+/**
+ * @summary Stop sharing the current user's Master Inventory and revoke its link
+ */
+export const unshareInventory = async ( options?: Parameters<typeof customFetch>[1]): Promise<unshareInventoryResponse> => {
+
+  return customFetch<unshareInventoryResponse>(getUnshareInventoryUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getUnshareInventoryMutationKey = () => ['unshareInventory'] as const;
+
+export const getUnshareInventoryMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unshareInventory>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unshareInventory>>, TError,void, TContext> => {
+
+const mutationKey = getUnshareInventoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unshareInventory>>, void> = () => {
+
+
+          return  unshareInventory(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnshareInventoryMutationResult = NonNullable<Awaited<ReturnType<typeof unshareInventory>>>
+
+    export type UnshareInventoryMutationError = ErrorModel
+
+
+    /**
+ * @summary Stop sharing the current user's Master Inventory and revoke its link
+ */
+export const useUnshareInventory = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unshareInventory>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unshareInventory>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getUnshareInventoryMutationOptions(options), queryClient);
+    }
+    export type getInventorySharingResponse200 = {
+  data: EnvelopeInventoryShareState
+  status: 200
+}
+
+export type getInventorySharingResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type getInventorySharingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type getInventorySharingResponseSuccess = (getInventorySharingResponse200) & {
+  headers: Headers;
+};
+export type getInventorySharingResponseError = (getInventorySharingResponse503 | getInventorySharingResponseDefault) & {
+  headers: Headers;
+};
+
+export type getInventorySharingResponse = (getInventorySharingResponseSuccess | getInventorySharingResponseError)
+
+export const getGetInventorySharingUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/inventory/share`
+}
+
+/**
+ * @summary Get the current user's Master Inventory sharing state
+ */
+export const getInventorySharing = async ( options?: Parameters<typeof customFetch>[1]): Promise<getInventorySharingResponse> => {
+
+  return customFetch<getInventorySharingResponse>(getGetInventorySharingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetInventorySharingQueryKey = () => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/inventory/share`
+    ] as const;
+    }
+
+
+export const getGetInventorySharingQueryOptions = <TData = Awaited<ReturnType<typeof getInventorySharing>>, TError = ErrorModel>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventorySharing>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetInventorySharingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getInventorySharing>>> = ({ signal }) => getInventorySharing({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInventorySharing>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetInventorySharingQueryResult = NonNullable<Awaited<ReturnType<typeof getInventorySharing>>>
+export type GetInventorySharingQueryError = ErrorModel
+
+
+export function useGetInventorySharing<TData = Awaited<ReturnType<typeof getInventorySharing>>, TError = ErrorModel>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventorySharing>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInventorySharing>>,
+          TError,
+          Awaited<ReturnType<typeof getInventorySharing>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetInventorySharing<TData = Awaited<ReturnType<typeof getInventorySharing>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventorySharing>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInventorySharing>>,
+          TError,
+          Awaited<ReturnType<typeof getInventorySharing>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetInventorySharing<TData = Awaited<ReturnType<typeof getInventorySharing>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventorySharing>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the current user's Master Inventory sharing state
+ */
+
+export function useGetInventorySharing<TData = Awaited<ReturnType<typeof getInventorySharing>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventorySharing>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetInventorySharingQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type shareInventoryResponse200 = {
+  data: EnvelopeInventoryShareState
+  status: 200
+}
+
+export type shareInventoryResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type shareInventoryResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type shareInventoryResponseSuccess = (shareInventoryResponse200) & {
+  headers: Headers;
+};
+export type shareInventoryResponseError = (shareInventoryResponse503 | shareInventoryResponseDefault) & {
+  headers: Headers;
+};
+
+export type shareInventoryResponse = (shareInventoryResponseSuccess | shareInventoryResponseError)
+
+export const getShareInventoryUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/inventory/share`
+}
+
+/**
+ * @summary Share the current user's whole Master Inventory; keep the current link if already shared
+ */
+export const shareInventory = async ( options?: Parameters<typeof customFetch>[1]): Promise<shareInventoryResponse> => {
+
+  return customFetch<shareInventoryResponse>(getShareInventoryUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getShareInventoryMutationKey = () => ['shareInventory'] as const;
+
+export const getShareInventoryMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareInventory>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shareInventory>>, TError,void, TContext> => {
+
+const mutationKey = getShareInventoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shareInventory>>, void> = () => {
+
+
+          return  shareInventory(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShareInventoryMutationResult = NonNullable<Awaited<ReturnType<typeof shareInventory>>>
+
+    export type ShareInventoryMutationError = ErrorModel
+
+
+    /**
+ * @summary Share the current user's whole Master Inventory; keep the current link if already shared
+ */
+export const useShareInventory = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareInventory>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof shareInventory>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getShareInventoryMutationOptions(options), queryClient);
+    }

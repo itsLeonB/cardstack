@@ -133,6 +133,7 @@ func TestRateLimit_SharedPagesAreLimitedPerClientNotPerUser(t *testing.T) {
 	for i := range tightLimits.Shared.Burst {
 		assert.Equal(t, http.StatusNotFound, api.Get(path).Code, "shared request %d is served", i+1)
 	}
+	assertRateLimited(t, api.Get("/shared/no-such-user/inventory/no-such-link/entries"), "1", "inventory uses the same shared allowance")
 	assertRateLimited(t, api.Get(path), "1", "a guest over the shared allowance")
 	assertRateLimited(t, api.Get(path, bearer(api.newUserToken(t))), "1", "a signed-in caller from the same address shares the allowance")
 }

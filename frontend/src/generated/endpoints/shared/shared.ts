@@ -29,12 +29,15 @@ import type {
   EnvelopeBinderPage,
   EnvelopeCatalogFacets,
   EnvelopeSharedCollectionSummary,
+  EnvelopeSharedInventorySummary,
   EnvelopeSharedWishlistSummary,
   EnvelopeWithMetaListInventoryItemPaginationMeta,
   EnvelopeWithMetaListWishlistItemPaginationMeta,
   ErrorModel,
   ListSharedCollectionEntriesParams,
   ListSharedCollectionFacetsParams,
+  ListSharedInventoryEntriesParams,
+  ListSharedInventoryFacetsParams,
   ListSharedWishlistEntriesParams,
   ListSharedWishlistFacetsParams
 } from '../../models';
@@ -67,6 +70,533 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type getSharedInventoryResponse200 = {
+  data: EnvelopeSharedInventorySummary
+  status: 200
+}
+
+export type getSharedInventoryResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type getSharedInventoryResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type getSharedInventoryResponseSuccess = (getSharedInventoryResponse200) & {
+  headers: Headers;
+};
+export type getSharedInventoryResponseError = (getSharedInventoryResponse503 | getSharedInventoryResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSharedInventoryResponse = (getSharedInventoryResponseSuccess | getSharedInventoryResponseError)
+
+export const getGetSharedInventoryUrl = (profileSlug: string,
+    inventorySlug: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}`
+}
+
+/**
+ * @summary Get a Shared Master Inventory's owner name; private, revoked and missing links return the same 404
+ */
+export const getSharedInventory = async (profileSlug: string,
+    inventorySlug: string, options?: Parameters<typeof customFetch>[1]): Promise<getSharedInventoryResponse> => {
+
+  return customFetch<getSharedInventoryResponse>(getGetSharedInventoryUrl(profileSlug,inventorySlug),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSharedInventoryQueryKey = (profileSlug: string,
+    inventorySlug: string,) => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}`
+    ] as const;
+    }
+
+
+export const getGetSharedInventoryQueryOptions = <TData = Awaited<ReturnType<typeof getSharedInventory>>, TError = ErrorModel>(profileSlug: string,
+    inventorySlug: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedInventory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSharedInventoryQueryKey(profileSlug,inventorySlug);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSharedInventory>>> = ({ signal }) => getSharedInventory(profileSlug,inventorySlug, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: profileSlug !== null && profileSlug !== undefined && inventorySlug !== null && inventorySlug !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSharedInventory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSharedInventoryQueryResult = NonNullable<Awaited<ReturnType<typeof getSharedInventory>>>
+export type GetSharedInventoryQueryError = ErrorModel
+
+
+export function useGetSharedInventory<TData = Awaited<ReturnType<typeof getSharedInventory>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedInventory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSharedInventory>>,
+          TError,
+          Awaited<ReturnType<typeof getSharedInventory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSharedInventory<TData = Awaited<ReturnType<typeof getSharedInventory>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedInventory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSharedInventory>>,
+          TError,
+          Awaited<ReturnType<typeof getSharedInventory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSharedInventory<TData = Awaited<ReturnType<typeof getSharedInventory>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedInventory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a Shared Master Inventory's owner name; private, revoked and missing links return the same 404
+ */
+
+export function useGetSharedInventory<TData = Awaited<ReturnType<typeof getSharedInventory>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedInventory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSharedInventoryQueryOptions(profileSlug,inventorySlug,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listSharedInventoryEntriesResponse200 = {
+  data: EnvelopeWithMetaListInventoryItemPaginationMeta
+  status: 200
+}
+
+export type listSharedInventoryEntriesResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type listSharedInventoryEntriesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type listSharedInventoryEntriesResponseSuccess = (listSharedInventoryEntriesResponse200) & {
+  headers: Headers;
+};
+export type listSharedInventoryEntriesResponseError = (listSharedInventoryEntriesResponse503 | listSharedInventoryEntriesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSharedInventoryEntriesResponse = (listSharedInventoryEntriesResponseSuccess | listSharedInventoryEntriesResponseError)
+
+export const getListSharedInventoryEntriesUrl = (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["expansionSetId","rarityId","category","tag"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/entries?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/entries`
+}
+
+/**
+ * @summary Search/page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can use every filter and page
+ */
+export const listSharedInventoryEntries = async (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: Parameters<typeof customFetch>[1]): Promise<listSharedInventoryEntriesResponse> => {
+
+  return customFetch<listSharedInventoryEntriesResponse>(getListSharedInventoryEntriesUrl(profileSlug,inventorySlug,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSharedInventoryEntriesInfiniteQueryKey = (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams,) => {
+    return [
+    'infinite', `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/entries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+export const getListSharedInventoryEntriesQueryKey = (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams,) => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/entries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListSharedInventoryEntriesInfiniteQueryOptions = <TData = InfiniteData<Awaited<ReturnType<typeof listSharedInventoryEntries>>, ListSharedInventoryEntriesParams['page']>, TError = ErrorModel>(profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData, QueryKey, ListSharedInventoryEntriesParams['page']>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSharedInventoryEntriesInfiniteQueryKey(profileSlug,inventorySlug,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSharedInventoryEntries>>, QueryKey, ListSharedInventoryEntriesParams['page']> = ({ signal, pageParam }) => listSharedInventoryEntries(profileSlug,inventorySlug,{...params, 'page': pageParam ?? params?.['page']}, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: profileSlug !== null && profileSlug !== undefined && inventorySlug !== null && inventorySlug !== undefined, ...queryOptions} as UseInfiniteQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData, QueryKey, ListSharedInventoryEntriesParams['page']> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSharedInventoryEntriesInfiniteQueryResult = NonNullable<Awaited<ReturnType<typeof listSharedInventoryEntries>>>
+export type ListSharedInventoryEntriesInfiniteQueryError = ErrorModel
+
+
+export function useListSharedInventoryEntriesInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listSharedInventoryEntries>>, ListSharedInventoryEntriesParams['page']>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params: undefined |  ListSharedInventoryEntriesParams, options: { query:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData, QueryKey, ListSharedInventoryEntriesParams['page']>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>,
+          TError,
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>, QueryKey
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSharedInventoryEntriesInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listSharedInventoryEntries>>, ListSharedInventoryEntriesParams['page']>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData, QueryKey, ListSharedInventoryEntriesParams['page']>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>,
+          TError,
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>, QueryKey
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSharedInventoryEntriesInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listSharedInventoryEntries>>, ListSharedInventoryEntriesParams['page']>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData, QueryKey, ListSharedInventoryEntriesParams['page']>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Search/page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can use every filter and page
+ */
+
+export function useListSharedInventoryEntriesInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listSharedInventoryEntries>>, ListSharedInventoryEntriesParams['page']>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData, QueryKey, ListSharedInventoryEntriesParams['page']>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSharedInventoryEntriesInfiniteQueryOptions(profileSlug,inventorySlug,params,options)
+
+  const query = useInfiniteQuery(queryOptions, queryClient) as  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListSharedInventoryEntriesQueryOptions = <TData = Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError = ErrorModel>(profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSharedInventoryEntriesQueryKey(profileSlug,inventorySlug,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSharedInventoryEntries>>> = ({ signal }) => listSharedInventoryEntries(profileSlug,inventorySlug,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: profileSlug !== null && profileSlug !== undefined && inventorySlug !== null && inventorySlug !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSharedInventoryEntriesQueryResult = NonNullable<Awaited<ReturnType<typeof listSharedInventoryEntries>>>
+export type ListSharedInventoryEntriesQueryError = ErrorModel
+
+
+export function useListSharedInventoryEntries<TData = Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params: undefined |  ListSharedInventoryEntriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>,
+          TError,
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSharedInventoryEntries<TData = Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>,
+          TError,
+          Awaited<ReturnType<typeof listSharedInventoryEntries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSharedInventoryEntries<TData = Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Search/page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can use every filter and page
+ */
+
+export function useListSharedInventoryEntries<TData = Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryEntries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSharedInventoryEntriesQueryOptions(profileSlug,inventorySlug,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listSharedInventoryFacetsResponse200 = {
+  data: EnvelopeCatalogFacets
+  status: 200
+}
+
+export type listSharedInventoryFacetsResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type listSharedInventoryFacetsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type listSharedInventoryFacetsResponseSuccess = (listSharedInventoryFacetsResponse200) & {
+  headers: Headers;
+};
+export type listSharedInventoryFacetsResponseError = (listSharedInventoryFacetsResponse503 | listSharedInventoryFacetsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSharedInventoryFacetsResponse = (listSharedInventoryFacetsResponseSuccess | listSharedInventoryFacetsResponseError)
+
+export const getListSharedInventoryFacetsUrl = (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["expansionSetId","rarityId","category","tag"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/facets?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/facets`
+}
+
+/**
+ * @summary List filter options from published Cards in the Shared Master Inventory; any viewer, a Guest included
+ */
+export const listSharedInventoryFacets = async (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams, options?: Parameters<typeof customFetch>[1]): Promise<listSharedInventoryFacetsResponse> => {
+
+  return customFetch<listSharedInventoryFacetsResponse>(getListSharedInventoryFacetsUrl(profileSlug,inventorySlug,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSharedInventoryFacetsQueryKey = (profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams,) => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/shared/${profileSlug}/inventory/${inventorySlug}/facets`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListSharedInventoryFacetsQueryOptions = <TData = Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError = ErrorModel>(profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSharedInventoryFacetsQueryKey(profileSlug,inventorySlug,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSharedInventoryFacets>>> = ({ signal }) => listSharedInventoryFacets(profileSlug,inventorySlug,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: profileSlug !== null && profileSlug !== undefined && inventorySlug !== null && inventorySlug !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSharedInventoryFacetsQueryResult = NonNullable<Awaited<ReturnType<typeof listSharedInventoryFacets>>>
+export type ListSharedInventoryFacetsQueryError = ErrorModel
+
+
+export function useListSharedInventoryFacets<TData = Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params: undefined |  ListSharedInventoryFacetsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSharedInventoryFacets>>,
+          TError,
+          Awaited<ReturnType<typeof listSharedInventoryFacets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSharedInventoryFacets<TData = Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSharedInventoryFacets>>,
+          TError,
+          Awaited<ReturnType<typeof listSharedInventoryFacets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSharedInventoryFacets<TData = Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List filter options from published Cards in the Shared Master Inventory; any viewer, a Guest included
+ */
+
+export function useListSharedInventoryFacets<TData = Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError = ErrorModel>(
+ profileSlug: string,
+    inventorySlug: string,
+    params?: ListSharedInventoryFacetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSharedInventoryFacets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSharedInventoryFacetsQueryOptions(profileSlug,inventorySlug,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type getSharedWishlistResponse200 = {
   data: EnvelopeSharedWishlistSummary

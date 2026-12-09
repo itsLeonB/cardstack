@@ -113,7 +113,7 @@ func (s *sharedCollectionService) ListEntries(ctx context.Context, req dto.Share
 		return nil, dto.PaginationMeta{}, err
 	}
 
-	return ezutil.MapSlice(results, func(r repository.CardResult) dto.InventoryItem { return mapper.ToInventoryItem(s.images, r) }), dto.PaginationMeta{Total: int(total), Page: page, Limit: limit}, nil
+	return ezutil.MapSlice(results, func(r repository.CardResult) dto.InventoryItem { return mapper.ToInventoryItem(s.images, r, false) }), dto.PaginationMeta{Total: int(total), Page: page, Limit: limit}, nil
 }
 
 func (s *sharedCollectionService) ListFacets(ctx context.Context, req dto.SharedCollectionListRequest) (dto.CatalogFacets, error) {

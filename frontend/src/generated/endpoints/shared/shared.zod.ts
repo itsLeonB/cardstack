@@ -9,6 +9,152 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Get a Shared Master Inventory's owner name; private, revoked and missing links return the same 404
+ */
+export const GetSharedInventoryParams = zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "inventorySlug": zod.string().describe('The current inventory sharing identity.')
+})
+
+export const GetSharedInventoryResponse = zod.object({
+  "data": zod.object({
+  "ownerName": zod.string().describe('The owner\'s full name, never their email.')
+})
+})
+
+/**
+ * @summary Search/page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can use every filter and page
+ */
+export const ListSharedInventoryEntriesParams = zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "inventorySlug": zod.string().describe('The current inventory sharing identity.')
+})
+
+export const listSharedInventoryEntriesQueryNameMax = 64;
+
+export const listSharedInventoryEntriesQueryExpansionSetIdMax = 20;
+
+export const listSharedInventoryEntriesQueryRarityIdMax = 20;
+
+export const listSharedInventoryEntriesQueryCategoryMax = 20;
+
+export const listSharedInventoryEntriesQueryTagMax = 20;
+
+export const listSharedInventoryEntriesQueryPageDefault = 1;
+
+export const listSharedInventoryEntriesQueryLimitDefault = 24;
+export const listSharedInventoryEntriesQueryLimitMax = 100;
+
+
+
+export const ListSharedInventoryEntriesQueryParams = zod.object({
+  "onMyWishlist": zod.boolean().optional().describe('For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity.'),
+  "name": zod.string().max(listSharedInventoryEntriesQueryNameMax).optional().describe('Case-insensitive substring match on the Card\'s name (at most 64 characters).'),
+  "expansionSetId": zod.array(zod.string()).max(listSharedInventoryEntriesQueryExpansionSetIdMax).optional().describe('Only Cards in any of these Expansion Sets (repeatable, at most 20).'),
+  "localId": zod.string().optional().describe('Only the Card with this number within its Expansion Set (e.g. "001").'),
+  "rarityId": zod.array(zod.string()).max(listSharedInventoryEntriesQueryRarityIdMax).optional().describe('Only Cards with any of these Rarities (repeatable, at most 20).'),
+  "category": zod.array(zod.string()).max(listSharedInventoryEntriesQueryCategoryMax).optional().describe('Only Cards with any of these exact categories (repeatable, at most 20; e.g. Pokémon, Trainer, Energi).'),
+  "tag": zod.array(zod.string()).max(listSharedInventoryEntriesQueryTagMax).optional().describe('Only Cards carrying any of these tags (repeatable, at most 20).'),
+  "page": zod.int().min(1).default(listSharedInventoryEntriesQueryPageDefault).describe('1-indexed page number.'),
+  "limit": zod.int().min(1).max(listSharedInventoryEntriesQueryLimitMax).default(listSharedInventoryEntriesQueryLimitDefault).describe('Page size.')
+})
+
+export const ListSharedInventoryEntriesResponse = zod.object({
+  "data": zod.array(zod.object({
+  "card": zod.object({
+  "category": zod.string(),
+  "expansionSet": zod.object({
+  "code": zod.string(),
+  "id": zod.string(),
+  "imageUrl": zod.string(),
+  "name": zod.string(),
+  "releaseDate": zod.iso.datetime({"offset":true}).optional()
+}),
+  "id": zod.string(),
+  "illustrator": zod.string(),
+  "imageUrl": zod.string(),
+  "localId": zod.string(),
+  "name": zod.string(),
+  "rarity": zod.object({
+  "code": zod.string(),
+  "id": zod.string(),
+  "name": zod.string()
+}),
+  "tags": zod.array(zod.string()).nullable()
+}),
+  "positions": zod.array(zod.object({
+  "column": zod.int().describe('Column of the pocket on its Page, from 1.'),
+  "page": zod.int().describe('Page number in turning order, from 1.'),
+  "row": zod.int().describe('Row of the pocket on its Page, from 1.')
+})).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
+  "quantity": zod.int(),
+  "viewerNeededQuantity": zod.int().optional().describe('The authenticated non-owner viewer\'s unmet Wishlist quantity. Absent for Guests and the owner.')
+})).nullable(),
+  "meta": zod.object({
+  "limit": zod.int(),
+  "page": zod.int(),
+  "total": zod.int()
+})
+})
+
+/**
+ * @summary List filter options from published Cards in the Shared Master Inventory; any viewer, a Guest included
+ */
+export const ListSharedInventoryFacetsParams = zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "inventorySlug": zod.string().describe('The current inventory sharing identity.')
+})
+
+export const listSharedInventoryFacetsQueryNameMax = 64;
+
+export const listSharedInventoryFacetsQueryExpansionSetIdMax = 20;
+
+export const listSharedInventoryFacetsQueryRarityIdMax = 20;
+
+export const listSharedInventoryFacetsQueryCategoryMax = 20;
+
+export const listSharedInventoryFacetsQueryTagMax = 20;
+
+
+
+export const ListSharedInventoryFacetsQueryParams = zod.object({
+  "name": zod.string().max(listSharedInventoryFacetsQueryNameMax).optional().describe('Case-insensitive substring match on the Card\'s name (at most 64 characters).'),
+  "expansionSetId": zod.array(zod.string()).max(listSharedInventoryFacetsQueryExpansionSetIdMax).optional().describe('Only Cards in any of these Expansion Sets (repeatable, at most 20).'),
+  "localId": zod.string().optional().describe('Only the Card with this number within its Expansion Set (e.g. "001").'),
+  "rarityId": zod.array(zod.string()).max(listSharedInventoryFacetsQueryRarityIdMax).optional().describe('Only Cards with any of these Rarities (repeatable, at most 20).'),
+  "category": zod.array(zod.string()).max(listSharedInventoryFacetsQueryCategoryMax).optional().describe('Only Cards with any of these exact categories (repeatable, at most 20; e.g. Pokémon, Trainer, Energi).'),
+  "tag": zod.array(zod.string()).max(listSharedInventoryFacetsQueryTagMax).optional().describe('Only Cards carrying any of these tags (repeatable, at most 20).')
+})
+
+export const ListSharedInventoryFacetsResponse = zod.object({
+  "data": zod.object({
+  "categories": zod.array(zod.object({
+  "available": zod.boolean(),
+  "value": zod.string()
+})).nullable(),
+  "expansionSets": zod.array(zod.object({
+  "available": zod.boolean(),
+  "code": zod.string(),
+  "id": zod.string(),
+  "imageUrl": zod.string(),
+  "name": zod.string(),
+  "releaseDate": zod.iso.datetime({"offset":true}).optional(),
+  "seriesId": zod.string().optional()
+})).nullable(),
+  "rarities": zod.array(zod.object({
+  "available": zod.boolean(),
+  "code": zod.string(),
+  "id": zod.string(),
+  "name": zod.string()
+})).nullable(),
+  "tags": zod.array(zod.object({
+  "available": zod.boolean(),
+  "value": zod.string()
+})).nullable()
+})
+})
+
+/**
  * @summary Get a Shared Wishlist's header (owner's display name) by its link; any viewer, a Guest included. Any private, unshared or missing link is the same 404
  */
 export const GetSharedWishlistParams = zod.object({
@@ -249,7 +395,8 @@ export const ListSharedCollectionEntriesResponse = zod.object({
   "page": zod.int().describe('Page number in turning order, from 1.'),
   "row": zod.int().describe('Row of the pocket on its Page, from 1.')
 })).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
-  "quantity": zod.int()
+  "quantity": zod.int(),
+  "viewerNeededQuantity": zod.int().optional().describe('The authenticated non-owner viewer\'s unmet Wishlist quantity. Absent for Guests and the owner.')
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),

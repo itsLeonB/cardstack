@@ -35,6 +35,7 @@ import { Route as TradesSlugAddItemRouteImport } from './routes/trades_.$slug.ad
 import { Route as AuthenticatedCollectionsCollectionIdIndexRouteImport } from './routes/_authenticated/collections/$collectionId/index'
 import { Route as AuthenticatedCollectionsCollectionIdEditRouteImport } from './routes/_authenticated/collections/$collectionId/edit'
 import { Route as AuthenticatedCollectionsCollectionIdScanRouteImport } from './routes/_authenticated/collections/$collectionId/scan'
+import { Route as SProfileSlugInventoryInventorySlugRouteImport } from './routes/s/$profileSlug/inventory/$inventorySlug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -173,6 +174,12 @@ const AuthenticatedCollectionsCollectionIdScanRoute =
     path: '/collections/$collectionId/scan',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const SProfileSlugInventoryInventorySlugRoute =
+  SProfileSlugInventoryInventorySlugRouteImport.update({
+    id: '/s/$profileSlug/inventory/$inventorySlug',
+    path: '/s/$profileSlug/inventory/$inventorySlug',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -199,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/auth/register/': typeof AuthRegisterIndexRoute
   '/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
+  '/s/$profileSlug/inventory/$inventorySlug': typeof SProfileSlugInventoryInventorySlugRoute
   '/collections/$collectionId/': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -225,6 +233,7 @@ export interface FileRoutesByTo {
   '/auth/register': typeof AuthRegisterIndexRoute
   '/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
+  '/s/$profileSlug/inventory/$inventorySlug': typeof SProfileSlugInventoryInventorySlugRoute
   '/collections/$collectionId': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
 export interface FileRoutesById {
@@ -254,6 +263,7 @@ export interface FileRoutesById {
   '/auth/register/': typeof AuthRegisterIndexRoute
   '/_authenticated/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/_authenticated/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
+  '/s/$profileSlug/inventory/$inventorySlug': typeof SProfileSlugInventoryInventorySlugRoute
   '/_authenticated/collections/$collectionId/': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -283,6 +293,7 @@ export interface FileRouteTypes {
     | '/auth/register/'
     | '/collections/$collectionId/edit'
     | '/collections/$collectionId/scan'
+    | '/s/$profileSlug/inventory/$inventorySlug'
     | '/collections/$collectionId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/collections/$collectionId/edit'
     | '/collections/$collectionId/scan'
+    | '/s/$profileSlug/inventory/$inventorySlug'
     | '/collections/$collectionId'
   id:
     | '__root__'
@@ -337,6 +349,7 @@ export interface FileRouteTypes {
     | '/auth/register/'
     | '/_authenticated/collections/$collectionId/edit'
     | '/_authenticated/collections/$collectionId/scan'
+    | '/s/$profileSlug/inventory/$inventorySlug'
     | '/_authenticated/collections/$collectionId/'
   fileRoutesById: FileRoutesById
 }
@@ -352,6 +365,7 @@ export interface RootRouteChildren {
   SProfileSlugCollectionSlugRoute: typeof SProfileSlugCollectionSlugRoute
   SProfileSlugWishlistRoute: typeof SProfileSlugWishlistRoute
   TradesSlugAddItemRoute: typeof TradesSlugAddItemRoute
+  SProfileSlugInventoryInventorySlugRoute: typeof SProfileSlugInventoryInventorySlugRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -538,6 +552,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCollectionsCollectionIdScanRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/s/$profileSlug/inventory/$inventorySlug': {
+      id: '/s/$profileSlug/inventory/$inventorySlug'
+      path: '/s/$profileSlug/inventory/$inventorySlug'
+      fullPath: '/s/$profileSlug/inventory/$inventorySlug'
+      preLoaderRoute: typeof SProfileSlugInventoryInventorySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -607,6 +628,8 @@ const rootRouteChildren: RootRouteChildren = {
   SProfileSlugCollectionSlugRoute: SProfileSlugCollectionSlugRoute,
   SProfileSlugWishlistRoute: SProfileSlugWishlistRoute,
   TradesSlugAddItemRoute: TradesSlugAddItemRoute,
+  SProfileSlugInventoryInventorySlugRoute:
+    SProfileSlugInventoryInventorySlugRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

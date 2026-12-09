@@ -215,6 +215,8 @@ type CardFilter struct {
 	// the Cards the profile owns across all its Collections, with Quantity the
 	// sum over them (Master Inventory). Only owned Cards appear (entry quantity is CHECK > 0).
 	ProfileID       uuid.UUID
+	ViewerProfileID uuid.UUID
+	OnMyWishlist    bool
 	Name            string
 	ExpansionSetIDs []uuid.UUID
 	LocalID         string
@@ -281,7 +283,8 @@ type CardResult struct {
 	WantedQuantity int
 	// ViewerQuantity is set only when listing a Shared Wishlist with a viewer
 	// overlay: the viewer's own owned quantity of the Card.
-	ViewerQuantity int
+	ViewerQuantity       int
+	ViewerNeededQuantity int
 }
 
 // withCardResultJoins adds the joins cardResultColumns reads from.
@@ -411,6 +414,14 @@ func (r *catalogRepository) SearchCards(ctx context.Context, filter CardFilter) 
 	}
 
 	base := withCardResultJoins(cardsBase(db, filter))
+	if filter.ViewerProfileID != uuid.Nil {
+		base = base.
+			Joins("LEFT JOIN wishlist_items AS viewer_wishlist ON viewer_wishlist.card_id = cards.id AND viewer_wishlist.profile_id = ?", filter.ViewerProfileID).
+			Joins("LEFT JOIN "+masterInventorySubquery+" AS viewer_inventory ON viewer_inventory.card_id = cards.id", filter.ViewerProfileID)
+		if filter.OnMyWishlist {
+			base = base.Where("COALESCE(viewer_wishlist.wanted_quantity, 0) > COALESCE(viewer_inventory.quantity, 0)")
+		}
+	}
 
 	base = applyCardFilters(base, filter)
 
@@ -420,6 +431,9 @@ func (r *catalogRepository) SearchCards(ctx context.Context, filter CardFilter) 
 	}
 
 	columns := cardResultColumns
+	if filter.ViewerProfileID != uuid.Nil {
+		columns += ", GREATEST(COALESCE(viewer_wishlist.wanted_quantity, 0) - COALESCE(viewer_inventory.quantity, 0), 0) AS viewer_needed_quantity"
+	}
 	if filter.CollectionID != uuid.Nil {
 		columns += ", inventory_entries.quantity AS quantity"
 	} else if filter.ProfileID != uuid.Nil {

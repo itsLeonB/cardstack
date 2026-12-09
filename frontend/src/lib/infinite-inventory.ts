@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react"
 import { keepPreviousData } from "@tanstack/react-query"
+import { clerkAuth } from "@/lib/clerk-auth"
 import {
   getListCollectionEntriesInfiniteQueryKey,
   listCollectionEntries,
@@ -8,7 +10,10 @@ import {
 } from "@/generated/endpoints/inventory/inventory"
 import {
   listSharedCollectionEntries,
+  listSharedInventoryEntries,
+  getListSharedInventoryEntriesInfiniteQueryKey,
   useListSharedCollectionEntriesInfinite,
+  useListSharedInventoryEntriesInfinite,
 } from "@/generated/endpoints/shared/shared"
 import type { BinderSlotTarget, InventoryItem } from "@/generated/models"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -26,6 +31,7 @@ export const INVENTORY_PAGE_SIZE = 100
  */
 export interface InventoryList extends CardList {
   quantities: Record<string, number>
+  viewerNeededQuantities: Record<string, number>
   /** Where each binder Card sits, keyed by card id. */
   positions: Record<string, BinderSlotTarget[]>
 }
@@ -39,6 +45,13 @@ export function mergeInventoryPages(
     total,
     quantities: Object.fromEntries(
       rows.map((item) => [item.card.id, item.quantity])
+    ),
+    viewerNeededQuantities: Object.fromEntries(
+      rows.flatMap((item) =>
+        item.viewerNeededQuantity !== undefined
+          ? [[item.card.id, item.viewerNeededQuantity]]
+          : []
+      )
     ),
     // Only a binder's entries carry positions, so a plain list leaves this empty.
     positions: Object.fromEntries(
@@ -127,6 +140,60 @@ export function useInfiniteSharedCollectionEntries(
           "Could not load this Collection's Cards."
         ),
         placeholderData: keepPreviousData,
+        select: (data) => mergeInventoryPages(data.pages),
+      },
+    }
+  )
+}
+
+/** No retained pages on return: every read must check the revocable identity. */
+export function useInfiniteSharedInventoryEntries(
+  profileSlug: string,
+  inventorySlug: string,
+  filters: CatalogFilters = {},
+  onMyWishlist = false
+) {
+  const sessionVersion = useSyncExternalStore(
+    clerkAuth.subscribeSession,
+    clerkAuth.currentSessionVersion,
+    () => 0
+  )
+  const params = {
+    ...filters,
+    onMyWishlist: onMyWishlist || undefined,
+    limit: INVENTORY_PAGE_SIZE,
+  }
+  return useListSharedInventoryEntriesInfinite(
+    profileSlug,
+    inventorySlug,
+    params,
+    {
+      query: {
+        ...infinitePages(
+          (page, signal) =>
+            readInSession(sessionVersion, clerkAuth.currentSessionVersion, () =>
+              listSharedInventoryEntries(
+                profileSlug,
+                inventorySlug,
+                { ...params, page },
+                { signal, cache: "no-store" }
+              )
+            ),
+          "Could not load this Master Inventory."
+        ),
+        queryKey: [
+          ...getListSharedInventoryEntriesInfiniteQueryKey(
+            profileSlug,
+            inventorySlug,
+            params
+          ),
+          sessionVersion,
+        ],
+        retry: (failureCount, error) =>
+          !(error instanceof SessionChangedError) && failureCount < 3,
+        gcTime: 0,
+        staleTime: 0,
+        refetchOnMount: "always",
         select: (data) => mergeInventoryPages(data.pages),
       },
     }

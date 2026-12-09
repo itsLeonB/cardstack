@@ -27,6 +27,7 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	sharedCollectionHandler := handler.NewSharedCollectionHandler(services.SharedCollection)
 	tradeHandler := handler.NewTradeHandler(services.Trades)
 	sharedWishlistHandler := handler.NewSharedWishlistHandler(services.SharedWishlist)
+	sharedInventoryHandler := handler.NewSharedInventoryHandler(services.SharedInventory)
 	inventoryHandler := handler.NewInventoryHandler(services.Inventory)
 	wishlistHandler := handler.NewWishlistHandler(services.Wishlist)
 	binderHandler := handler.NewBinderHandler(services.Binder, services.BinderSlot)
@@ -64,6 +65,8 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	// client address instead of per user (docs/adr/0025).
 	// Wishlist routes must be registered before Collection routes to avoid a path
 	// collision: /shared/{profileSlug}/wishlist must not be matched as a Collection slug.
+	endpoint.RegisterAll(api, sharedInventoryHandler.ReadRoutes(), sharedInventoryHeaders, guestsAllowed, ratelimit.PerIP(api, limits.Shared, limits.Now))
+	endpoint.RegisterAll(api, sharedInventoryHandler.Routes(), sharedInventoryHeaders, private, perUser)
 	endpoint.RegisterAll(api, sharedWishlistHandler.Routes(), guestsAllowed, ratelimit.PerIP(api, limits.Shared, limits.Now))
 	endpoint.RegisterAll(api, sharedCollectionHandler.Routes(), guestsAllowed, ratelimit.PerIP(api, limits.Shared, limits.Now))
 	// Trade create and join need the Auth Identity: the private guard answers
@@ -100,6 +103,14 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	}
 
 	return nil
+}
+
+// Recheck the sharing identity on every read, including after a cached failure.
+func sharedInventoryHeaders(ctx huma.Context, next func(huma.Context)) {
+	ctx.SetHeader("Cache-Control", "private, no-store")
+	ctx.SetHeader("Vary", "Authorization")
+	ctx.SetHeader("X-Robots-Tag", "noindex, nofollow")
+	next(ctx)
 }
 
 // markBinderNullable makes CollectionSummary.binder nullable in the spec. Huma

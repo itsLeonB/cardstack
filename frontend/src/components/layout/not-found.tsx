@@ -7,7 +7,13 @@ import { PageHeader } from "@/components/layout/page-header"
 import { Button } from "@/components/ui/button"
 
 const notFoundData = z.object({
-  resource: z.enum(["Collection", "Card", "Wishlist", "Trade"]),
+  resource: z.enum([
+    "Collection",
+    "Card",
+    "Wishlist",
+    "Trade",
+    "Master Inventory",
+  ]),
 })
 type Resource = z.infer<typeof notFoundData>["resource"]
 

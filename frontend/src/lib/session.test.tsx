@@ -128,20 +128,26 @@ describe("resetCache", () => {
 })
 
 describe("readInSession", () => {
-  it("rejects a response from a session that changed while the read was pending", async () => {
-    let sessionId = "session-1"
-    let resolveRead!: (value: string) => void
-    const result = readInSession(
-      sessionId,
-      () => sessionId,
-      () => new Promise<string>((resolve) => (resolveRead = resolve))
-    )
+  it.each([
+    { name: "session ID", initial: "session-1", changed: "session-2" },
+    { name: "session version after A → B → A", initial: 0, changed: 2 },
+  ])(
+    "rejects a pending response after a change in $name",
+    async ({ initial, changed }) => {
+      let sessionId = initial
+      let resolveRead!: (value: string) => void
+      const result = readInSession(
+        sessionId,
+        () => sessionId,
+        () => new Promise<string>((resolve) => (resolveRead = resolve))
+      )
 
-    sessionId = "session-2"
-    resolveRead("old session data")
+      sessionId = changed
+      resolveRead("old session data")
 
-    await expect(result).rejects.toBeInstanceOf(SessionChangedError)
-  })
+      await expect(result).rejects.toBeInstanceOf(SessionChangedError)
+    }
+  )
 })
 
 describe("createSessionChangeHandler", () => {

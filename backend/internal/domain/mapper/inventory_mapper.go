@@ -10,8 +10,12 @@ func ToInventoryEntry(e entity.InventoryEntry) dto.InventoryEntry {
 	return dto.InventoryEntry{CardID: e.CardID, Quantity: e.Quantity}
 }
 
-func ToInventoryItem(host ImageHost, r repository.CardResult) dto.InventoryItem {
-	return dto.InventoryItem{Card: ToCardSummary(host, r), Quantity: r.Quantity}
+func ToInventoryItem(host ImageHost, r repository.CardResult, includeViewerQuantity bool) dto.InventoryItem {
+	item := dto.InventoryItem{Card: ToCardSummary(host, r), Quantity: r.Quantity}
+	if includeViewerQuantity {
+		item.ViewerNeededQuantity = &r.ViewerNeededQuantity
+	}
+	return item
 }
 
 func ToCardHolding(h repository.CardHolding) dto.CardHolding {

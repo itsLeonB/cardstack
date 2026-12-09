@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { pageHead } from "@/lib/site"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
+import { InventoryShare } from "@/components/inventory/inventory-share"
 import { MasterInventory } from "@/components/inventory/master-inventory"
 import { catalogFilterSchema } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -25,7 +26,10 @@ function InventoryPage() {
 
   return (
     <PageContainer variant="wide">
-      <PageHeader title="Master Inventory" />
+      <PageHeader
+        title="Master Inventory"
+        actions={<InventoryShare search={search} />}
+      />
       <MasterInventory
         search={search}
         onSearchChange={(next) => void changeSearch(next)}

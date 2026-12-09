@@ -20,6 +20,8 @@ interface ShareDialogProps {
   link: string
   /** The current filters, when they differ from the whole list. */
   currentViewLink?: string
+  /** Resource-specific disclosure shown before enabling sharing. */
+  notice?: string
   onShare: () => void
   onUnshare: () => void
   /** A change is in flight: the switch is disabled. */
@@ -31,12 +33,13 @@ interface ShareDialogProps {
 /**
  * Turns sharing on or off and copies the link. Holds no data of its own: the
  * caller passes the state, links and callbacks, so the same dialog serves
- * a Shared Collection or Wishlist.
+ * a Shared Collection, Wishlist or Master Inventory.
  */
 export function ShareDialog({
   shared,
   link,
   currentViewLink,
+  notice,
   onShare,
   onUnshare,
   pending = false,
@@ -87,6 +90,7 @@ export function ShareDialog({
             Your full name appears in the link and on the page.
           </p>
         )}
+        {notice && <p className="text-sm">{notice}</p>}
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor={switchId}>Anyone with the link can view</Label>
           <Switch
