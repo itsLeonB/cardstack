@@ -6,6 +6,10 @@ import { planPageReviewShift } from "./page-review-shift"
 import type { PageReviewShift, LeafChange } from "./page-review-shift"
 import {
   listPageReviews,
+  loadPageReview,
+  loadPageReviewWriteGeneration,
+  cleanupPageReview,
+  preparePageReviewConfirmation,
   shiftLeafReviews,
   savePageReview,
   savePageInsertion,
@@ -185,9 +189,17 @@ describe("Leaf change journal", () => {
   }
 
   it("rolls back all drafts, revision and journal, then commits exactly once with the latest autosave", async () => {
+    const completed = {
+      ...review(1),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(completed)
+    await cleanupPageReview(completed)
     const earlier = {
       ...review(1),
       reviewId: "early",
+      writeGeneration: await loadPageReviewWriteGeneration(completed),
       photo: photo(),
       corners: [
         { x: 0, y: 0 },
@@ -235,9 +247,12 @@ describe("Leaf change journal", () => {
     expect(await loadLeafChange(scope)).toBeUndefined()
     expect(await loadPageReviewRevision(scope)).toBe("leaf-change")
     expect(await listPageReviews("user-1", "col-1")).toEqual([
-      { ...earlier, revision: "leaf-change" },
+      { ...earlier, revision: "leaf-change", writeGeneration: undefined },
       { ...later, page: 3, revision: "leaf-change" },
     ])
+    const shifted = (await loadPageReview(earlier))!
+    await savePageReview(shifted)
+    await expect(savePageReview(earlier)).rejects.toThrow()
     await expect(savePageReview(later)).rejects.toThrow()
     await expect(assertPageReviewReady(scope)).rejects.toThrow()
     await expect(
@@ -349,8 +364,48 @@ describe("recoverPageInsertion", () => {
 describe("discardMismatchedReviews", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
 
+  it.each(["replacement", "saving", "confirmed", "revision", "generation"])(
+    "preserves a %s row written after the Layout cleanup lists reviews",
+    async (changed) => {
+      const original = { ...review(1), reviewId: "listed" }
+      await savePageReview(original)
+      const current: PendingPageReview = { ...original }
+      if (changed === "replacement") current.reviewId = "replacement"
+      if (changed === "saving" || changed === "confirmed")
+        current.confirmation = changed
+      if (changed === "revision") current.revision = "new-revision"
+      if (changed === "generation") current.writeGeneration = "new-generation"
+      const getAll = IDBObjectStore.prototype.getAll
+      const race = vi
+        .spyOn(IDBObjectStore.prototype, "getAll")
+        .mockImplementationOnce(function (this: IDBObjectStore, range) {
+          const request = getAll.call(this, range)
+          request.addEventListener(
+            "success",
+            () => {
+              this.transaction.db
+                .transaction("reviews", "readwrite")
+                .objectStore("reviews")
+                .put(current)
+            },
+            { once: true }
+          )
+          return request
+        })
+      try {
+        expect(
+          await discardMismatchedReviews(scope, { rows: 1, columns: 3 })
+        ).toEqual([])
+      } finally {
+        race.mockRestore()
+      }
+      expect(await loadPageReview(original)).toEqual(current)
+    }
+  )
+
   it("discards this binder's reviews whose cell count is not rows x columns", async () => {
-    await savePageReview(review(1, { cells: 2 }))
+    const old = { ...review(1, { cells: 2 }), reviewId: "retired" }
+    await savePageReview(old)
     await savePageReview(review(2, { cells: 3 }))
     await savePageReview(review(3, { cells: 2, userId: "user-2" }))
 
@@ -361,9 +416,14 @@ describe("discardMismatchedReviews", () => {
     })
 
     expect(discarded).toEqual([1])
+    await expect(savePageReview(old)).rejects.toThrow(/moved|recovery/)
+    const fresh = { ...review(1, { cells: 3 }), reviewId: "fresh" }
+    await savePageReview(fresh)
+    await preparePageReviewConfirmation(fresh, "fresh-attempt")
+    expect((await loadPageReview(fresh))?.confirmation).toBe("saving")
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
-    ).toEqual([2])
+    ).toEqual([1, 2])
     expect(
       (await listPageReviews("user-2", "col-1")).map((r) => r.page)
     ).toEqual([3])

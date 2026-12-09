@@ -10,7 +10,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type * as TanStackRouter from "@tanstack/react-router"
 import { BinderView } from "./binder-view"
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
-import { advancePageReviewRevision } from "@/lib/page-review-store"
+import {
+  advancePageReviewRevision,
+  savePageReview,
+  cleanupPageReview,
+} from "@/lib/page-review-store"
 import { getGetCollectionQueryKey } from "@/generated/endpoints/collections/collections"
 import {
   getListCollectionEntriesInfiniteQueryKey,
@@ -97,9 +101,14 @@ describe("binder Slot actions", () => {
     Element.prototype.scrollIntoView = vi.fn()
   })
 
-  it.each(["Clear", "Replace card"])(
-    "rejects %s from a stale rendered Slot until it is selected again",
-    async (action) => {
+  it.each([
+    ["Clear", "revision"],
+    ["Replace card", "revision"],
+    ["Clear", "Confirm"],
+    ["Replace card", "Confirm"],
+  ])(
+    "rejects %s from a stale rendered Slot after %s until it is selected again",
+    async (action, change) => {
       const binder = fakeBinder({
         catalog: [bulbasaur],
         cardCount: 1,
@@ -112,10 +121,25 @@ describe("binder Slot actions", () => {
           name: "Row 1, column 1: Pikachu, Base Set",
         })
       )
-      await advancePageReviewRevision({
-        userId: "user-1",
-        collectionId: "col-1",
-      })
+      if (change === "revision") {
+        await advancePageReviewRevision({
+          userId: "user-1",
+          collectionId: "col-1",
+        })
+      } else {
+        const completed = {
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 1,
+          reviewId: "completed",
+          grid: { rows: 2, columns: 2 },
+          cells: [],
+          confirmation: "confirmed" as const,
+        }
+        await savePageReview(completed)
+        binder.filled[1]!["1,1"] = { state: "card", card: bulbasaur }
+        await cleanupPageReview(completed)
+      }
       await waitFor(() =>
         expect(
           screen
@@ -132,12 +156,14 @@ describe("binder Slot actions", () => {
         ).toBeNull()
       )
       expect(lastWrite(binder.requests)).toBeUndefined()
-      expect(binder.filled[1]?.["1,1"]?.card?.id).toBe("pikachu")
+      expect(binder.filled[1]?.["1,1"]?.card?.id).toBe(
+        change === "Confirm" ? "bulbasaur" : "pikachu"
+      )
       cleanup()
       await renderWithClient(<BinderView collectionId="col-1" />)
       fireEvent.click(
         await screen.findByRole("button", {
-          name: "Row 1, column 1: Pikachu, Base Set",
+          name: `Row 1, column 1: ${change === "Confirm" ? "Bulbasaur" : "Pikachu"}, Base Set`,
         })
       )
       await waitFor(() =>

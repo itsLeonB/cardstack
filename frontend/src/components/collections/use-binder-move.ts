@@ -26,6 +26,7 @@ export function useBinderMove(collectionId: string) {
   const [moving, setMoving] = useState<{
     source: SlotRef
     revision?: string
+    writeGeneration?: string
     label: string
   } | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
@@ -36,12 +37,14 @@ export function useBinderMove(collectionId: string) {
   function startMove(
     slot: BinderSlot,
     source: SlotRef,
-    revision: string | undefined
+    revision: string | undefined,
+    writeGeneration: string | undefined
   ) {
     setMoveError(null)
     setMoving({
       source,
       revision,
+      writeGeneration,
       label:
         slot.state === "card" && slot.card ? slot.card.name : "Unidentified",
     })
@@ -51,7 +54,11 @@ export function useBinderMove(collectionId: string) {
     setMoving(null)
   }
 
-  function moveTo(target: SlotRef, targetRevision: string | undefined) {
+  function moveTo(
+    target: SlotRef,
+    targetRevision: string | undefined,
+    targetWriteGeneration: string | undefined
+  ) {
     if (!moving || moveInFlight.current) return
     if (slotKey(target) === slotKey(moving.source)) {
       setMoving(null)
@@ -83,7 +90,15 @@ export function useBinderMove(collectionId: string) {
             throw new PageReviewBlockedError()
           await assertPageReviewReady(
             { userId: user.id, collectionId },
-            moving.revision
+            moving.revision,
+            false,
+            { page: moving.source.page, generation: moving.writeGeneration }
+          )
+          await assertPageReviewReady(
+            { userId: user.id, collectionId },
+            targetRevision,
+            false,
+            { page: target.page, generation: targetWriteGeneration }
           )
         } catch (reason) {
           setMoving(null)

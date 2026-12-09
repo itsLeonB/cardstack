@@ -16,8 +16,9 @@ export async function discardMismatchedReviews(
       !review.confirmation &&
       review.cells.length !== layout.rows * layout.columns
   )
+  const discarded: number[] = []
   for (const review of stale) {
-    await removePageReview({ ...scope, page: review.page })
+    if (await removePageReview(review)) discarded.push(review.page)
   }
-  return stale.map((review) => review.page)
+  return discarded
 }
