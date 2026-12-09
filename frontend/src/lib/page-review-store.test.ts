@@ -10,6 +10,7 @@ import {
   removePageReview,
   renamePageReview,
   savePageReview,
+  preparePageReviewConfirmation,
   discardPageReview,
   cleanupPageReview,
   resolvePageReviewConfirmation,
@@ -121,6 +122,82 @@ describe("page review store", () => {
     expect(await loadPageReview(current)).toEqual(before)
   })
 
+  it("atomically protects the final Confirm snapshot from autosaves", async () => {
+    const original = { ...review(3), reviewId: "same-review" }
+    await savePageReview(original)
+    const final: PendingPageReview = {
+      ...original,
+      grid: { rows: 2, columns: 1 },
+      cells: original.cells.map((cell) => ({
+        ...cell,
+        mark: "unidentified" as const,
+      })),
+      photo: photo(),
+      corners: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 1, y: 1 },
+        { x: 0, y: 1 },
+      ],
+    }
+    const before = savePageReview({ ...original, cells: [] })
+    const prepare = preparePageReviewConfirmation(final, "attempt-1")
+    const after = savePageReview({ ...original, cells: [] })
+    const outcomes = await Promise.allSettled([before, prepare, after])
+    expect(outcomes.map((outcome) => outcome.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "rejected",
+    ])
+    expect(await loadPageReview(original)).toEqual({
+      ...final,
+      confirmation: "saving",
+      confirmationAttemptId: "attempt-1",
+    })
+  })
+
+  it.each([undefined, "confirmed"] as const)(
+    "rejects a stale HTTP marker (%s) even when the review identity is reused",
+    async (outcome) => {
+      const original = { ...review(3), reviewId: "same-review" }
+      await savePageReview(original)
+      await preparePageReviewConfirmation(original, "attempt-1")
+      const first = (await loadPageReview(original))!
+      await setPageReviewConfirmation(first, undefined)
+      await preparePageReviewConfirmation(original, "attempt-2")
+      const newer = await loadPageReview(original)
+      await expect(
+        setPageReviewConfirmation(first, outcome)
+      ).rejects.toBeDefined()
+      await expect(
+        resolvePageReviewConfirmation(first, "saved")
+      ).rejects.toThrow(/moved|recovery/)
+      expect(await loadPageReview(original)).toEqual(newer)
+    }
+  )
+
+  it("never clears a committed marker when a late failure uses the same attempt", async () => {
+    const original = { ...review(3), reviewId: "same-review" }
+    await savePageReview(original)
+    await preparePageReviewConfirmation(original, "attempt-1")
+    const attempt = (await loadPageReview(original))!
+    await setPageReviewConfirmation(attempt, "confirmed")
+    const committed = await loadPageReview(original)
+    await expect(
+      setPageReviewConfirmation(attempt, undefined)
+    ).rejects.toBeDefined()
+    expect(await loadPageReview(original)).toEqual(committed)
+  })
+
+  it("leaves legacy uncertain reviews protected without an attempt receipt", async () => {
+    const legacy = { ...review(3), confirmation: "saving" as const }
+    await savePageReview(legacy)
+    await expect(
+      resolvePageReviewConfirmation(legacy, "not-saved")
+    ).rejects.toThrow(/moved|recovery/)
+    expect(await loadPageReview(legacy)).toEqual(legacy)
+  })
+
   it("keeps a discarded identity invalid while a fresh review can save", async () => {
     const discarded = { ...review(3), reviewId: "discarded" }
     await savePageReview(discarded)
@@ -136,6 +213,7 @@ describe("page review store", () => {
     const original = {
       ...review(3),
       reviewId: "old-attempt",
+      confirmationAttemptId: "attempt-1",
       confirmation: "saving" as const,
     }
     await savePageReview(original)
@@ -151,19 +229,20 @@ describe("page review store", () => {
     const original = {
       ...review(3),
       reviewId: "first-attempt",
+      confirmationAttemptId: "attempt-1",
       confirmation: "saving" as const,
     }
     await savePageReview(original)
     const editing = await resolvePageReviewConfirmation(original, "not-saved")
     expect((await loadPageReview(key(3)))?.confirmation).toBeUndefined()
     expect(editing.reviewId).not.toBe(original.reviewId)
-    await setPageReviewConfirmation(editing, "saving")
-    const nextAttempt = await loadPageReview(key(3))
+    await preparePageReviewConfirmation(editing, "attempt-2")
+    const nextAttempt = (await loadPageReview(key(3)))!
     await expect(
       resolvePageReviewConfirmation(original, "saved")
     ).rejects.toThrow(/moved|recovery/)
     expect(await loadPageReview(key(3))).toEqual(nextAttempt)
-    await resolvePageReviewConfirmation(editing, "saved")
+    await resolvePageReviewConfirmation(nextAttempt, "saved")
     expect((await loadPageReview(key(3)))?.confirmation).toBe("confirmed")
     await expect(
       resolvePageReviewConfirmation(editing, "not-saved")
@@ -171,12 +250,13 @@ describe("page review store", () => {
     expect((await loadPageReview(key(3)))?.confirmation).toBe("confirmed")
   })
 
-  it.each(["missing", "editing", "reviewId", "revision"])(
+  it.each(["missing", "editing", "reviewId", "revision", "attemptId"])(
     "leaves a %s review unchanged by a stale resolution",
     async (changed) => {
       const original = {
         ...review(3),
         reviewId: "expected",
+        confirmationAttemptId: "active-attempt",
         confirmation: "saving" as const,
       }
       if (changed !== "missing")
@@ -191,6 +271,9 @@ describe("page review store", () => {
           {
             ...original,
             ...(changed === "revision" && { revision: "old-revision" }),
+            ...(changed === "attemptId" && {
+              confirmationAttemptId: "old-attempt",
+            }),
           },
           "not-saved"
         )

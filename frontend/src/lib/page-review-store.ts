@@ -38,6 +38,7 @@ export interface PendingPageReview extends PageReviewKey {
   revision?: string
   reviewId?: string
   confirmation?: "saving" | "confirmed"
+  /** Unique generation for one Confirm, independent of the review identity. */
   confirmationAttemptId?: string
   grid: Grid
   cells: PageCell[]
@@ -72,7 +73,24 @@ const discardedKey = (
   ]),
 ]
 
-export async function savePageReview(review: PendingPageReview): Promise<void> {
+export function savePageReview(review: PendingPageReview): Promise<void> {
+  return writePageReview(review, false)
+}
+
+export function preparePageReviewConfirmation(
+  review: PendingPageReview,
+  confirmationAttemptId: string
+): Promise<void> {
+  return writePageReview(
+    { ...review, confirmation: "saving", confirmationAttemptId },
+    true
+  )
+}
+
+async function writePageReview(
+  review: PendingPageReview,
+  preparing: boolean
+): Promise<void> {
   let blocked = false
   await transact("readwrite", (store) => {
     const request = store.getAll(
@@ -92,7 +110,11 @@ export async function savePageReview(review: PendingPageReview): Promise<void> {
         existing.onsuccess = () => {
           blocked ||=
             !!existing.result?.confirmation ||
-            (!!existing.result && existing.result.reviewId !== review.reviewId)
+            (!!existing.result &&
+              existing.result.reviewId !== review.reviewId) ||
+            (preparing &&
+              (!existing.result ||
+                existing.result.revision !== review.revision))
           const discarded = store.get(discardedKey(review))
           discarded.onsuccess = () => {
             blocked ||= !!discarded.result
@@ -308,9 +330,29 @@ export async function savePageInsertionRequest(
   return prepared
 }
 
+// randomUUID needs HTTPS; getRandomValues also works on an insecure origin.
+export function newPageConfirmationId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"))
+  return [
+    hex.slice(0, 4),
+    hex.slice(4, 6),
+    hex.slice(6, 8),
+    hex.slice(8, 10),
+    hex.slice(10),
+  ]
+    .map((part) => part.join(""))
+    .join("-")
+}
+
 export async function resolvePageReviewConfirmation(
-  key: PageReviewKey & Pick<PendingPageReview, "revision" | "reviewId">,
-  outcome: "saved" | "not-saved"
+  key: PageReviewKey &
+    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">,
+  outcome: "saved" | "not-saved",
+  retire = false
 ): Promise<PendingPageReview> {
   let resolved: PendingPageReview | undefined
   await transact("readwrite", (store) => {
@@ -323,6 +365,8 @@ export async function resolvePageReviewConfirmation(
         !review ||
         review.revision !== key.revision ||
         review.reviewId !== key.reviewId ||
+        !key.confirmationAttemptId ||
+        review.confirmationAttemptId !== key.confirmationAttemptId ||
         review.confirmation !== "saving"
       )
         return
@@ -330,7 +374,10 @@ export async function resolvePageReviewConfirmation(
         ...review,
         confirmation: outcome === "saved" ? "confirmed" : undefined,
         // A later Confirm must not accept a decision from this failed attempt.
-        reviewId: outcome === "saved" ? review.reviewId : crypto.randomUUID(),
+        reviewId:
+          outcome === "saved" ? review.reviewId : newPageConfirmationId(),
+        confirmationAttemptId:
+          outcome === "saved" ? review.confirmationAttemptId : undefined,
       }
       if (outcome === "not-saved")
         store.put({
@@ -338,7 +385,8 @@ export async function resolvePageReviewConfirmation(
           collectionId: key.collectionId,
           page: discardedKey(key)[2],
         })
-      store.put(resolved)
+      if (retire && outcome === "not-saved") store.delete(keyOf(key))
+      else store.put(resolved)
     }
     return read
   })
@@ -347,7 +395,8 @@ export async function resolvePageReviewConfirmation(
 }
 
 export async function setPageReviewConfirmation(
-  key: PageReviewKey,
+  key: PageReviewKey &
+    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">,
   confirmation: PendingPageReview["confirmation"]
 ): Promise<void> {
   await transact("readwrite", (store) => {
@@ -355,6 +404,16 @@ export async function setPageReviewConfirmation(
     read.onsuccess = () => {
       if (!read.result) {
         if (confirmation === "saving") store.transaction.abort()
+        return
+      }
+      if (
+        read.result.revision !== key.revision ||
+        read.result.reviewId !== key.reviewId ||
+        read.result.confirmationAttemptId !== key.confirmationAttemptId ||
+        (read.result.confirmation === "confirmed" &&
+          confirmation !== "confirmed")
+      ) {
+        store.transaction.abort()
         return
       }
       store.put({ ...read.result, confirmation })
