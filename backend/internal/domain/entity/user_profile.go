@@ -14,6 +14,8 @@ type UserProfile struct {
 	Name   string    `gorm:"not null"`
 	// Slug is made with the profile and never changes (ADR-0025).
 	Slug string `gorm:"not null;uniqueIndex"`
+	// A nil identity keeps Master Inventory private, independently of other sharing.
+	InventoryShareSlug *string `gorm:"uniqueIndex"`
 }
 
 func (UserProfile) TableName() string { return "user_profiles" }

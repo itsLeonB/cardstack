@@ -9,6 +9,77 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Get a Shared Master Inventory's owner name; private, revoked and missing links return the same 404
+ */
+export const GetSharedInventoryParams = zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "inventorySlug": zod.string().describe('The current inventory sharing identity.')
+})
+
+export const GetSharedInventoryResponse = zod.object({
+  "data": zod.object({
+  "ownerName": zod.string().describe('The owner\'s full name, never their email.')
+})
+})
+
+/**
+ * @summary Page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can read every page
+ */
+export const ListSharedInventoryEntriesParams = zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "inventorySlug": zod.string().describe('The current inventory sharing identity.')
+})
+
+export const listSharedInventoryEntriesQueryPageDefault = 1;
+
+export const listSharedInventoryEntriesQueryLimitDefault = 24;
+export const listSharedInventoryEntriesQueryLimitMax = 100;
+
+
+
+export const ListSharedInventoryEntriesQueryParams = zod.object({
+  "page": zod.int().min(1).default(listSharedInventoryEntriesQueryPageDefault).describe('1-indexed page number.'),
+  "limit": zod.int().min(1).max(listSharedInventoryEntriesQueryLimitMax).default(listSharedInventoryEntriesQueryLimitDefault).describe('Page size.')
+})
+
+export const ListSharedInventoryEntriesResponse = zod.object({
+  "data": zod.array(zod.object({
+  "card": zod.object({
+  "category": zod.string(),
+  "expansionSet": zod.object({
+  "code": zod.string(),
+  "id": zod.string(),
+  "imageUrl": zod.string(),
+  "name": zod.string(),
+  "releaseDate": zod.iso.datetime({"offset":true}).optional()
+}),
+  "id": zod.string(),
+  "illustrator": zod.string(),
+  "imageUrl": zod.string(),
+  "localId": zod.string(),
+  "name": zod.string(),
+  "rarity": zod.object({
+  "code": zod.string(),
+  "id": zod.string(),
+  "name": zod.string()
+}),
+  "tags": zod.array(zod.string()).nullable()
+}),
+  "positions": zod.array(zod.object({
+  "column": zod.int().describe('Column of the pocket on its Page, from 1.'),
+  "page": zod.int().describe('Page number in turning order, from 1.'),
+  "row": zod.int().describe('Row of the pocket on its Page, from 1.')
+})).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
+  "quantity": zod.int()
+})).nullable(),
+  "meta": zod.object({
+  "limit": zod.int(),
+  "page": zod.int(),
+  "total": zod.int()
+})
+})
+
+/**
  * @summary Get a Shared Wishlist's header (owner's display name) by its link; any viewer, a Guest included. Any private, unshared or missing link is the same 404
  */
 export const GetSharedWishlistParams = zod.object({

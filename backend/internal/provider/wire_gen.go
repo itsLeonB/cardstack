@@ -28,6 +28,7 @@ func InitializeProviders() (*Providers, func(), error) {
 	sharedCollectionService := ProvideSharedCollectionService(dataSources, imageHost)
 	sharedWishlistService := ProvideSharedWishlistService(dataSources, imageHost)
 	inventoryService := ProvideInventoryService(dataSources, imageHost)
+	sharedInventoryService := ProvideSharedInventoryService(dataSources, inventoryService)
 	binderService := ProvideBinderService(dataSources, imageHost)
 	binderSlotService := ProvideBinderSlotService(dataSources)
 	imageEmbedder, err := ProvideImageEmbedder()
@@ -50,7 +51,7 @@ func InitializeProviders() (*Providers, func(), error) {
 	catalogWorker := ProvideCatalogWorkerSettings()
 	catalogRunService := ProvideCatalogRunService(dataSources, catalogWorker)
 	cardIngestionService := ProvideCardIngestionService(dataSources, objectStore)
-	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService)
+	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, sharedInventoryService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService)
 	providers := &Providers{
 		DataSources: dataSources,
 		Services:    services,

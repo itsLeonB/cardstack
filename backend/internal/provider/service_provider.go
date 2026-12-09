@@ -19,7 +19,7 @@ import (
 )
 
 // ServiceSet is the wire provider set for the top-level Services.
-var ServiceSet = wire.NewSet(ProvideImageHost, ProvideUserService, ProvideAdoptByEmail, ProvideCatalogService, ProvideCollectionService, ProvideSharedCollectionService, ProvideSharedWishlistService, ProvideInventoryService, ProvideBinderService, ProvideBinderSlotService, ProvideImageEmbedder, ProvideMatchSettings, ProvideMatchService, ProvideAdminSetService, ProvideObjectStore, ProvideCardAdminService, ProvideCardMergeService, ProvideScanPhotoStore, ProvideScanPhotoService, ProvideScanFeedbackService, ProvideScanReviewService, ProvideWishlistService, ProvideTradeService, ProvideCatalogWorkerSettings, ProvideCatalogRunService, ProvideCardIngestionService, ProvideServices)
+var ServiceSet = wire.NewSet(ProvideImageHost, ProvideUserService, ProvideAdoptByEmail, ProvideCatalogService, ProvideCollectionService, ProvideSharedCollectionService, ProvideSharedWishlistService, ProvideSharedInventoryService, ProvideInventoryService, ProvideBinderService, ProvideBinderSlotService, ProvideImageEmbedder, ProvideMatchSettings, ProvideMatchService, ProvideAdminSetService, ProvideObjectStore, ProvideCardAdminService, ProvideCardMergeService, ProvideScanPhotoStore, ProvideScanPhotoService, ProvideScanFeedbackService, ProvideScanReviewService, ProvideWishlistService, ProvideTradeService, ProvideCatalogWorkerSettings, ProvideCatalogRunService, ProvideCardIngestionService, ProvideServices)
 
 type Services struct {
 	Health           service.HealthService
@@ -29,6 +29,7 @@ type Services struct {
 	Collection       service.CollectionService
 	SharedCollection service.SharedCollectionService
 	SharedWishlist   service.SharedWishlistService
+	SharedInventory  service.SharedInventoryService
 	Inventory        service.InventoryService
 	Binder           service.BinderService
 	BinderSlot       service.BinderSlotService
@@ -101,6 +102,10 @@ func ProvideSharedCollectionService(ds *DataSources, images mapper.ImageHost) se
 		),
 		images,
 	)
+}
+
+func ProvideSharedInventoryService(ds *DataSources, inventory service.InventoryService) service.SharedInventoryService {
+	return service.NewSharedInventoryService(crud.NewTransactor(ds.Gorm), crud.NewRepository[entity.UserProfile](ds.Gorm), inventory)
 }
 
 // ProvideInventoryService builds the inventory service over ds's DB.
@@ -242,7 +247,7 @@ func (missingKeyEmbedder) Embed(context.Context, string, []byte) ([]float32, err
 // DB they're ultimately backed by) so cmd/genspec can keep calling this with
 // throwaway, DB-free values of its own construction — see cmd/genspec/main.go
 // — without this function needing to know or care where they came from.
-func ProvideServices(verifier auth.TokenVerifier, users service.UserService, catalog service.CatalogService, collection service.CollectionService, sharedCollection service.SharedCollectionService, sharedWishlist service.SharedWishlistService, inventory service.InventoryService, binder service.BinderService, binderSlot service.BinderSlotService, match service.MatchService, adminSets service.AdminSetService, cardAdmin service.CardAdminService, cardMerge service.CardMergeService, scanPhoto service.ScanPhotoService, scanFeedback service.ScanFeedbackService, scanReview service.ScanReviewService, wishlist service.WishlistService, trades service.TradeService, catalogRuns service.CatalogRunService, cardIngestion service.CardIngestionService) *Services {
+func ProvideServices(verifier auth.TokenVerifier, users service.UserService, catalog service.CatalogService, collection service.CollectionService, sharedCollection service.SharedCollectionService, sharedWishlist service.SharedWishlistService, sharedInventory service.SharedInventoryService, inventory service.InventoryService, binder service.BinderService, binderSlot service.BinderSlotService, match service.MatchService, adminSets service.AdminSetService, cardAdmin service.CardAdminService, cardMerge service.CardMergeService, scanPhoto service.ScanPhotoService, scanFeedback service.ScanFeedbackService, scanReview service.ScanReviewService, wishlist service.WishlistService, trades service.TradeService, catalogRuns service.CatalogRunService, cardIngestion service.CardIngestionService) *Services {
 	return &Services{
 		Health:           coreservice.NewHealthService(),
 		Verifier:         verifier,
@@ -251,6 +256,7 @@ func ProvideServices(verifier auth.TokenVerifier, users service.UserService, cat
 		Collection:       collection,
 		SharedCollection: sharedCollection,
 		SharedWishlist:   sharedWishlist,
+		SharedInventory:  sharedInventory,
 		Inventory:        inventory,
 		Binder:           binder,
 		BinderSlot:       binderSlot,

@@ -8,7 +8,9 @@ import {
 } from "@/generated/endpoints/inventory/inventory"
 import {
   listSharedCollectionEntries,
+  listSharedInventoryEntries,
   useListSharedCollectionEntriesInfinite,
+  useListSharedInventoryEntriesInfinite,
 } from "@/generated/endpoints/shared/shared"
 import type { BinderSlotTarget, InventoryItem } from "@/generated/models"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -127,6 +129,37 @@ export function useInfiniteSharedCollectionEntries(
           "Could not load this Collection's Cards."
         ),
         placeholderData: keepPreviousData,
+        select: (data) => mergeInventoryPages(data.pages),
+      },
+    }
+  )
+}
+
+/** No retained pages on return: every read must check the revocable identity. */
+export function useInfiniteSharedInventoryEntries(
+  profileSlug: string,
+  inventorySlug: string
+) {
+  const params = { limit: INVENTORY_PAGE_SIZE }
+  return useListSharedInventoryEntriesInfinite(
+    profileSlug,
+    inventorySlug,
+    params,
+    {
+      query: {
+        ...infinitePages(
+          (page, signal) =>
+            listSharedInventoryEntries(
+              profileSlug,
+              inventorySlug,
+              { ...params, page },
+              { signal, cache: "no-store" }
+            ),
+          "Could not load this Master Inventory."
+        ),
+        gcTime: 0,
+        staleTime: 0,
+        refetchOnMount: "always",
         select: (data) => mergeInventoryPages(data.pages),
       },
     }

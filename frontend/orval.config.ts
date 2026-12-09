@@ -85,6 +85,7 @@ export default defineConfig({
           "list-wishlist": infinitePage,
           "list-shared-collection-entries": infinitePage,
           "list-shared-wishlist-entries": infinitePage,
+          "list-shared-inventory-entries": infinitePage,
         },
       },
     },

@@ -442,3 +442,28 @@ export const ListCardHoldingsResponse = zod.object({
 })).nullable()
 })
 
+/**
+ * @summary Stop sharing the current user's Master Inventory and revoke its link
+ */
+export const UnshareInventoryResponse = zod.void()
+
+/**
+ * @summary Get the current user's Master Inventory sharing state
+ */
+export const GetInventorySharingResponse = zod.object({
+  "data": zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "slug": zod.string().describe('The current sharing identity; empty while private.')
+})
+})
+
+/**
+ * @summary Share the current user's whole Master Inventory; keep the current link if already shared
+ */
+export const ShareInventoryResponse = zod.object({
+  "data": zod.object({
+  "profileSlug": zod.string().describe('The owner\'s profile Slug.'),
+  "slug": zod.string().describe('The current sharing identity; empty while private.')
+})
+})
+
