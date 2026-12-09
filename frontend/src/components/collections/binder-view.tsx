@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import {
   keepPreviousData,
   useIsMutating,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
 import type { MutationFilters } from "@tanstack/react-query"
@@ -9,6 +10,8 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  getBinderPage,
+  getGetBinderPageQueryKey,
   getClearBinderSlotMutationKey,
   getMarkBinderSlotUnidentifiedMutationKey,
   getMoveBinderSlotMutationKey,
@@ -17,7 +20,6 @@ import {
   getReplaceBinderPageMutationKey,
   useAddBinderLeaf,
   useAddBinderPage,
-  useGetBinderPage,
   useRemoveBinder,
   useRemoveBinderLeaf,
   useUpdateBinderGrid,
@@ -39,7 +41,10 @@ import {
   PageReviewBlockedError,
   withPageReviewLock,
   loadPageInsertion,
+  loadPageReviewRevision,
+  assertPageReviewReady,
   savePageInsertion,
+  savePageInsertionRequest,
   recoverPageInsertion,
 } from "@/lib/page-review-store"
 import type { PageInsertion, PendingPageReview } from "@/lib/page-review-store"
@@ -60,6 +65,12 @@ import type { SlotRef } from "@/lib/binder"
 
 // A swipe shorter than this is a scroll or a tap, not a page turn.
 const SWIPE_MIN_PX = 50
+
+function insertionRefused(status: number, code?: string) {
+  return (
+    status >= 400 && status < 500 && code !== "binder_page_insertion_conflict"
+  )
+}
 
 /** Turns through one binder Page at a time, with its Leaf actions. */
 export function BinderView({
@@ -121,14 +132,31 @@ export function BinderView({
   const pageRef = useRef<HTMLElement>(null)
   // Set by a jump, so the Slot takes focus once its Page is on screen.
   const jumpFocus = useRef(false)
-  const { moving, moveError, startMove, cancelMove, moveTo } =
-    useBinderMove(collectionId)
 
   // Keep the previous Page on screen while the next one loads, so a turn does
   // not flash the grid away.
-  const query = useGetBinderPage(collectionId, requestedPage, {
-    query: { placeholderData: keepPreviousData, enabled: !detached },
+  const query = useQuery({
+    queryKey: getGetBinderPageQueryKey(collectionId, requestedPage),
+    queryFn: async ({ signal }) => {
+      // The revision belongs to this fetched view, not the later source tap.
+      const revision =
+        userId && globalThis.indexedDB
+          ? await loadPageReviewRevision({ userId, collectionId }).catch(
+              () => undefined
+            )
+          : undefined
+      const response = await getBinderPage(collectionId, requestedPage, {
+        signal,
+      })
+      return { ...response, revision }
+    },
+    placeholderData: keepPreviousData,
+    enabled: !detached,
   })
+  const { moving, moveError, startMove, cancelMove, moveTo } = useBinderMove(
+    collectionId,
+    query.data?.revision
+  )
   const binderPage =
     query.data?.status === 200 ? query.data.data.data : undefined
   const totalPages = binderPage
@@ -138,6 +166,7 @@ export function BinderView({
   const currentPage = binderPage?.page ?? requestedPage
 
   const [addingPage, setAddingPage] = useState(false)
+  const [changingLeaf, setChangingLeaf] = useState(false)
   const [insertion, setInsertion] = useState<PageInsertion>()
   const [reviewsChecked, setReviewsChecked] = useState(false)
   const reviewsBlocked = !reviewsChecked || insertion !== undefined
@@ -164,16 +193,44 @@ export function BinderView({
     }
   }, [userId, collectionId])
 
-  async function recoverInsertion(outcome?: PageInsertion["outcome"]) {
+  async function recoverInsertion() {
     if (!userId || !insertion) return
     setAddingPage(true)
     try {
-      const resolved = outcome ?? insertion.outcome
-      setInsertion(
-        await withPageReviewLock(insertion, () =>
-          recoverPageInsertion(insertion, resolved)
-        )
-      )
+      await withPageReviewLock(insertion, async () => {
+        const current = await loadPageInsertion(insertion)
+        if (!current || current.operationId !== insertion.operationId) {
+          setInsertion(current)
+          return
+        }
+        let resolved = current.outcome
+        if (resolved === "unknown") {
+          if (!current.request)
+            throw new PageReviewBlockedError(
+              "This older operation has no saved request. Keep it blocked; it cannot be retried safely."
+            )
+          const response = await addPageMutation.mutateAsync({
+            id: collectionId,
+            data: current.request,
+          })
+          if (
+            response.status !== 201 &&
+            !insertionRefused(
+              response.status,
+              "code" in response.data ? response.data.code : undefined
+            )
+          )
+            throw new PageReviewBlockedError(
+              "The server result is not known. Recover pending scans to retry the same operation safely."
+            )
+          resolved = response.status === 201 ? "added" : "refused"
+          if (response.status !== 201)
+            toast.error(errorDetail(response, "Could not add a Page.") ?? "")
+        }
+        setInsertion({ ...current, outcome: resolved })
+        setInsertion(await recoverPageInsertion(current, resolved))
+      })
+      invalidateBinder(queryClient, collectionId)
       setLeafError(null)
       setReviewsVersion((version) => version + 1)
       void invalidatePendingReviews(queryClient)
@@ -228,7 +285,14 @@ export function BinderView({
       return
     }
     // Without IndexedDB nothing was saved, so there is nothing to discard.
-    discardMismatchedReviews({ userId, collectionId }, { rows, columns }).then(
+    withPageReviewLock({ userId, collectionId }, async () => {
+      if (await loadPageInsertion({ userId, collectionId }))
+        throw new PageReviewBlockedError()
+      return discardMismatchedReviews(
+        { userId, collectionId },
+        { rows, columns }
+      )
+    }).then(
       (pages) => {
         if (pages.length === 0) return
         toast.info(
@@ -286,7 +350,8 @@ export function BinderView({
   // Renumbers the stored reviews of this binder. Without IndexedDB there are none.
   function moveReviews(change: LeafChange): Promise<number[]> {
     if (userId === undefined) return Promise.resolve([])
-    return applyLeafChange({ userId, collectionId }, change).catch(() => [])
+    if (!globalThis.indexedDB) return Promise.resolve([])
+    return applyLeafChange({ userId, collectionId }, change)
   }
 
   async function addPage(placement: "before" | "after") {
@@ -303,10 +368,12 @@ export function BinderView({
     const boundary = binderPage.page + (placement === "after" ? 1 : 0)
     const scope = { userId, collectionId }
     let saved = false
-    let prepared: PageInsertion | undefined
     try {
       await withPageReviewLock(scope, async () => {
-        if (globalThis.indexedDB) {
+        let prepared: PageInsertion | undefined
+        let attempted = false
+        try {
+          await assertPageReviewReady(scope, query.data?.revision)
           prepared = {
             ...scope,
             page: 0,
@@ -316,47 +383,71 @@ export function BinderView({
           }
           await savePageInsertion(prepared)
           setInsertion(prepared)
-        }
-        // Claim first: autosave cannot add a last-Page review after this snapshot.
-        const reviews = globalThis.indexedDB
-          ? await listPageReviews(userId, collectionId)
-          : []
-        if (queryClient.isMutating(slotWriteFilter) > 0) {
-          if (prepared)
-            setInsertion(await recoverPageInsertion(prepared, "refused"))
-          throw new PageReviewBlockedError(
-            "Finish saving Slot changes before adding a Page."
-          )
-        }
-        const response = await addPageMutation.mutateAsync({
-          id: collectionId,
-          data: {
+          // Claim first: autosave cannot add a final-Page review after this snapshot.
+          const fresh = await getBinderPage(collectionId, binderPage.page)
+          if (fresh.status !== 200)
+            throw new PageReviewBlockedError(
+              errorDetail(fresh, "Could not read the current binder.") ?? ""
+            )
+          const reviews = await listPageReviews(userId, collectionId)
+          if (reviews.some((review) => review.confirmation))
+            throw new PageReviewBlockedError(
+              "Finish cleaning up the confirmed scan before adding a Page."
+            )
+          if (queryClient.isMutating(slotWriteFilter) > 0)
+            throw new PageReviewBlockedError(
+              "Finish saving Slot changes before adding a Page."
+            )
+          const request = {
+            operationId: prepared.operationId,
+            expectedLeafCount: fresh.data.data.layout.leafCount,
             page: binderPage.page,
             placement,
             reserveLastPage: reviews.some(
-              (review) => review.page === totalPages
+              (review) => review.page === fresh.data.data.layout.leafCount * 2
             ),
-          },
-        })
-        if (response.status !== 201) {
-          if (prepared) {
+          }
+          prepared = await savePageInsertionRequest(prepared, request)
+          setInsertion(prepared)
+          attempted = true
+          const response = await addPageMutation.mutateAsync({
+            id: collectionId,
+            data: prepared.request!,
+          })
+          if (response.status !== 201) {
+            if (
+              !insertionRefused(
+                response.status,
+                "code" in response.data ? response.data.code : undefined
+              )
+            )
+              throw new PageReviewBlockedError(
+                "The server result is not known. Recover pending scans to retry the same operation safely."
+              )
+            prepared = { ...prepared, outcome: "refused" }
+            setInsertion(prepared)
+            setInsertion(await recoverPageInsertion(prepared))
+            invalidateBinder(queryClient, collectionId)
+            toast.error(errorDetail(response, "Could not add a Page.") ?? "")
+            return
+          }
+          saved = true
+          clearSlotMarks()
+          prepared = { ...prepared, outcome: "added" }
+          setInsertion(prepared)
+          setInsertion(await recoverPageInsertion(prepared))
+          invalidateBinder(queryClient, collectionId)
+          setReviewsVersion((version) => version + 1)
+          void invalidatePendingReviews(queryClient)
+          setRequestedPage(boundary)
+        } catch (reason) {
+          if (prepared && !attempted) {
             prepared = { ...prepared, outcome: "refused" }
             setInsertion(prepared)
             setInsertion(await recoverPageInsertion(prepared))
           }
-          toast.error(errorDetail(response, "Could not add a Page.") ?? "")
-          return
+          throw reason
         }
-        saved = true
-        clearSlotMarks()
-        invalidateBinder(queryClient, collectionId)
-        if (prepared) {
-          setInsertion({ ...prepared, outcome: "added" })
-          setInsertion(await recoverPageInsertion(prepared, "added"))
-        }
-        setReviewsVersion((version) => version + 1)
-        void invalidatePendingReviews(queryClient)
-        setRequestedPage(boundary)
       })
     } catch (reason) {
       if (globalThis.indexedDB)
@@ -378,73 +469,102 @@ export function BinderView({
     }
   }
 
-  function addLeaf(placement: "before" | "after") {
-    if (!binderPage) return
+  async function addLeaf(placement: "before" | "after") {
+    if (!binderPage || !userId) return
     setLeafError(null)
-    addLeafMutation.mutate(
-      { id: collectionId, data: { leaf: binderPage.leaf, placement } },
-      {
-        onSuccess: (response) => {
-          if (response.status !== 201) {
-            toast.error(errorDetail(response, "Could not add a Leaf.") ?? "")
-            return
-          }
-          invalidateBinder(queryClient, collectionId)
-          clearSlotMarks()
-          // Turn to the new Leaf's front Page, so the blank Leaf is on screen.
-          const leaf =
-            placement === "after" ? binderPage.leaf + 1 : binderPage.leaf
-          // The reviews move first, so the Page turned to shows its own review.
-          void moveReviews({ kind: "add", leaf }).then(() => {
-            setReviewsVersion((version) => version + 1)
-            void invalidatePendingReviews(queryClient)
-            setRequestedPage(pageOf(leaf, "front"))
-          })
-        },
-        onError: () => toast.error(NETWORK_ERROR),
-      }
-    )
+    setChangingLeaf(true)
+    let saved = false
+    try {
+      await withPageReviewLock({ userId, collectionId }, async () => {
+        await assertPageReviewReady(
+          { userId, collectionId },
+          query.data?.revision,
+          true
+        )
+        const response = await addLeafMutation.mutateAsync({
+          id: collectionId,
+          data: { leaf: binderPage.leaf, placement },
+        })
+        if (response.status !== 201) {
+          toast.error(errorDetail(response, "Could not add a Leaf.") ?? "")
+          return
+        }
+        saved = true
+        clearSlotMarks()
+        const leaf =
+          placement === "after" ? binderPage.leaf + 1 : binderPage.leaf
+        setRequestedPage(pageOf(leaf, "front"))
+        await moveReviews({ kind: "add", leaf })
+        setReviewsVersion((version) => version + 1)
+        void invalidatePendingReviews(queryClient)
+      })
+    } catch (reason) {
+      setLeafError(
+        saved
+          ? "Leaf added, but pending scans could not move. Do not add it again."
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : NETWORK_ERROR
+      )
+    } finally {
+      if (saved) invalidateBinder(queryClient, collectionId)
+      setChangingLeaf(false)
+    }
   }
 
-  function removeLeaf() {
-    if (!binderPage) return
+  async function removeLeaf() {
+    if (!binderPage || !userId) return
     setLeafError(null)
-    removeLeafMutation.mutate(
-      { id: collectionId, leaf: binderPage.leaf },
-      {
-        onSuccess: (response) => {
-          // A refusal names the Page holding the card, so it stays beside the
-          // controls rather than in a toast.
-          if (response.status !== 200) {
-            setLeafError(
-              errorDetail(response, "Could not remove this Leaf.") ?? null
-            )
-            return
-          }
-          invalidateBinder(queryClient, collectionId)
-          clearSlotMarks()
-          // The Leaf after the removed one takes its place, or the last Leaf
-          // when the removed one was the last.
-          const nextPage = Math.min(
+    setChangingLeaf(true)
+    let saved = false
+    try {
+      await withPageReviewLock({ userId, collectionId }, async () => {
+        await assertPageReviewReady(
+          { userId, collectionId },
+          query.data?.revision,
+          true
+        )
+        const response = await removeLeafMutation.mutateAsync({
+          id: collectionId,
+          leaf: binderPage.leaf,
+        })
+        if (response.status !== 200) {
+          setLeafError(
+            errorDetail(response, "Could not remove this Leaf.") ?? null
+          )
+          return
+        }
+        saved = true
+        clearSlotMarks()
+        setRequestedPage(
+          Math.min(
             pageOf(binderPage.leaf, "front"),
             pageOf(response.data.data.leafCount, "back")
           )
-          void moveReviews({ kind: "remove", leaf: binderPage.leaf }).then(
-            (pages) => {
-              if (pages.length > 0) {
-                toast.info(
-                  `Discarded the pending review of Page ${pages.join(" and Page ")} with its Leaf.`
-                )
-              }
-              setReviewsVersion((version) => version + 1)
-              void invalidatePendingReviews(queryClient)
-              setRequestedPage(nextPage)
-            }
+        )
+        const pages = await moveReviews({
+          kind: "remove",
+          leaf: binderPage.leaf,
+        })
+        if (pages.length > 0)
+          toast.info(
+            `Discarded the pending review of Page ${pages.join(" and Page ")} with its Leaf.`
           )
-        },
-        onError: () => toast.error(NETWORK_ERROR),
-      }
-    )
+        setReviewsVersion((version) => version + 1)
+        void invalidatePendingReviews(queryClient)
+      })
+    } catch (reason) {
+      setLeafError(
+        saved
+          ? "Leaf removed, but pending scans could not move. Do not remove another Leaf."
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : NETWORK_ERROR
+      )
+    } finally {
+      if (saved) invalidateBinder(queryClient, collectionId)
+      setChangingLeaf(false)
+    }
   }
 
   function saveLayout(values: BinderLayoutValues) {
@@ -545,6 +665,7 @@ export function BinderView({
     openerRef.current?.focus()
   }
   const leafBusy =
+    changingLeaf ||
     addingPage ||
     reviewsBlocked ||
     slotWritesPending ||
@@ -643,36 +764,17 @@ export function BinderView({
             Pending scans are blocked until their Page positions recover. Do not
             add the Page again.
           </p>
-          {insertion.outcome === "unknown" ? (
-            <>
-              <p>
-                Check the saved binder contents first. A wrong answer can send a
-                scan to the wrong Page.
-              </p>
-              <Button
-                disabled={addingPage}
-                onClick={() => void recoverInsertion("added")}
-              >
-                I verified the Page was added
-              </Button>
-              <Button
-                disabled={addingPage}
-                onClick={() => void recoverInsertion("refused")}
-              >
-                I verified the Page was not added
-              </Button>
-            </>
-          ) : (
-            <Button
-              disabled={addingPage}
-              onClick={() => void recoverInsertion()}
-            >
-              Recover pending scans
-            </Button>
-          )}
+          <Button disabled={addingPage} onClick={() => void recoverInsertion()}>
+            Recover pending scans
+          </Button>
         </div>
       )}
 
+      {!moving && moveError && (
+        <p role="alert" className="text-sm text-destructive">
+          {moveError}
+        </p>
+      )}
       {moving && (
         <BinderMoveBanner
           source={moving.source}

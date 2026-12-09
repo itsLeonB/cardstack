@@ -7,7 +7,7 @@ import type { SlotRef } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import { useSession } from "@/lib/session"
 import {
-  loadPageInsertion,
+  assertPageReviewReady,
   PageReviewBlockedError,
   withPageReviewLock,
 } from "@/lib/page-review-store"
@@ -17,7 +17,7 @@ import {
  * Tapping the source again cancels; any other Slot takes the card, or swaps
  * with the card it holds. Taps wait while a move is in flight.
  */
-export function useBinderMove(collectionId: string) {
+export function useBinderMove(collectionId: string, revision?: string) {
   const queryClient = useQueryClient()
   const { user } = useSession()
   const moveMutation = useMoveBinderSlot()
@@ -25,6 +25,7 @@ export function useBinderMove(collectionId: string) {
   // stays picked while the user turns to another Page.
   const [moving, setMoving] = useState<{
     source: SlotRef
+    revision?: string
     label: string
   } | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
@@ -36,6 +37,7 @@ export function useBinderMove(collectionId: string) {
     setMoveError(null)
     setMoving({
       source,
+      revision,
       label:
         slot.state === "card" && slot.card ? slot.card.name : "Unidentified",
     })
@@ -71,14 +73,19 @@ export function useBinderMove(collectionId: string) {
         }
       )
     const write = async () => {
-      if (
-        user &&
-        globalThis.indexedDB &&
-        (await loadPageInsertion({ userId: user.id, collectionId }).catch(
-          () => undefined
-        ))
-      )
-        throw new PageReviewBlockedError()
+      if (user) {
+        try {
+          await assertPageReviewReady(
+            { userId: user.id, collectionId },
+            moving.revision,
+            true
+          )
+        } catch (reason) {
+          setMoving(null)
+          refreshAfterMove(queryClient, collectionId)
+          throw reason
+        }
+      }
       return save()
     }
     void (

@@ -33,6 +33,7 @@ import {
   PageReviewBlockedError,
   removePageReview,
   savePageReview,
+  setPageReviewConfirmation,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
@@ -164,6 +165,13 @@ export function ScanPageFlow({
   // Set once a save fails (no IndexedDB): the review is then kept in memory only.
   const [memoryOnly, setMemoryOnly] = useState(false)
   const durableReview = useRef(resume !== undefined)
+  const confirmation = useRef(resume?.confirmation)
+  const [confirmationState, setConfirmationState] = useState(
+    resume?.confirmation
+  )
+  const autosave = useRef<Promise<unknown>>(Promise.resolve())
+  const [unsaved, setUnsaved] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [reviewRevision, setReviewRevision] = useState<
     { revision?: string } | undefined
   >(resume ? { revision: resume.revision } : undefined)
@@ -192,19 +200,27 @@ export function ScanPageFlow({
   const replace = useReplaceBinderPage()
   // A route change (browser Back, an in-app link) waits for the user only while a memory-only review holds edits.
   const blocker = useBlocker({
-    shouldBlockFn: () => memoryOnly && edited,
-    enableBeforeUnload: () => memoryOnly && edited,
+    shouldBlockFn: () => unsaved && edited,
+    enableBeforeUnload: () => unsaved && edited,
     withResolver: true,
   })
 
   // Every change to the cells is saved, so the review survives leaving or a reload.
   useEffect(() => {
-    if (memoryOnly || !reviewRevision || matches.cells.length === 0) return
+    if (
+      confirmation.current ||
+      memoryOnly ||
+      !reviewRevision ||
+      matches.cells.length === 0
+    )
+      return
+    let current = true
+    setUnsaved(true)
     if (resume && resume.page !== page.page) {
       setError(new PageReviewBlockedError().message)
       return
     }
-    savePageReview({
+    const pendingSave = savePageReview({
       userId,
       collectionId,
       page: page.page,
@@ -216,12 +232,18 @@ export function ScanPageFlow({
     })
       .then(() => {
         durableReview.current = true
+        if (current && !confirmation.current) setUnsaved(false)
         return invalidatePendingReviews(queryClient)
       })
       .catch((reason: Error) => {
+        if (current) setUnsaved(true)
         if (reason instanceof PageReviewBlockedError) setError(reason.message)
         else setMemoryOnly(true)
       })
+    autosave.current = Promise.allSettled([autosave.current, pendingSave])
+    return () => {
+      current = false
+    }
   }, [matches.cells, reviewRevision])
 
   const targets = matches.cells.map(slotTarget)
@@ -265,30 +287,36 @@ export function ScanPageFlow({
 
   // A memory-only review loses its edits on leave, so the leave waits for the user to confirm.
   function leave(action: () => void) {
-    if (memoryOnly && edited) setLeaving(() => action)
+    if (unsaved && edited) setLeaving(() => action)
     else action()
   }
 
   function markCell(index: number, mark: PageCell["mark"]) {
     setEdited(true)
+    setUnsaved(true)
     matches.mark(index, mark)
   }
 
   function chooseCard(index: number, cardId: string) {
     setEdited(true)
+    setUnsaved(true)
     matches.choose(index, cardId)
   }
 
   function reprintCell(index: number, card: CardSummary, position: number) {
     setEdited(true)
+    setUnsaved(true)
     matches.reprint(index, card, position)
   }
 
   async function confirm() {
     // A cell still queued or loading holds the Confirm, marked or not.
-    if (!reviewRevision || matches.pending) return
+    if (!reviewRevision || matches.pending || confirmation.current) return
     const scope = { userId, collectionId }
     const memoryFallback = memoryOnly && !durableReview.current
+    let prepared = false
+    let attempted = false
+    setConfirming(true)
     const submit = async () => {
       await assertPageReviewReady(
         scope,
@@ -301,15 +329,42 @@ export function ScanPageFlow({
         (target): target is BinderPageSlotBody => target !== null
       )
       setError(null)
+      confirmation.current = "saving"
+      setConfirmationState("saving")
+      await autosave.current
+      if (!memoryFallback) {
+        await savePageReview({
+          ...scope,
+          page: page.page,
+          revision: reviewRevision.revision,
+          grid,
+          cells: matches.cells,
+          photo: cutFrom.photo,
+          corners: cutFrom.corners,
+        })
+        await setPageReviewConfirmation({ ...scope, page: page.page }, "saving")
+        prepared = true
+      }
+      attempted = true
       const response = await replace.mutateAsync({
         id: collectionId,
         page: page.page,
         data: { slots },
       })
       if (response.status !== 200) {
+        if (!memoryFallback)
+          await setPageReviewConfirmation(
+            { ...scope, page: page.page },
+            undefined
+          )
+        confirmation.current = undefined
+        setConfirmationState(undefined)
         setError(errorDetail(response, "Could not save this Page.") ?? null)
         return
       }
+      confirmation.current = "confirmed"
+      setConfirmationState("confirmed")
+      setUnsaved(false)
       setEdited(false)
       // Feedback never delays the binder save.
       const { rows, photos } = pageFeedbackRows(
@@ -320,12 +375,17 @@ export function ScanPageFlow({
         cutFrom
       )
       void sendScanFeedback(rows, photos)
-      // Clear the old position before releasing ownership to an insertion.
-      await removePageReview({ ...scope, page: page.page }).catch(
-        () => undefined
-      )
+      // A durable marker prevents a reload or late autosave from replaying this PUT.
+      if (!memoryFallback) {
+        await setPageReviewConfirmation(
+          { ...scope, page: page.page },
+          "confirmed"
+        )
+        await removePageReview({ ...scope, page: page.page })
+      }
       void invalidatePendingReviews(queryClient)
       refreshAfterSlotWrite(queryClient, collectionId)
+      setConfirmationState(undefined)
       const unknown = (response.data.data.slots ?? []).filter(
         (slot) => slot.reason === "unknown_card"
       )
@@ -336,10 +396,43 @@ export function ScanPageFlow({
       if (!navigator.locks && memoryFallback) await submit()
       else await withPageReviewLock(scope, submit)
     } catch (reason) {
+      if (!attempted) {
+        if (prepared)
+          await setPageReviewConfirmation(
+            { ...scope, page: page.page },
+            undefined
+          )
+        confirmation.current = undefined
+        setConfirmationState(undefined)
+      }
       setError(
-        reason instanceof PageReviewBlockedError
-          ? reason.message
-          : NETWORK_ERROR
+        confirmation.current === "confirmed"
+          ? "Page saved, but its local review still needs cleanup. Do not confirm it again."
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : NETWORK_ERROR
+      )
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  async function retryCleanup() {
+    if (confirmation.current !== "confirmed") return
+    try {
+      await withPageReviewLock({ userId, collectionId }, async () => {
+        await setPageReviewConfirmation(
+          { userId, collectionId, page: page.page },
+          "confirmed"
+        )
+        await removePageReview({ userId, collectionId, page: page.page })
+      })
+      void invalidatePendingReviews(queryClient)
+      refreshAfterSlotWrite(queryClient, collectionId)
+      onClose()
+    } catch {
+      setError(
+        "Page saved, but its local review still needs cleanup. Do not confirm it again."
       )
     }
   }
@@ -373,7 +466,18 @@ export function ScanPageFlow({
           </p>
         )}
 
-        {unknownCards ? (
+        {confirmationState === "confirmed" ? (
+          <div className="flex flex-col gap-3">
+            <p role="status">
+              This Page is saved. Retry only the local cleanup.
+            </p>
+            <Button onClick={() => void retryCleanup()}>Retry cleanup</Button>
+          </div>
+        ) : confirmationState === "saving" && !confirming ? (
+          <p role="status">
+            This Page save has no confirmed result. Do not confirm it again.
+          </p>
+        ) : unknownCards ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-sm">
               Saved. The app did not recognise the Card in these Slots, so they
@@ -389,7 +493,7 @@ export function ScanPageFlow({
             </div>
           </div>
         ) : reviewing ? (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3" inert={confirming}>
             <p role="status" className="text-sm">
               {matches.pending ? "Matching the cells…" : "Check each cell."}
             </p>

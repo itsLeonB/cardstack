@@ -84,6 +84,41 @@ describe("page review store", () => {
     await recoverPageInsertion(next, "refused")
   })
 
+  it("clears a consumed claim from memory even when storage fails immediately after commit", async () => {
+    const insertion = {
+      ...key(0),
+      page: 0 as const,
+      boundary: 2,
+      operationId: "committed",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(insertion)
+    const remove = IDBObjectStore.prototype.delete
+    const spy = vi
+      .spyOn(IDBObjectStore.prototype, "delete")
+      .mockImplementation(function (this: IDBObjectStore, recordKey) {
+        this.transaction.addEventListener(
+          "complete",
+          () => {
+            vi.spyOn(indexedDB, "open").mockImplementation(() => {
+              throw new Error("Storage closed")
+            })
+          },
+          { once: true }
+        )
+        return remove.call(this, recordKey)
+      })
+    try {
+      expect(await recoverPageInsertion(insertion, "refused")).toBeUndefined()
+      await expect(loadPageInsertion(insertion)).rejects.toThrow(
+        "Storage closed"
+      )
+    } finally {
+      spy.mockRestore()
+      vi.restoreAllMocks()
+    }
+  })
+
   it("retries aborted recovery without losing or shifting reviews twice", async () => {
     await savePageReview(review(3))
     const insertion = {

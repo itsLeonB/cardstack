@@ -16,7 +16,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router"
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { BinderView } from "@/components/collections/binder-view"
 
 import { Blob as NodeBlob } from "node:buffer"
@@ -1265,6 +1265,42 @@ describe("ScanPageFlow, pending Page Review", () => {
       expect((await loadPageReview(key))?.cells).toHaveLength(4)
     }
   )
+
+  it("keeps a confirmed draft cleanup-only across reload and never repeats its PUT", async () => {
+    const user = userEvent.setup()
+    await savePageReview(fourMatched)
+    const onClose = vi.fn()
+    const view = resumeFlow(fourMatched, onClose)
+    await screen.findByText("Check each cell.")
+    const remove = IDBObjectStore.prototype.delete
+    const deletion = vi
+      .spyOn(IDBObjectStore.prototype, "delete")
+      .mockImplementation(function (this: IDBObjectStore, recordKey) {
+        const request = remove.call(this, recordKey)
+        request.addEventListener("success", () => this.transaction.abort(), {
+          once: true,
+        })
+        return request
+      })
+    await user.click(confirmButton())
+    await screen.findByText(
+      /Page saved, but its local review still needs cleanup/
+    )
+    expect(onClose).not.toHaveBeenCalled()
+    expect((await loadPageReview(key))?.confirmation).toBe("confirmed")
+    expect(saves).toHaveLength(1)
+    view.unmount()
+    resumeFlow((await loadPageReview(key))!, onClose)
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull()
+    deletion.mockRestore()
+    await user.click(
+      await screen.findByRole("button", { name: "Retry cleanup" })
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(saves).toHaveLength(1)
+    expect(await loadPageReview(key)).toBeUndefined()
+  })
 
   it("clears the saved review when Confirm succeeds, and keeps it when Confirm fails", async () => {
     const user = userEvent.setup()

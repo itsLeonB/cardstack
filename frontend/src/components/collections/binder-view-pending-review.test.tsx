@@ -78,6 +78,31 @@ function goToPage(page: number) {
 const BANNER = "This Page has an unfinished scan."
 
 describe("BinderView Add Page", () => {
+  it.each(["absent", "unavailable"])(
+    "never sends Add Page without a durable claim when IndexedDB is %s",
+    async (storage) => {
+      const binder = fakeBinder({ leafCount: 2 })
+      stubBinderApi(binder)
+      if (storage === "absent") vi.stubGlobal("indexedDB", undefined)
+      else
+        vi.spyOn(indexedDB, "open").mockImplementation(() => {
+          throw new Error("Storage unavailable")
+        })
+      const error = vi.spyOn(toast, "error")
+      renderWithClient(<BinderView collectionId="col-1" />)
+      const add = await screen.findByRole("button", { name: "Add Page before" })
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(add)
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(
+        binder.requests.filter((request) => request.method === "POST")
+      ).toEqual([])
+      expect(
+        screen.getByRole("button", { name: "Scan this Page" })
+      ).toBeTruthy()
+    }
+  )
+
   it("claims before taking the capacity snapshot, so a racing last-Page autosave cannot overflow", async () => {
     const binder = fakeBinder({ leafCount: 2 })
     stubBinderApi(binder)
