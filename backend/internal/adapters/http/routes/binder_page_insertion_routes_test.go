@@ -52,6 +52,28 @@ func TestBinderPageInsertionRetriesReturnOriginalResult(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, api.Post(path, bearer(other), body).Code)
 }
 
+func TestBinderPageInsertionReplaySurvivesBinderRemoval(t *testing.T) {
+	api := newTestAPI(t)
+	owner, other := api.newUserToken(t), api.newUserToken(t)
+	id := newBinderCollection(t, api, owner)
+	createBinder(t, api, owner, id, 1, 1, 1)
+	body := map[string]any{"operationId": uuid.NewString(), "expectedLeafCount": 1, "page": 1, "placement": "before"}
+	path := binderPath(id) + "/pages"
+	original := api.Post(path, bearer(owner), body)
+	require.Equal(t, http.StatusCreated, original.Code, original.Body.String())
+	removed := api.Delete(binderPath(id), bearer(owner))
+	require.Equal(t, http.StatusNoContent, removed.Code, removed.Body.String())
+
+	replayed := api.Post(path, bearer(owner), body)
+	require.Equal(t, http.StatusCreated, replayed.Code, replayed.Body.String())
+	var before, after binderLayoutEnvelope
+	require.NoError(t, json.Unmarshal(original.Body.Bytes(), &before))
+	require.NoError(t, json.Unmarshal(replayed.Body.Bytes(), &after))
+	assert.Equal(t, before.Data, after.Data)
+	assert.Equal(t, http.StatusNotFound, api.Get(binderPath(id)+"/pages/1", bearer(owner)).Code, "replay must not recreate the Layout")
+	assert.Equal(t, http.StatusNotFound, api.Post(path, bearer(other), body).Code)
+}
+
 func TestBinderPageInsertionConflictsDoNotChangeSavedContents(t *testing.T) {
 	api := newTestAPI(t)
 	owner := api.newUserToken(t)

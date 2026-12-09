@@ -262,10 +262,6 @@ func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) 
 		if err != nil {
 			return err
 		}
-		layout, err := s.layouts.GetLayout(ctx, c.ID)
-		if err != nil {
-			return err
-		}
 		receipt, err := s.findPageInsertion(ctx, req)
 		if err != nil {
 			return err
@@ -276,6 +272,10 @@ func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) 
 			}
 			result = mapper.ToBinderPageInsertionLayout(receipt)
 			return nil
+		}
+		layout, err := s.layouts.GetLayout(ctx, c.ID)
+		if err != nil {
+			return err
 		}
 		leaves, err := s.leaves.FindAll(ctx, crud.Specification[entity.BinderLeaf]{Model: entity.BinderLeaf{CollectionID: c.ID}})
 		if err != nil {
