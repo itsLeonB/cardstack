@@ -1,7 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { toast } from "sonner"
 import { BinderView } from "./binder-view"
 import { CreateBinderPanel } from "./create-binder-panel"
@@ -18,6 +25,11 @@ vi.mock("@/lib/session", () => ({
     isLoading: false,
   }),
 }))
+
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory())
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange)
+})
 
 afterEach(() => {
   cleanup()
@@ -170,6 +182,13 @@ describe("BinderView", () => {
     goToPage(3)
     await screen.findByText("Page 3 of 20")
 
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Add Leaf before" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
     fireEvent.click(screen.getByRole("button", { name: "Add Leaf before" }))
 
     expect(await screen.findByText("Page 3 of 22")).toBeTruthy()
@@ -190,6 +209,13 @@ describe("BinderView", () => {
     goToPage(3)
     await screen.findByText("Page 3 of 20")
 
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Add Leaf after" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
     fireEvent.click(screen.getByRole("button", { name: "Add Leaf after" }))
 
     expect(await screen.findByText("Page 5 of 22")).toBeTruthy()
@@ -210,6 +236,13 @@ describe("BinderView", () => {
     goToPage(5)
     await screen.findByText("Page 5 of 20")
 
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Remove Leaf" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
     fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
 
     expect(await screen.findByText("Page 5 of 18")).toBeTruthy()
@@ -231,11 +264,25 @@ describe("BinderView", () => {
     goToPage(5)
     await screen.findByText("Page 5 of 20")
 
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Remove Leaf" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
     fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
 
-    const alert = await screen.findByRole("alert")
-    expect(alert.textContent).toBe(
+    const alert = await screen.findByText(
       "page 6 holds a card; clear it before removing its Leaf"
+    )
+    expect(alert.getAttribute("role")).toBe("alert")
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Remove Leaf" })
+          .hasAttribute("disabled")
+      ).toBe(false)
     )
     expect(screen.getByText("Page 5 of 20")).toBeTruthy()
     expect(binder.leafCount).toBe(10)

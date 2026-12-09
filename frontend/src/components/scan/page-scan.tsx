@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { z } from "zod"
 import { useQueryClient } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
 import {
@@ -17,16 +18,38 @@ import { PageReview } from "@/components/scan/page-review"
 import { PhotoUseNotice } from "@/components/scan/photo-use-notice"
 import { ScanCamera, ScanHeader, ScanLayer } from "@/components/scan/scan-layer"
 import { ScanFilterBar, useScanFilter } from "@/components/scan/scan-filter-bar"
-import { useReplaceBinderPage } from "@/generated/endpoints/binder/binder"
+import {
+  getBinderPage,
+  resolveBinderPageConfirmation,
+  useReplaceBinderPage,
+} from "@/generated/endpoints/binder/binder"
+import {
+  ReplaceBinderPageResponse,
+  ResolveBinderPageConfirmationResponse,
+} from "@/generated/endpoints/binder/binder.zod"
 import type {
   BinderPage,
   BinderPageSlotBody,
   BinderSlotResult,
   CardSummary,
 } from "@/generated/models"
-import { refreshAfterSlotWrite } from "@/lib/binder"
+import { invalidateBinder, refreshAfterSlotWrite } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
-import { removePageReview, savePageReview } from "@/lib/page-review-store"
+import {
+  assertPageReviewReady,
+  cleanupPageReview,
+  discardPageReview,
+  loadPageReview,
+  loadPageReviewRevision,
+  loadPageReviewWriteGeneration,
+  newPageConfirmationId,
+  preparePageReviewConfirmation,
+  withPageReviewLock,
+  PageReviewBlockedError,
+  savePageReview,
+  resolvePageReviewConfirmation,
+  setPageReviewConfirmation,
+} from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
 import { useCameraFrameSource } from "@/lib/frame-source"
@@ -65,6 +88,9 @@ interface ScanPageProps {
   page: BinderPage
   /** A pending review to pick up where it was left, instead of starting at the photo. */
   resume?: PendingPageReview
+  /** Revision attached to the rendered Page, not sampled when scanning starts. */
+  revision?: string
+  writeGeneration?: string
   onClose: () => void
 }
 
@@ -135,6 +161,8 @@ export function ScanPageFlow({
   collectionId,
   page,
   resume,
+  revision,
+  writeGeneration,
   userId,
   source,
   cut = cutPage,
@@ -156,6 +184,35 @@ export function ScanPageFlow({
   const [reviewing, setReviewing] = useState(resume !== undefined)
   // Set once a save fails (no IndexedDB): the review is then kept in memory only.
   const [memoryOnly, setMemoryOnly] = useState(false)
+  const durableReview = useRef(resume !== undefined)
+  const [reviewId, setReviewId] = useState(() => {
+    if (resume) return resume.reviewId
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("")
+  })
+  const confirmation = useRef(resume?.confirmation)
+  const confirmationAttemptId = useRef(resume?.confirmationAttemptId)
+  const [pageVersion] = useState(resume ? resume.pageVersion : page.version)
+  const [rescanRequired, setRescanRequired] = useState(
+    !!resume &&
+      !resume.confirmation &&
+      (!resume.pageVersion ||
+        resume.pageVersion !== page.version ||
+        resume.grid.rows !== grid.rows ||
+        resume.grid.columns !== grid.columns)
+  )
+  const [confirmationState, setConfirmationState] = useState(
+    resume?.confirmation
+  )
+  const autosave = useRef<Promise<unknown>>(Promise.resolve())
+  const [unsaved, setUnsaved] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [resolving, setResolving] = useState(false)
+  const [reviewRevision] = useState({
+    revision: resume ? resume.revision : revision,
+    writeGeneration: resume ? resume.writeGeneration : writeGeneration,
+  })
   const [cutting, setCutting] = useState(false)
   // Set by a mark or a candidate pick, and cleared when the photo is cut again or saved.
   const [edited, setEdited] = useState(false)
@@ -169,28 +226,78 @@ export function ScanPageFlow({
   const frameUrl = useObjectUrl(frame)
   const queryClient = useQueryClient()
   const replace = useReplaceBinderPage()
+  useEffect(() => {
+    if (resume) return
+    Promise.all([
+      loadPageReviewRevision({ userId, collectionId }),
+      loadPageReviewWriteGeneration(
+        { userId, collectionId, page: page.page },
+        reviewRevision.revision
+      ),
+    ]).then(
+      ([current, generation]) => {
+        if (
+          current !== reviewRevision.revision ||
+          generation !== reviewRevision.writeGeneration
+        ) {
+          setError(new PageReviewBlockedError().message)
+          invalidateBinder(queryClient, collectionId)
+        }
+      },
+      () => setMemoryOnly(true)
+    )
+  }, [userId, collectionId, resume, reviewRevision, queryClient])
   // A route change (browser Back, an in-app link) waits for the user only while a memory-only review holds edits.
   const blocker = useBlocker({
-    shouldBlockFn: () => memoryOnly && edited,
-    enableBeforeUnload: () => memoryOnly && edited,
+    shouldBlockFn: () => unsaved && edited,
+    enableBeforeUnload: () => unsaved && edited,
     withResolver: true,
   })
 
   // Every change to the cells is saved, so the review survives leaving or a reload.
   useEffect(() => {
-    if (memoryOnly || matches.cells.length === 0) return
-    savePageReview({
+    if (
+      confirmation.current ||
+      rescanRequired ||
+      memoryOnly ||
+      !reviewRevision ||
+      matches.cells.length === 0
+    )
+      return
+    let current = true
+    setUnsaved(true)
+    if (resume && resume.page !== page.page) {
+      setError(new PageReviewBlockedError().message)
+      return
+    }
+    const pendingSave = savePageReview({
       userId,
       collectionId,
       page: page.page,
+      revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
+      reviewId,
+      pageVersion,
       grid,
       cells: matches.cells,
       photo: cutFrom.photo,
       corners: cutFrom.corners,
     })
-      .then(() => invalidatePendingReviews(queryClient))
-      .catch(() => setMemoryOnly(true))
-  }, [matches.cells])
+      .then(() => {
+        durableReview.current = true
+        if (current && !confirmation.current) setUnsaved(false)
+        return invalidatePendingReviews(queryClient)
+      })
+      .catch((reason: Error) => {
+        if (current) setUnsaved(true)
+        if (reason instanceof PageReviewBlockedError) setError(reason.message)
+        else setMemoryOnly(true)
+      })
+    autosave.current = Promise.allSettled([autosave.current, pendingSave])
+    return () => {
+      current = false
+    }
+  }, [matches.cells, reviewRevision])
 
   const targets = matches.cells.map(slotTarget)
 
@@ -233,68 +340,314 @@ export function ScanPageFlow({
 
   // A memory-only review loses its edits on leave, so the leave waits for the user to confirm.
   function leave(action: () => void) {
-    if (memoryOnly && edited) setLeaving(() => action)
+    if (unsaved && edited) setLeaving(() => action)
     else action()
   }
 
   function markCell(index: number, mark: PageCell["mark"]) {
     setEdited(true)
+    setUnsaved(true)
     matches.mark(index, mark)
   }
 
   function chooseCard(index: number, cardId: string) {
     setEdited(true)
+    setUnsaved(true)
     matches.choose(index, cardId)
   }
 
   function reprintCell(index: number, card: CardSummary, position: number) {
     setEdited(true)
+    setUnsaved(true)
     matches.reprint(index, card, position)
   }
 
-  function confirm() {
+  async function confirm() {
     // A cell still queued or loading holds the Confirm, marked or not.
-    if (matches.pending) return
+    if (
+      !reviewRevision ||
+      matches.pending ||
+      confirmation.current ||
+      rescanRequired
+    )
+      return
+    const scope = { userId, collectionId }
+    const memoryFallback = memoryOnly && !durableReview.current
+    const attemptId = newPageConfirmationId()
+    const key = {
+      ...scope,
+      page: page.page,
+      revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
+      reviewId,
+      confirmationAttemptId: attemptId,
+    }
+    const snapshot = {
+      ...key,
+      pageVersion,
+      grid,
+      cells: matches.cells,
+      photo: cutFrom.photo,
+      corners: cutFrom.corners,
+    }
     const slots = targets.filter(
       (target): target is BinderPageSlotBody => target !== null
     )
+    let attempted = false
+    let committed = false
+    confirmation.current = "saving"
+    confirmationAttemptId.current = attemptId
+    setRescanRequired(false)
+    setConfirmationState("saving")
+    setConfirming(true)
+    const submit = async () => {
+      await assertPageReviewReady(
+        scope,
+        reviewRevision.revision,
+        memoryFallback,
+        { page: page.page, generation: reviewRevision.writeGeneration }
+      )
+      if ((resume && resume.page !== page.page) || !pageVersion)
+        throw new PageReviewBlockedError()
+      setError(null)
+      await autosave.current
+      if (!memoryFallback)
+        await preparePageReviewConfirmation(snapshot, attemptId)
+      attempted = true
+      const response = await replace.mutateAsync({
+        id: collectionId,
+        page: page.page,
+        data: { slots, operationId: attemptId, expectedVersion: pageVersion },
+      })
+      if (response.status !== 200) {
+        const refusal = z
+          .union([
+            z.object({ title: z.string(), detail: z.string().optional() }),
+            z.object({ detail: z.string() }),
+          ])
+          .safeParse(response.data)
+        if (
+          response.status < 400 ||
+          response.status >= 500 ||
+          response.status === 409 ||
+          !refusal.success
+        )
+          throw new Error("The save result is unknown")
+        if (!memoryFallback) await setPageReviewConfirmation(key, undefined)
+        confirmation.current = undefined
+        setConfirmationState(undefined)
+        setError(refusal.data.detail ?? "Could not save this Page.")
+        return
+      }
+      const parsed = ReplaceBinderPageResponse.safeParse(response.data)
+      if (!parsed.success) throw new Error("The save result is unknown")
+      committed = true
+      confirmation.current = "confirmed"
+      setConfirmationState("confirmed")
+      setUnsaved(false)
+      setEdited(false)
+      // Feedback never delays the binder save.
+      const { rows, photos } = pageFeedbackRows(
+        collectionId,
+        page.page,
+        grid,
+        snapshot.cells,
+        cutFrom
+      )
+      void sendScanFeedback(rows, photos)
+      if (!memoryFallback) {
+        await setPageReviewConfirmation(key, "confirmed")
+        await cleanupPageReview(key)
+      }
+      void invalidatePendingReviews(queryClient)
+      refreshAfterSlotWrite(queryClient, collectionId)
+      setConfirmationState(undefined)
+      const unknown = (parsed.data.data.slots ?? []).filter(
+        (slot) => slot.reason === "unknown_card"
+      )
+      if (unknown.length > 0) setUnknownCards(unknown)
+      else onClose()
+    }
+    try {
+      if (!navigator.locks && memoryFallback) await submit()
+      else await withPageReviewLock(scope, submit)
+    } catch (reason) {
+      if (!attempted) {
+        confirmation.current = undefined
+        setConfirmationState(undefined)
+      }
+      setError(
+        committed
+          ? "Page saved, but its local review still needs cleanup. Do not confirm it again."
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : NETWORK_ERROR
+      )
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  async function resolveConfirmation(retire = false) {
+    if (confirmation.current !== "saving" || resolving) return
+    // Capture the generation before state changes or any awaited work.
+    const attemptId = confirmationAttemptId.current
+    if (!attemptId) return
+    const scope = { userId, collectionId }
+    const key = {
+      ...scope,
+      page: page.page,
+      revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
+      reviewId,
+      confirmationAttemptId: attemptId,
+    }
+    const memoryFallback = memoryOnly && !durableReview.current
+    let saved = false
+    setResolving(true)
     setError(null)
-    replace.mutate(
-      { id: collectionId, page: page.page, data: { slots } },
-      {
-        onSuccess: (response) => {
-          if (response.status !== 200) {
-            setError(errorDetail(response, "Could not save this Page.") ?? null)
+    try {
+      const resolve = async () => {
+        if (resume && resume.page !== page.page)
+          throw new PageReviewBlockedError()
+        await assertPageReviewReady(
+          scope,
+          reviewRevision.revision,
+          memoryFallback,
+          { page: page.page, generation: reviewRevision.writeGeneration }
+        )
+        const stored = memoryFallback ? undefined : await loadPageReview(key)
+        if (
+          !memoryFallback &&
+          (!stored ||
+            stored.confirmation !== "saving" ||
+            stored.revision !== key.revision ||
+            stored.writeGeneration !== key.writeGeneration ||
+            stored.reviewId !== key.reviewId ||
+            stored.confirmationAttemptId !== attemptId)
+        )
+          throw new PageReviewBlockedError()
+        const response = await resolveBinderPageConfirmation(
+          collectionId,
+          page.page,
+          attemptId
+        )
+        if (response.status !== 200)
+          throw new Error(
+            errorDetail(response, "Could not check the save result.") ??
+              undefined
+          )
+        const parsed = ResolveBinderPageConfirmationResponse.safeParse(
+          response.data
+        )
+        if (!parsed.success) throw new Error("Unknown save result")
+        const { outcome, result } = parsed.data.data
+        if (outcome === "not-saved" && !retire) {
+          const fresh = await getBinderPage(collectionId, page.page)
+          if (fresh.status === 404) {
+            setRescanRequired(true)
+            setError(
+              "This Page no longer exists. Discard this review and rescan."
+            )
             return
           }
-          setEdited(false)
-          // Built before the review is removed, and not awaited: the save never waits for it.
-          const { rows, photos } = pageFeedbackRows(
-            collectionId,
-            page.page,
-            grid,
-            matches.cells,
-            cutFrom
+          if (fresh.status !== 200)
+            throw new Error("Could not read the current Layout")
+          const expected = stored?.grid ?? grid
+          const expectedVersion = stored ? stored.pageVersion : pageVersion
+          if (
+            !expectedVersion ||
+            fresh.data.data.version !== expectedVersion ||
+            fresh.data.data.layout.rows !== expected.rows ||
+            fresh.data.data.layout.columns !== expected.columns
+          ) {
+            setRescanRequired(true)
+            setError(
+              "The Layout changed, or this Page moved. Discard this review and rescan the Page."
+            )
+            return
+          }
+        }
+        if (confirmationAttemptId.current !== attemptId)
+          throw new PageReviewBlockedError()
+        if (!memoryFallback) {
+          const resolved = await resolvePageReviewConfirmation(
+            key,
+            outcome,
+            retire
           )
-          void sendScanFeedback(rows, photos)
-          // A review that cannot be cleared stays listed, where it can be discarded.
-          void removePageReview({
-            userId,
-            collectionId,
-            page: page.page,
-          })
-            .catch(() => undefined)
-            .then(() => invalidatePendingReviews(queryClient))
+          setReviewId(resolved.reviewId)
+        }
+        confirmation.current = outcome === "saved" ? "confirmed" : undefined
+        setConfirmationState(confirmation.current)
+        if (outcome === "saved") {
+          saved = true
+          setUnsaved(false)
+          setEdited(false)
+          if (!memoryFallback) await cleanupPageReview(key)
           refreshAfterSlotWrite(queryClient, collectionId)
-          const unknown = (response.data.data.slots ?? []).filter(
+          const unknown = (result?.slots ?? []).filter(
             (slot) => slot.reason === "unknown_card"
           )
+          setConfirmationState(undefined)
           if (unknown.length > 0) setUnknownCards(unknown)
           else onClose()
-        },
-        onError: () => setError(NETWORK_ERROR),
+        } else if (retire) {
+          setUnsaved(false)
+          setEdited(false)
+          onClose()
+        }
+        void invalidatePendingReviews(queryClient)
       }
-    )
+      if (!navigator.locks && memoryFallback) await resolve()
+      else await withPageReviewLock(scope, resolve)
+    } catch (reason) {
+      setError(
+        saved
+          ? "Page saved, but its local review still needs cleanup. Do not confirm it again."
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : "Could not check the save result. This review stays protected."
+      )
+    } finally {
+      setResolving(false)
+    }
+  }
+
+  async function discardForRescan() {
+    if (!resume) return
+    try {
+      await discardPageReview(resume)
+      void invalidatePendingReviews(queryClient)
+      onClose()
+    } catch {
+      setError("Could not discard this review. Open it again from the binder.")
+    }
+  }
+
+  async function retryCleanup() {
+    if (confirmation.current !== "confirmed") return
+    const key = {
+      userId,
+      collectionId,
+      page: page.page,
+      revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
+      reviewId,
+      confirmationAttemptId: confirmationAttemptId.current,
+    }
+    try {
+      await withPageReviewLock({ userId, collectionId }, () =>
+        cleanupPageReview(key)
+      )
+      void invalidatePendingReviews(queryClient)
+      refreshAfterSlotWrite(queryClient, collectionId)
+      onClose()
+    } catch {
+      setError(
+        "Page saved, but its local review still needs cleanup. Do not confirm it again."
+      )
+    }
   }
 
   // Closing the dialog keeps the review; leaving takes the action or the route that asked.
@@ -326,7 +679,48 @@ export function ScanPageFlow({
           </p>
         )}
 
-        {unknownCards ? (
+        {confirmationState === "confirmed" ? (
+          <div className="flex flex-col gap-3">
+            <p role="status">
+              This Page is saved. Retry only the local cleanup.
+            </p>
+            <Button onClick={() => void retryCleanup()}>Retry cleanup</Button>
+          </div>
+        ) : confirmationState === "saving" && !confirming ? (
+          <div className="flex flex-col gap-3">
+            <p role="status">
+              The server may have saved this Page. Check its save result before
+              editing it again. This review stays protected until then.
+            </p>
+            <a
+              href={`/collections/${encodeURIComponent(collectionId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-foreground underline"
+            >
+              Inspect saved binder (new tab)
+            </a>
+            {confirmationAttemptId.current ? (
+              <Button
+                disabled={resolving}
+                onClick={() => void resolveConfirmation()}
+              >
+                {resolving ? "Checking…" : "Check save result"}
+              </Button>
+            ) : (
+              <p>This older review has no save receipt. Keep it protected.</p>
+            )}
+            {rescanRequired && (
+              <Button
+                variant="outline"
+                disabled={resolving}
+                onClick={() => void resolveConfirmation(true)}
+              >
+                Discard review and rescan
+              </Button>
+            )}
+          </div>
+        ) : unknownCards ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-sm">
               Saved. The app did not recognise the Card in these Slots, so they
@@ -341,8 +735,17 @@ export function ScanPageFlow({
               <Button onClick={onClose}>Done</Button>
             </div>
           </div>
-        ) : reviewing ? (
+        ) : rescanRequired ? (
           <div className="flex flex-col gap-3">
+            <p role="status">
+              The Page or Layout changed. Discard this review and rescan.
+            </p>
+            <Button onClick={() => void discardForRescan()}>
+              Discard review and rescan
+            </Button>
+          </div>
+        ) : reviewing ? (
+          <div className="flex flex-col gap-3" inert={confirming}>
             <p role="status" className="text-sm">
               {matches.pending ? "Matching the cells…" : "Check each cell."}
             </p>
@@ -366,7 +769,7 @@ export function ScanPageFlow({
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={matches.pending || replace.isPending}
-                onClick={confirm}
+                onClick={() => void confirm()}
               >
                 {replace.isPending ? "Saving…" : "Confirm"}
               </Button>

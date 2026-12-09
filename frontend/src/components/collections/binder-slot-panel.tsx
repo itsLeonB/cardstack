@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   useClearBinderSlot,
@@ -12,6 +13,12 @@ import { Input } from "@/components/ui/input"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import type { SlotRef } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
+import { useSession } from "@/lib/session"
+import {
+  assertPageReviewReady,
+  PageReviewBlockedError,
+  withPageReviewLock,
+} from "@/lib/page-review-store"
 import {
   useInfiniteCardResultsProps,
   useInfiniteCatalogCards,
@@ -50,6 +57,8 @@ export function SlotPanel({
   collectionId,
   at,
   slot,
+  revision,
+  writeGeneration,
   onClose,
   onMove,
 }: {
@@ -57,13 +66,21 @@ export function SlotPanel({
   /** Where the Slot sits, which the write addresses. */
   at: SlotRef
   slot: BinderSlot
+  revision?: string
+  writeGeneration?: string
   /** Closes the panel, after a write succeeds or from the Close button. */
   onClose: () => void
   /** Picks this Slot as the source of a move; the binder view takes over from there. */
-  onMove: () => void
+  onMove: (
+    revision: string | undefined,
+    writeGeneration: string | undefined
+  ) => void
 }) {
   const queryClient = useQueryClient()
+  const { user } = useSession()
   const [searching, setSearching] = useState(false)
+  const [selectedRevision] = useState(revision)
+  const [selectedWriteGeneration] = useState(writeGeneration)
   const [error, setError] = useState<string | null>(null)
   const placeMutation = usePlaceBinderCard()
   const clearMutation = useClearBinderSlot()
@@ -83,25 +100,49 @@ export function SlotPanel({
 
   // A refused write stays inline so the Slot can be tried again; an accepted
   // one refreshes every query it changed.
-  function settle(fallback: string) {
-    return {
-      onSuccess: (response: Written) => {
+  function writeSlot(write: () => Promise<Written>, fallback: string) {
+    const save = async () => {
+      if (user) {
+        try {
+          await assertPageReviewReady(
+            { userId: user.id, collectionId },
+            selectedRevision,
+            false,
+            { page: at.page, generation: selectedWriteGeneration }
+          )
+        } catch (reason) {
+          refreshAfterSlotWrite(queryClient, collectionId)
+          onClose()
+          throw reason
+        }
+      }
+      return write()
+    }
+    void (
+      navigator.locks && user
+        ? withPageReviewLock({ userId: user.id, collectionId }, save)
+        : save()
+    )
+      .then((response) => {
         if (response.status !== 200) {
           setError(errorDetail(response, fallback) ?? null)
           return
         }
         refreshAfterSlotWrite(queryClient, collectionId)
         onClose()
-      },
-      onError: () => setError(NETWORK_ERROR),
-    }
+      })
+      .catch((reason: Error) => {
+        if (reason instanceof PageReviewBlockedError)
+          toast.error(reason.message)
+        else setError(NETWORK_ERROR)
+      })
   }
 
   function placeCard(cardId: string) {
     setError(null)
-    placeMutation.mutate(
-      { ...target, data: { cardId } },
-      settle("Could not place this Card.")
+    writeSlot(
+      () => placeMutation.mutateAsync({ ...target, data: { cardId } }),
+      "Could not place this Card."
     )
   }
 
@@ -110,13 +151,16 @@ export function SlotPanel({
     if (action === "place" || action === "replace") {
       setSearching(true)
     } else if (action === "move") {
-      onMove()
+      onMove(selectedRevision, selectedWriteGeneration)
     } else if (action === "clear") {
-      clearMutation.mutate(target, settle("Could not clear this Slot."))
+      writeSlot(
+        () => clearMutation.mutateAsync(target),
+        "Could not clear this Slot."
+      )
     } else {
-      markMutation.mutate(
-        target,
-        settle("Could not mark this Slot Unidentified.")
+      writeSlot(
+        () => markMutation.mutateAsync(target),
+        "Could not mark this Slot Unidentified."
       )
     }
   }

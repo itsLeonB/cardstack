@@ -1,5 +1,10 @@
 import { vi } from "vitest"
-import type { CardSummary, InventoryItem } from "@/generated/models"
+import type {
+  BinderPageSlotBody,
+  BinderLayout,
+  CardSummary,
+  InventoryItem,
+} from "@/generated/models"
 import type { SlotRef } from "@/lib/binder"
 
 // An in-memory binder behind a faked `fetch`, for tests of the binder views.
@@ -43,6 +48,12 @@ export interface RequestBody {
   columns?: number
   leafCount?: number
   leaf?: number
+  page?: number
+  reserveLastPage?: boolean
+  operationId?: string
+  expectedVersion?: string
+  expectedLeafCount?: number
+  slots?: BinderPageSlotBody[] | null
   placement?: string
   cardId?: string
   from?: SlotRef
@@ -68,6 +79,8 @@ export interface FakeBinder {
   /** What the Collection's entries list answers with. */
   entries: InventoryItem[]
   requests: { method: string; path: string; body?: RequestBody }[]
+  pageInsertions: Record<string, { body: RequestBody; layout: BinderLayout }>
+  pageIds: string[]
 }
 
 export function fakeBinder(overrides: Partial<FakeBinder> = {}): FakeBinder {
@@ -81,6 +94,11 @@ export function fakeBinder(overrides: Partial<FakeBinder> = {}): FakeBinder {
     catalog: [],
     entries: [],
     requests: [],
+    pageInsertions: {},
+    pageIds: Array.from(
+      { length: (overrides.leafCount ?? 10) * 2 },
+      (_, index) => `page-${index + 1}`
+    ),
     ...overrides,
   }
 }
@@ -113,6 +131,7 @@ export function pageBody(b: FakeBinder, page: number) {
   }
   const filled = allFilled(b)
   return {
+    version: `${(b.pageIds[page - 1] ??= crypto.randomUUID())}:${b.rows}:${b.columns}`,
     page,
     leaf: Math.ceil(page / 2),
     side: page % 2 === 1 ? "front" : "back",
@@ -186,6 +205,13 @@ function moveSlot(b: FakeBinder, body: RequestBody | undefined): Response {
 // A Leaf change renumbers the Pages from `from` on, so the Slots and the
 // positions the entries list shows move with them.
 function shiftPages(b: FakeBinder, from: number, delta: number) {
+  if (delta > 0)
+    b.pageIds.splice(
+      from - 1,
+      0,
+      ...Array.from({ length: delta }, () => crypto.randomUUID())
+    )
+  else b.pageIds.splice(from + delta - 1, -delta)
   const moved: FakeBinder["filled"] = {}
   for (const [page, slots] of Object.entries(b.filled)) {
     const n = Number(page)
@@ -231,6 +257,41 @@ function respond(
       data: b.catalog,
       meta: { total: b.catalog.length, page: 1, limit: 60 },
     })
+  }
+  if (method === "POST" && path.endsWith("/binder/pages")) {
+    if (!body?.operationId || !body.expectedLeafCount)
+      return json(400, {
+        detail: "Operation and expected capacity are required",
+      })
+    const recorded = b.pageInsertions[body.operationId]
+    if (recorded) {
+      if (JSON.stringify(recorded.body) !== JSON.stringify(body))
+        return json(409, {
+          code: "binder_page_insertion_conflict",
+          detail: "Operation body changed",
+        })
+      return json(201, { data: recorded.layout })
+    }
+    if (body.expectedLeafCount !== b.leafCount)
+      return json(409, {
+        code: "binder_capacity_changed",
+        detail: "Binder capacity changed",
+      })
+    if (b.writeError)
+      return json(b.writeError.status, { detail: b.writeError.detail })
+    const at = (body?.page ?? 1) + (body?.placement === "after" ? 1 : 0)
+    const last = b.leafCount * 2
+    if (
+      at > last ||
+      body?.reserveLastPage ||
+      Object.keys(b.filled[last] ?? {}).length > 0
+    )
+      b.leafCount += 1
+    shiftPages(b, at, 1)
+    b.pageIds.length = b.leafCount * 2
+    const layout = layoutOf(b)
+    b.pageInsertions[body.operationId] = { body, layout }
+    return json(201, { data: layout })
   }
   if (method === "POST" && path.endsWith("/binder/leaves")) {
     const leaf = body?.leaf ?? 1

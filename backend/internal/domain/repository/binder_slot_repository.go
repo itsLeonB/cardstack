@@ -35,6 +35,10 @@ type BinderSlotRepository interface {
 	// ListAllOccupiedSlots returns every occupied Slot of one Collection, Unidentified
 	// ones included, with their Leaves loaded so each Slot's Page can be computed.
 	ListAllOccupiedSlots(ctx context.Context, collectionID uuid.UUID) ([]entity.BinderSlot, error)
+	// ListSlotsFromPage returns occupied Slots at or after the boundary, with Leaves loaded.
+	ListSlotsFromPage(ctx context.Context, collectionID uuid.UUID, boundary int) ([]entity.BinderSlot, error)
+	// MoveSlotsOnPage moves one Page in a single write; the destination must be empty.
+	MoveSlotsOnPage(ctx context.Context, collectionID, leafID uuid.UUID, side string, destinationLeafID uuid.UUID, destinationSide string) error
 	// ListSlotsAt returns the occupied Slots among addresses, so a write loads the
 	// Slots it touches and no others. An empty address has no row and is absent.
 	ListSlotsAt(ctx context.Context, collectionID uuid.UUID, addresses []BinderSlotAddress) ([]entity.BinderSlot, error)
@@ -188,6 +192,44 @@ func (r *binderSlotRepository) ListAllOccupiedSlots(ctx context.Context, collect
 		Model:            entity.BinderSlot{CollectionID: collectionID},
 		PreloadRelations: []string{"Leaf"},
 	})
+}
+
+func (r *binderSlotRepository) ListSlotsFromPage(ctx context.Context, collectionID uuid.UUID, boundary int) ([]entity.BinderSlot, error) {
+	if collectionID == uuid.Nil || boundary < 1 {
+		return nil, nil
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The boundary spans a Leaf position and a face; Specification matches equality only.
+	position := (boundary + 1) / 2
+	later := db.Model(&entity.BinderLeaf{}).Select("id").Where("collection_id = ? AND position > ?", collectionID, position)
+	current := db.Model(&entity.BinderLeaf{}).Select("id").Where("collection_id = ? AND position = ?", collectionID, position)
+	query := db.Preload("Leaf").Where("collection_id = ?", collectionID)
+	if boundary%2 == 1 {
+		query = query.Where("leaf_id IN (?) OR leaf_id IN (?)", later, current)
+	} else {
+		query = query.Where("leaf_id IN (?) OR (leaf_id IN (?) AND side = ?)", later, current, "back")
+	}
+	var slots []entity.BinderSlot
+	if err := query.Find(&slots).Error; err != nil {
+		return nil, ungerr.Wrap(err, "listing Slots from a Page")
+	}
+	return slots, nil
+}
+
+func (r *binderSlotRepository) MoveSlotsOnPage(ctx context.Context, collectionID, leafID uuid.UUID, side string, destinationLeafID uuid.UUID, destinationSide string) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	if err := db.Model(&entity.BinderSlot{}).
+		Where("collection_id = ? AND leaf_id = ? AND side = ?", collectionID, leafID, side).
+		Updates(map[string]any{"leaf_id": destinationLeafID, "side": destinationSide}).Error; err != nil {
+		return ungerr.Wrap(err, "moving Slots to the next Page")
+	}
+	return nil
 }
 
 func (r *binderSlotRepository) ListSlotsAt(ctx context.Context, collectionID uuid.UUID, addresses []BinderSlotAddress) ([]entity.BinderSlot, error) {

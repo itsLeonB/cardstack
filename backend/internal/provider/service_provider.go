@@ -169,6 +169,7 @@ func ProvideBinderService(ds *DataSources, images mapper.ImageHost) service.Bind
 			catalogrepository.NewBinderSlotRepository(crud.NewRepository[entity.BinderSlot](ds.Gorm)),
 			images,
 		),
+		crud.NewRepository[entity.BinderPageInsertion](ds.Gorm),
 	)
 }
 
@@ -183,6 +184,7 @@ func ProvideBinderSlotService(ds *DataSources) service.BinderSlotService {
 		catalogrepository.NewBinderSlotRepository(crud.NewRepository[entity.BinderSlot](ds.Gorm)),
 		crud.NewRepository[entity.InventoryEntry](ds.Gorm),
 		service.NewCardLookup(catalogrepository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm))),
+		crud.NewRepository[entity.BinderPageConfirmation](ds.Gorm),
 	)
 }
 

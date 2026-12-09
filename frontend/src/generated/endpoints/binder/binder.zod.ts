@@ -121,6 +121,36 @@ export const RemoveBinderLeafResponse = zod.object({
 })
 
 /**
+ * @summary Insert an empty Page, shifting later contents without changing quantities and appending a paired Leaf only when needed
+ */
+export const AddBinderPageParams = zod.object({
+  "id": zod.string().describe('Collection ID')
+})
+
+export const addBinderPageBodyExpectedLeafCountMax = 100;
+
+export const addBinderPageBodyPageMax = 200;
+
+
+
+export const AddBinderPageBody = zod.object({
+  "expectedLeafCount": zod.int().min(1).max(addBinderPageBodyExpectedLeafCountMax).describe('Leaf count the client used when planning the insertion.'),
+  "operationId": zod.uuid().describe('Reuse this ID only for retries of the same insertion.'),
+  "page": zod.int().min(1).max(addBinderPageBodyPageMax).describe('Page the empty Page goes beside.'),
+  "placement": zod.enum(['before', 'after']).describe('Insert before or after the selected Page.'),
+  "reserveLastPage": zod.boolean().optional().describe('Keep space for a pending review on the final Page, even if it has no saved contents.')
+})
+
+export const AddBinderPageResponse = zod.object({
+  "data": zod.object({
+  "capacity": zod.int().describe('Number of Slots in the binder.'),
+  "columns": zod.int().describe('Columns of Slots on each Page.'),
+  "leafCount": zod.int().describe('Number of Leaves; each Leaf has a front and a back Page.'),
+  "rows": zod.int().describe('Rows of Slots on each Page.')
+})
+})
+
+/**
  * @summary Read one Page of a binder with its Slots in grid order
  */
 
@@ -130,6 +160,9 @@ export const GetBinderPageParams = zod.object({
   "id": zod.string().describe('Collection ID'),
   "page": zod.int().min(1).describe('Page number in turning order, counted from 1.')
 })
+
+
+
 
 export const GetBinderPageResponse = zod.object({
   "data": zod.object({
@@ -169,7 +202,8 @@ export const GetBinderPageResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 })
 })
 
@@ -189,6 +223,8 @@ export const replaceBinderPageBodySlotsMax = 36;
 
 
 export const ReplaceBinderPageBody = zod.object({
+  "expectedVersion": zod.string().optional().describe('Page version read before review. Required with operationId; a changed Page or grid returns 409 binder_page_changed without writing Slots.'),
+  "operationId": zod.string().optional().describe('Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed.'),
   "slots": zod.array(zod.object({
   "cardId": zod.string().optional().describe('The Card, read only when state is card. An id the server does not know is stored as unidentified and reported for that Slot.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds the Card in cardId; unidentified: holds a card not yet identified.')
@@ -208,6 +244,33 @@ export const ReplaceBinderPageResponse = zod.object({
 })
 
 /**
+ * @summary Return the original Confirm result if saved, or record a terminal cancellation that refuses a late PUT
+ */
+
+
+
+export const ResolveBinderPageConfirmationParams = zod.object({
+  "id": zod.string().describe('Collection ID'),
+  "page": zod.int().min(1).describe('Page number of the Confirm attempt.'),
+  "operationId": zod.string().describe('UUID of the Confirm attempt to resolve.')
+})
+
+export const ResolveBinderPageConfirmationResponse = zod.object({
+  "data": zod.object({
+  "outcome": zod.enum(['saved', 'not-saved']).describe('The terminal server-recorded outcome of this Confirm attempt.'),
+  "result": zod.object({
+  "slots": zod.array(zod.object({
+  "cardId": zod.string().optional().describe('The Card stored in the Slot, set only when State is card.'),
+  "column": zod.int().describe('Column of the Slot on its Page, from 1.'),
+  "reason": zod.string().optional().describe('Why the Slot was stored differently from the request: unknown_card when the Card id is not known.'),
+  "row": zod.int().describe('Row of the Slot on its Page, from 1.'),
+  "state": zod.enum(['empty', 'card', 'unidentified']).describe('The state the Slot was stored in.')
+})).nullable().describe('What each Slot of the Page holds after the replace, in grid order.')
+}).optional().describe('The original saved result, present only when outcome is saved.')
+})
+})
+
+/**
  * @summary Empty a Slot, removing its Card or Unidentified mark; returns the Page
  */
 
@@ -221,6 +284,9 @@ export const ClearBinderSlotParams = zod.object({
   "row": zod.int().min(1).describe('Row of the Slot on its Page, counted from 1.'),
   "column": zod.int().min(1).describe('Column of the Slot on its Page, counted from 1.')
 })
+
+
+
 
 export const ClearBinderSlotResponse = zod.object({
   "data": zod.object({
@@ -260,7 +326,8 @@ export const ClearBinderSlotResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 })
 })
 
@@ -282,6 +349,9 @@ export const PlaceBinderCardParams = zod.object({
 export const PlaceBinderCardBody = zod.object({
   "cardId": zod.string().describe('The Card to place in the Slot. A Slot that held a Card gives it up; an Unidentified Slot stops being Unidentified.')
 })
+
+
+
 
 export const PlaceBinderCardResponse = zod.object({
   "data": zod.object({
@@ -321,7 +391,8 @@ export const PlaceBinderCardResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 })
 })
 
@@ -339,6 +410,9 @@ export const MarkBinderSlotUnidentifiedParams = zod.object({
   "row": zod.int().min(1).describe('Row of the Slot on its Page, counted from 1.'),
   "column": zod.int().min(1).describe('Column of the Slot on its Page, counted from 1.')
 })
+
+
+
 
 export const MarkBinderSlotUnidentifiedResponse = zod.object({
   "data": zod.object({
@@ -378,7 +452,8 @@ export const MarkBinderSlotUnidentifiedResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 })
 })
 
@@ -440,6 +515,10 @@ export const MoveBinderSlotBody = zod.object({
 }).describe('The Slot to move the card to. If it holds a card, the two cards swap.')
 })
 
+
+
+
+
 export const MoveBinderSlotResponse = zod.object({
   "data": zod.object({
   "from": zod.object({
@@ -479,7 +558,8 @@ export const MoveBinderSlotResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 }).describe('The Page the card left, read after the move.'),
   "to": zod.object({
   "cardTotal": zod.int().describe('Slots holding a Card plus Unidentified Slots, across the whole binder.'),
@@ -518,7 +598,8 @@ export const MoveBinderSlotResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 }).describe('The Page the card went to, read after the move.')
 })
 })

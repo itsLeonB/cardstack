@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   act,
   cleanup,
@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import {
   Outlet,
   RouterProvider,
@@ -30,6 +31,11 @@ vi.mock("@/lib/session", () => ({
     isLoading: false,
   }),
 }))
+
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory())
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange)
+})
 
 afterEach(() => {
   cleanup()
@@ -187,7 +193,11 @@ describe("Collection page", () => {
     )
     await screen.findByRole("button", { name: "Page 1 · row 1 · col 1" })
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Leaf before" }))
+    const leafAction = await screen.findByRole("button", {
+      name: "Add Leaf before",
+    })
+    await waitFor(() => expect(leafAction.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(leafAction)
 
     expect(
       await screen.findByRole("button", { name: "Page 3 · row 1 · col 1" })
@@ -216,7 +226,11 @@ describe("Collection page", () => {
     )
     await screen.findByRole("button", { name: "Page 3 · row 1 · col 1" })
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
+    const leafAction = await screen.findByRole("button", {
+      name: "Remove Leaf",
+    })
+    await waitFor(() => expect(leafAction.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(leafAction)
 
     expect(
       await screen.findByRole("button", { name: "Page 1 · row 1 · col 1" })

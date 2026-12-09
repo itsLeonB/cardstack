@@ -1,13 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
+import { discardMismatchedReviews } from "./page-review-leaf"
+import { planPageReviewShift } from "./page-review-shift"
+import type { PageReviewShift, LeafChange } from "./page-review-shift"
 import {
-  applyLeafChange,
-  discardMismatchedReviews,
-  planPageReviewShift,
-} from "./page-review-leaf"
-import type { PageReviewShift } from "./page-review-leaf"
-import { listPageReviews, savePageReview } from "./page-review-store"
+  listPageReviews,
+  loadPageReview,
+  loadPageReviewWriteGeneration,
+  cleanupPageReview,
+  preparePageReviewConfirmation,
+  shiftLeafReviews,
+  savePageReview,
+  savePageInsertion,
+  recoverPageInsertion,
+  loadLeafChange,
+  saveLeafChange,
+  setLeafChangeOutcome,
+  loadPageReviewRevision,
+  assertPageReviewReady,
+} from "./page-review-store"
 import type { PendingPageReview } from "./page-review-store"
 import type { Corners } from "./page-cut"
 
@@ -32,6 +44,21 @@ const review = (
 
 // The Pages left after a plan, the way the applier runs it: discards first,
 // then renames in order, where each target must be free when it is written.
+async function committedLeafChange(
+  scope: { userId: string; collectionId: string },
+  change: LeafChange
+) {
+  const journal = {
+    ...scope,
+    page: -2 as const,
+    operationId: crypto.randomUUID(),
+    change,
+    outcome: "committed" as const,
+  }
+  await saveLeafChange(journal)
+  return journal
+}
+
 function applyPlan(pages: number[], plan: PageReviewShift): number[] {
   const taken = new Set(pages.filter((page) => !plan.discard.includes(page)))
   for (const { from, to } of plan.renames) {
@@ -79,7 +106,7 @@ beforeEach(() => {
   vi.stubGlobal("IDBKeyRange", IDBKeyRange)
 })
 
-describe("applyLeafChange", () => {
+describe("shiftLeafReviews", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
 
   it("moves this user's and this binder's reviews and returns the discarded Pages", async () => {
@@ -88,7 +115,9 @@ describe("applyLeafChange", () => {
     await savePageReview(review(3, { userId: "user-2" }))
     await savePageReview(review(3, { collectionId: "col-2" }))
 
-    const discarded = await applyLeafChange(scope, { kind: "remove", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "remove", leaf: 2 })
+    )
 
     expect(discarded).toEqual([3, 4])
     expect(
@@ -102,10 +131,45 @@ describe("applyLeafChange", () => {
     ).toEqual([3])
   })
 
+  it("rolls back every draft field and position when a later destination write fails", async () => {
+    const earlier = { ...review(1), reviewId: "earlier", photo: photo() }
+    const later = { ...review(3), reviewId: "later", photo: photo() }
+    later.cells[1]!.mark = "unidentified"
+    await savePageReview(earlier)
+    await savePageReview(later)
+    const before = await listPageReviews("user-1", "col-1")
+    const put = IDBObjectStore.prototype.put
+    const failure = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore, value, key) {
+        const request = put.call(this, value, key)
+        if (value.page === -1)
+          request.addEventListener("success", () => this.transaction.abort(), {
+            once: true,
+          })
+        return request
+      })
+    try {
+      await expect(
+        shiftLeafReviews(
+          await committedLeafChange(scope, { kind: "add", leaf: 2 })
+        )
+      ).rejects.toBeDefined()
+    } finally {
+      failure.mockRestore()
+    }
+    expect(await listPageReviews("user-1", "col-1")).toEqual(before)
+    expect(
+      await (await listPageReviews("user-1", "col-1"))[1]?.photo?.text()
+    ).toBe("cell")
+  })
+
   it("shifts a review after an added Leaf to its new Page", async () => {
     await savePageReview(review(5))
 
-    const discarded = await applyLeafChange(scope, { kind: "add", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "add", leaf: 2 })
+    )
 
     expect(discarded).toEqual([])
     const [moved] = await listPageReviews("user-1", "col-1")
@@ -114,11 +178,234 @@ describe("applyLeafChange", () => {
   })
 })
 
+describe("Leaf change journal", () => {
+  const scope = { userId: "user-1", collectionId: "col-1" }
+  const prepared = {
+    ...scope,
+    page: -2 as const,
+    operationId: "leaf-change",
+    change: { kind: "remove" as const, leaf: 2 },
+    outcome: "prepared" as const,
+  }
+
+  it("rolls back all drafts, revision and journal, then commits exactly once with the latest autosave", async () => {
+    const completed = {
+      ...review(1),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(completed)
+    await cleanupPageReview(completed)
+    const earlier = {
+      ...review(1),
+      reviewId: "early",
+      writeGeneration: await loadPageReviewWriteGeneration(completed),
+      photo: photo(),
+      corners: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 1, y: 1 },
+        { x: 0, y: 1 },
+      ] satisfies Corners,
+    }
+    const removed = { ...review(3), reviewId: "removed", photo: photo() }
+    const later = { ...review(5), reviewId: "late", photo: photo() }
+    await savePageReview(earlier)
+    await savePageReview(removed)
+    await savePageReview(later)
+    later.cells[0]!.match = { status: "loading" }
+    later.cells[1]!.mark = "unidentified"
+    await savePageReview(later)
+    const before = await listPageReviews("user-1", "col-1")
+    await saveLeafChange(prepared)
+    await expect(savePageReview(later)).rejects.toThrow()
+    await expect(
+      assertPageReviewReady(scope, undefined, true)
+    ).rejects.toThrow()
+    await setLeafChangeOutcome(prepared, "unknown")
+    const committed = (await setLeafChangeOutcome(prepared, "committed"))!
+    const put = IDBObjectStore.prototype.put
+    const failure = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore, value, key) {
+        const request = put.call(this, value, key)
+        if (value.page === -1)
+          request.addEventListener("success", () => this.transaction.abort(), {
+            once: true,
+          })
+        return request
+      })
+    try {
+      await expect(shiftLeafReviews(committed)).rejects.toBeDefined()
+    } finally {
+      failure.mockRestore()
+    }
+    expect(await listPageReviews("user-1", "col-1")).toEqual(before)
+    expect(await loadPageReviewRevision(scope)).toBeUndefined()
+    expect(await loadLeafChange(scope)).toEqual(committed)
+    expect(await shiftLeafReviews(committed)).toEqual([3])
+    expect(await loadLeafChange(scope)).toBeUndefined()
+    expect(await loadPageReviewRevision(scope)).toBe("leaf-change")
+    expect(await listPageReviews("user-1", "col-1")).toEqual([
+      { ...earlier, revision: "leaf-change", writeGeneration: undefined },
+      { ...later, page: 3, revision: "leaf-change" },
+    ])
+    const shifted = (await loadPageReview(earlier))!
+    await savePageReview(shifted)
+    await expect(savePageReview(earlier)).rejects.toThrow()
+    await expect(savePageReview(later)).rejects.toThrow()
+    await expect(assertPageReviewReady(scope)).rejects.toThrow()
+    await expect(
+      assertPageReviewReady(scope, "leaf-change")
+    ).resolves.toBeUndefined()
+    await shiftLeafReviews(committed)
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([1, 3])
+    expect(
+      await (await listPageReviews("user-1", "col-1"))[1]?.photo?.text()
+    ).toBe("cell")
+    const next = { ...prepared, operationId: "new-owner" }
+    await saveLeafChange(next, "leaf-change")
+    await expect(shiftLeafReviews(committed)).rejects.toBeDefined()
+    expect(await setLeafChangeOutcome(committed, "refused")).toEqual(next)
+    expect(await loadLeafChange(scope)).toEqual(next)
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([1, 3])
+  })
+
+  it("clears a pre-request record without changing positions, but never guesses an unknown outcome", async () => {
+    await savePageReview(review(5))
+    await saveLeafChange(prepared)
+    await shiftLeafReviews(prepared)
+    expect(await loadLeafChange(scope)).toBeUndefined()
+    expect(await loadPageReviewRevision(scope)).toBeUndefined()
+    await saveLeafChange(prepared)
+    const unknown = (await setLeafChangeOutcome(prepared, "unknown"))!
+    await expect(shiftLeafReviews(prepared)).rejects.toBeDefined()
+    expect(await setLeafChangeOutcome(prepared, "prepared")).toEqual(unknown)
+    await expect(shiftLeafReviews(unknown)).rejects.toBeDefined()
+    expect(await loadLeafChange(scope)).toEqual(unknown)
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([5])
+    const refused = (await setLeafChangeOutcome(unknown, "refused"))!
+    await shiftLeafReviews(refused)
+    expect(await loadLeafChange(scope)).toBeUndefined()
+    expect(await loadPageReviewRevision(scope)).toBeUndefined()
+  })
+})
+
+describe("recoverPageInsertion", () => {
+  it("keeps adjacent reviews distinct, with their progress and photos, without touching another owner or binder", async () => {
+    const scope = { userId: "user-1", collectionId: "col-1" }
+    const earlier = review(1)
+    const pending = review(2)
+    pending.cells[0]!.match = { status: "loading" }
+    pending.cells[1]!.mark = "unidentified"
+    const later = review(3)
+    later.photo = photo()
+    await savePageReview(earlier)
+    await savePageReview(pending)
+    await savePageReview(later)
+    await savePageReview(review(2, { userId: "user-2" }))
+    await savePageReview(review(2, { collectionId: "col-2" }))
+
+    const insertion = {
+      ...scope,
+      page: 0 as const,
+      boundary: 2,
+      operationId: "shift",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(insertion)
+    await recoverPageInsertion(insertion, "added")
+
+    const moved = await listPageReviews("user-1", "col-1")
+    expect(
+      moved.map((r) => ({
+        page: r.page,
+        cells: r.cells.map((c) => ({ match: c.match, mark: c.mark })),
+      }))
+    ).toEqual([
+      {
+        page: 1,
+        cells: [
+          { match: { status: "failed" }, mark: "empty" },
+          { match: { status: "failed" }, mark: "empty" },
+        ],
+      },
+      {
+        page: 3,
+        cells: [
+          { match: { status: "loading" }, mark: "empty" },
+          { match: { status: "failed" }, mark: "unidentified" },
+        ],
+      },
+      {
+        page: 4,
+        cells: [
+          { match: { status: "failed" }, mark: "empty" },
+          { match: { status: "failed" }, mark: "empty" },
+        ],
+      },
+    ])
+    expect(await moved[2]?.photo?.text()).toBe("cell")
+    expect(
+      (await listPageReviews("user-2", "col-1")).map((r) => r.page)
+    ).toEqual([2])
+    expect(
+      (await listPageReviews("user-1", "col-2")).map((r) => r.page)
+    ).toEqual([2])
+  })
+})
+
 describe("discardMismatchedReviews", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
 
+  it.each(["replacement", "saving", "confirmed", "revision", "generation"])(
+    "preserves a %s row written after the Layout cleanup lists reviews",
+    async (changed) => {
+      const original = { ...review(1), reviewId: "listed" }
+      await savePageReview(original)
+      const current: PendingPageReview = { ...original }
+      if (changed === "replacement") current.reviewId = "replacement"
+      if (changed === "saving" || changed === "confirmed")
+        current.confirmation = changed
+      if (changed === "revision") current.revision = "new-revision"
+      if (changed === "generation") current.writeGeneration = "new-generation"
+      const getAll = IDBObjectStore.prototype.getAll
+      const race = vi
+        .spyOn(IDBObjectStore.prototype, "getAll")
+        .mockImplementationOnce(function (this: IDBObjectStore, range) {
+          const request = getAll.call(this, range)
+          request.addEventListener(
+            "success",
+            () => {
+              this.transaction.db
+                .transaction("reviews", "readwrite")
+                .objectStore("reviews")
+                .put(current)
+            },
+            { once: true }
+          )
+          return request
+        })
+      try {
+        expect(
+          await discardMismatchedReviews(scope, { rows: 1, columns: 3 })
+        ).toEqual([])
+      } finally {
+        race.mockRestore()
+      }
+      expect(await loadPageReview(original)).toEqual(current)
+    }
+  )
+
   it("discards this binder's reviews whose cell count is not rows x columns", async () => {
-    await savePageReview(review(1, { cells: 2 }))
+    const old = { ...review(1, { cells: 2 }), reviewId: "retired" }
+    await savePageReview(old)
     await savePageReview(review(2, { cells: 3 }))
     await savePageReview(review(3, { cells: 2, userId: "user-2" }))
 
@@ -129,16 +416,21 @@ describe("discardMismatchedReviews", () => {
     })
 
     expect(discarded).toEqual([1])
+    await expect(savePageReview(old)).rejects.toThrow(/moved|recovery/)
+    const fresh = { ...review(1, { cells: 3 }), reviewId: "fresh" }
+    await savePageReview(fresh)
+    await preparePageReviewConfirmation(fresh, "fresh-attempt")
+    expect((await loadPageReview(fresh))?.confirmation).toBe("saving")
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
-    ).toEqual([2])
+    ).toEqual([1, 2])
     expect(
       (await listPageReviews("user-2", "col-1")).map((r) => r.page)
     ).toEqual([3])
   })
 })
 
-describe("applyLeafChange keeps the Page photo with its review", () => {
+describe("shiftLeafReviews keeps the Page photo with its review", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
   const corners: Corners = [
     { x: 0.1, y: 0.1 },
@@ -170,7 +462,9 @@ describe("applyLeafChange keeps the Page photo with its review", () => {
     await savePageReview(withPhoto(3))
     await savePageReview(withPhoto(4))
 
-    const discarded = await applyLeafChange(scope, { kind: "add", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "add", leaf: 2 })
+    )
 
     expect(discarded).toEqual([])
     expect(await reviewsLeft()).toEqual([
@@ -185,7 +479,9 @@ describe("applyLeafChange keeps the Page photo with its review", () => {
       await savePageReview(withPhoto(page))
     }
 
-    const discarded = await applyLeafChange(scope, { kind: "remove", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "remove", leaf: 2 })
+    )
 
     expect(discarded).toEqual([3, 4])
     expect(await reviewsLeft()).toEqual([

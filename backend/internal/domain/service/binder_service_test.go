@@ -47,8 +47,8 @@ func newBinderFixture(t *testing.T) binderFixture {
 	transactor := mocks.NewMockTransactor(t)
 	transactor.EXPECT().WithinTransaction(f.ctx, mock.Anything).
 		RunAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }).Maybe()
-	f.svc = NewBinderService(transactor, f.collections, f.layouts, f.leaves, f.slots, f.entries, f.pages)
-	f.slot = NewBinderSlotService(transactor, f.collections, f.layouts, f.leaves, f.slots, f.entries, NewCardLookup(f.cards))
+	f.svc = NewBinderService(transactor, f.collections, f.layouts, f.leaves, f.slots, f.entries, f.pages, mocks.NewMockRepository[entity.BinderPageInsertion](t))
+	f.slot = NewBinderSlotService(transactor, f.collections, f.layouts, f.leaves, f.slots, f.entries, NewCardLookup(f.cards), mocks.NewMockRepository[entity.BinderPageConfirmation](t))
 	return f
 }
 

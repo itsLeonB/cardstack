@@ -774,6 +774,66 @@ func (_c *MockBinderSlotRepository_ListSlotsAt_Call) RunAndReturn(run func(conte
 	return _c
 }
 
+// ListSlotsFromPage provides a mock function with given fields: ctx, collectionID, boundary
+func (_m *MockBinderSlotRepository) ListSlotsFromPage(ctx context.Context, collectionID uuid.UUID, boundary int) ([]entity.BinderSlot, error) {
+	ret := _m.Called(ctx, collectionID, boundary)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListSlotsFromPage")
+	}
+
+	var r0 []entity.BinderSlot
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, int) ([]entity.BinderSlot, error)); ok {
+		return rf(ctx, collectionID, boundary)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, int) []entity.BinderSlot); ok {
+		r0 = rf(ctx, collectionID, boundary)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.BinderSlot)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, int) error); ok {
+		r1 = rf(ctx, collectionID, boundary)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockBinderSlotRepository_ListSlotsFromPage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListSlotsFromPage'
+type MockBinderSlotRepository_ListSlotsFromPage_Call struct {
+	*mock.Call
+}
+
+// ListSlotsFromPage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - collectionID uuid.UUID
+//   - boundary int
+func (_e *MockBinderSlotRepository_Expecter) ListSlotsFromPage(ctx interface{}, collectionID interface{}, boundary interface{}) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	return &MockBinderSlotRepository_ListSlotsFromPage_Call{Call: _e.mock.On("ListSlotsFromPage", ctx, collectionID, boundary)}
+}
+
+func (_c *MockBinderSlotRepository_ListSlotsFromPage_Call) Run(run func(ctx context.Context, collectionID uuid.UUID, boundary int)) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_ListSlotsFromPage_Call) Return(_a0 []entity.BinderSlot, _a1 error) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_ListSlotsFromPage_Call) RunAndReturn(run func(context.Context, uuid.UUID, int) ([]entity.BinderSlot, error)) *MockBinderSlotRepository_ListSlotsFromPage_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListSlotsOnPage provides a mock function with given fields: ctx, leafID, side, includeUnpublished
 func (_m *MockBinderSlotRepository) ListSlotsOnPage(ctx context.Context, leafID uuid.UUID, side string, includeUnpublished bool) ([]entity.BinderSlot, error) {
 	ret := _m.Called(ctx, leafID, side, includeUnpublished)
@@ -831,6 +891,57 @@ func (_c *MockBinderSlotRepository_ListSlotsOnPage_Call) Return(_a0 []entity.Bin
 }
 
 func (_c *MockBinderSlotRepository_ListSlotsOnPage_Call) RunAndReturn(run func(context.Context, uuid.UUID, string, bool) ([]entity.BinderSlot, error)) *MockBinderSlotRepository_ListSlotsOnPage_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// MoveSlotsOnPage provides a mock function with given fields: ctx, collectionID, leafID, side, destinationLeafID, destinationSide
+func (_m *MockBinderSlotRepository) MoveSlotsOnPage(ctx context.Context, collectionID uuid.UUID, leafID uuid.UUID, side string, destinationLeafID uuid.UUID, destinationSide string) error {
+	ret := _m.Called(ctx, collectionID, leafID, side, destinationLeafID, destinationSide)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MoveSlotsOnPage")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string, uuid.UUID, string) error); ok {
+		r0 = rf(ctx, collectionID, leafID, side, destinationLeafID, destinationSide)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockBinderSlotRepository_MoveSlotsOnPage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MoveSlotsOnPage'
+type MockBinderSlotRepository_MoveSlotsOnPage_Call struct {
+	*mock.Call
+}
+
+// MoveSlotsOnPage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - collectionID uuid.UUID
+//   - leafID uuid.UUID
+//   - side string
+//   - destinationLeafID uuid.UUID
+//   - destinationSide string
+func (_e *MockBinderSlotRepository_Expecter) MoveSlotsOnPage(ctx interface{}, collectionID interface{}, leafID interface{}, side interface{}, destinationLeafID interface{}, destinationSide interface{}) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	return &MockBinderSlotRepository_MoveSlotsOnPage_Call{Call: _e.mock.On("MoveSlotsOnPage", ctx, collectionID, leafID, side, destinationLeafID, destinationSide)}
+}
+
+func (_c *MockBinderSlotRepository_MoveSlotsOnPage_Call) Run(run func(ctx context.Context, collectionID uuid.UUID, leafID uuid.UUID, side string, destinationLeafID uuid.UUID, destinationSide string)) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(uuid.UUID), args[3].(string), args[4].(uuid.UUID), args[5].(string))
+	})
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_MoveSlotsOnPage_Call) Return(_a0 error) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockBinderSlotRepository_MoveSlotsOnPage_Call) RunAndReturn(run func(context.Context, uuid.UUID, uuid.UUID, string, uuid.UUID, string) error) *MockBinderSlotRepository_MoveSlotsOnPage_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
@@ -34,6 +35,7 @@ type BinderSlotService interface {
 	// ReplacePage sets every Slot of one Page to the state requested for it. A
 	// Card the server does not know is stored Unidentified and reported as such.
 	ReplacePage(ctx context.Context, req dto.BinderPageReplace) (dto.BinderPageReplaceResult, error)
+	ResolvePageConfirmation(ctx context.Context, req dto.BinderPageConfirmationResolve) (dto.BinderPageConfirmationResult, error)
 	// PlaceCards fills the first empty Slots in Page order, one Slot per copy. It
 	// declines, rather than fails, the copies that find no empty Slot or whose
 	// Card is unknown.
@@ -47,13 +49,14 @@ type BinderSlotService interface {
 }
 
 type binderSlotService struct {
-	transactor  crud.Transactor
-	collections repository.CollectionRepository
-	layouts     repository.BinderLayoutRepository
-	leaves      repository.BinderLeafRepository
-	slots       repository.BinderSlotRepository
-	entries     crud.Repository[entity.InventoryEntry]
-	cards       CardLookup
+	transactor    crud.Transactor
+	collections   repository.CollectionRepository
+	layouts       repository.BinderLayoutRepository
+	leaves        repository.BinderLeafRepository
+	slots         repository.BinderSlotRepository
+	entries       crud.Repository[entity.InventoryEntry]
+	cards         CardLookup
+	confirmations crud.Repository[entity.BinderPageConfirmation]
 }
 
 func NewBinderSlotService(
@@ -64,15 +67,17 @@ func NewBinderSlotService(
 	slots repository.BinderSlotRepository,
 	entries crud.Repository[entity.InventoryEntry],
 	cards CardLookup,
+	confirmations crud.Repository[entity.BinderPageConfirmation],
 ) BinderSlotService {
 	return &binderSlotService{
-		transactor:  transactor,
-		collections: collections,
-		layouts:     layouts,
-		leaves:      leaves,
-		slots:       slots,
-		entries:     entries,
-		cards:       cards,
+		transactor:    transactor,
+		collections:   collections,
+		layouts:       layouts,
+		leaves:        leaves,
+		slots:         slots,
+		entries:       entries,
+		cards:         cards,
+		confirmations: confirmations,
 	}
 }
 
@@ -212,11 +217,62 @@ func (s *binderSlotService) MoveSlot(ctx context.Context, req dto.BinderSlotMove
 }
 
 func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageReplace) (dto.BinderPageReplaceResult, error) {
+	if req.OperationID != nil && *req.OperationID == uuid.Nil {
+		return dto.BinderPageReplaceResult{}, ungerr.BadRequestError("operationId must not be nil")
+	}
+	if req.OperationID != nil && req.ExpectedVersion == "" {
+		return dto.BinderPageReplaceResult{}, ungerr.BadRequestError("expectedVersion is required with operationId")
+	}
+	var hash string
+	if req.OperationID != nil {
+		var err error
+		hash, err = mapper.BinderPageConfirmationRequestHash(req)
+		if err != nil {
+			return dto.BinderPageReplaceResult{}, err
+		}
+	}
 	var result dto.BinderPageReplaceResult
 	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
-		c, layout, err := s.lockBinder(ctx, req.ProfileID, req.CollectionID)
+		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
 		if err != nil {
 			return err
+		}
+		if req.OperationID != nil {
+			receipt, err := s.findPageConfirmation(ctx, req.CollectionID, *req.OperationID)
+			if err != nil {
+				return err
+			}
+			if !receipt.IsZero() {
+				if receipt.Page != req.Page || (receipt.Saved && receipt.RequestHash != hash) {
+					return apperr.WithCode(ungerr.ConflictError("operationId already records a different Page confirmation"), apperr.CodeBinderPageConfirmationConflict)
+				}
+				if !receipt.Saved {
+					return apperr.WithCode(ungerr.ConflictError("Page confirmation was cancelled during recovery"), apperr.CodeBinderPageConfirmationCancelled)
+				}
+				outcome, err := mapper.ToBinderPageConfirmationResult(receipt)
+				if err != nil {
+					return err
+				}
+				result = *outcome.Result
+				return nil
+			}
+		}
+		layout, err := s.layouts.GetLayout(ctx, c.ID)
+		if err != nil {
+			if req.ExpectedVersion != "" && apperr.IsNotFound(err) {
+				return apperr.WithCode(ungerr.ConflictError("Page or grid changed; reload before confirming"), apperr.CodeBinderPageChanged)
+			}
+			return err
+		}
+		if req.ExpectedVersion != "" {
+			position, side := mapper.LeafOf(req.Page)
+			leaf, err := s.leaves.FindLeafAt(ctx, c.ID, position)
+			if err != nil {
+				return err
+			}
+			if leaf.IsZero() || mapper.BinderPageVersion(layout, leaf, side) != req.ExpectedVersion {
+				return apperr.WithCode(ungerr.ConflictError("Page or grid changed; reload before confirming"), apperr.CodeBinderPageChanged)
+			}
 		}
 		if len(req.Slots) != layout.SlotsPerPage() {
 			return ungerr.BadRequestError(binderPageSlotCountMsg)
@@ -255,6 +311,14 @@ func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageR
 		}
 
 		result = dto.BinderPageReplaceResult{Slots: slots}
+		if req.OperationID != nil {
+			receipt, err := mapper.ToBinderPageConfirmation(req, hash, result)
+			if err != nil {
+				return err
+			}
+			_, err = s.confirmations.Insert(ctx, receipt)
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -262,6 +326,47 @@ func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageR
 	}
 
 	return result, nil
+}
+
+func (s *binderSlotService) ResolvePageConfirmation(ctx context.Context, req dto.BinderPageConfirmationResolve) (dto.BinderPageConfirmationResult, error) {
+	if req.OperationID == uuid.Nil {
+		return dto.BinderPageConfirmationResult{}, ungerr.BadRequestError("operationId must not be nil")
+	}
+	var result dto.BinderPageConfirmationResult
+	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+		c, err := s.collections.GetOwnedCollection(ctx, req.ProfileID, req.CollectionID, true)
+		if err != nil {
+			return err
+		}
+		receipt, err := s.findPageConfirmation(ctx, c.ID, req.OperationID)
+		if err != nil {
+			return err
+		}
+		if !receipt.IsZero() {
+			if receipt.Page != req.Page {
+				return apperr.WithCode(ungerr.ConflictError("operationId already records a different Page confirmation"), apperr.CodeBinderPageConfirmationConflict)
+			}
+		} else {
+			// The same Collection lock fences a late PUT before it can change Slots.
+			receipt, err = s.confirmations.Insert(ctx, entity.BinderPageConfirmation{CollectionID: c.ID, OperationID: req.OperationID, Page: req.Page})
+			if err != nil {
+				return err
+			}
+		}
+		result, err = mapper.ToBinderPageConfirmationResult(receipt)
+		return err
+	})
+	if err != nil {
+		return dto.BinderPageConfirmationResult{}, err
+	}
+	return result, nil
+}
+
+func (s *binderSlotService) findPageConfirmation(ctx context.Context, collectionID, operationID uuid.UUID) (entity.BinderPageConfirmation, error) {
+	if collectionID == uuid.Nil || operationID == uuid.Nil {
+		return entity.BinderPageConfirmation{}, ungerr.NotFoundError("Page confirmation has not been recorded")
+	}
+	return s.confirmations.FindFirst(ctx, crud.Specification[entity.BinderPageConfirmation]{Model: entity.BinderPageConfirmation{CollectionID: collectionID, OperationID: operationID}})
 }
 
 func (s *binderSlotService) PlaceCards(ctx context.Context, req dto.BinderPlacementRequest) ([]dto.BinderPlacementResult, error) {

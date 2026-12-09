@@ -143,7 +143,6 @@ export function VirtualGrid<T>({
   const virtualRows = virtualizer.getVirtualItems()
   // From the visible range, not the last rendered row: a pinned focused row
   // far below the window must not look like "scrolled to the end".
-  const firstVisibleRow = virtualizer.range?.startIndex ?? 0
   const lastRenderedRow = virtualizer.range
     ? Math.min(virtualizer.range.endIndex + OVERSCAN, rows.length - 1)
     : undefined
@@ -168,12 +167,26 @@ export function VirtualGrid<T>({
   // 2-to-n columns settle on mount (it must not fight scroll restoration).
   const anchor = useRef({ columns, card: 0 })
   const anchorFrame = useRef(0)
+  const trackTopCard = useCallback(() => {
+    if (anchor.current.columns !== columns || anchorFrame.current !== 0) return
+    // Keep the rows and column count from the same render during a resize.
+    const firstVisibleRow =
+      virtualRows.find((row) => row.end > window.scrollY + HEADER_HEIGHT)
+        ?.index ?? 0
+    anchor.current.card = firstVisibleRow * columns
+  }, [columns, virtualRows])
+  // A small scroll can change the uncovered row without changing the virtual
+  // range, so it need not cause a render.
+  useEffect(() => {
+    window.addEventListener("scroll", trackTopCard, { passive: true })
+    return () => window.removeEventListener("scroll", trackTopCard)
+  }, [trackTopCard])
   // No dependency array on purpose: while the columns are stable this tracks
   // the top card after every render (scrolls included).
   useEffect(() => {
     const tracked = anchor.current
     if (tracked.columns === columns) {
-      tracked.card = firstVisibleRow * columns
+      trackTopCard()
       return
     }
     tracked.columns = columns
@@ -181,10 +194,11 @@ export function VirtualGrid<T>({
     const target = Math.floor(tracked.card / columns)
     // Two column changes within a frame must end in one scroll.
     cancelAnimationFrame(anchorFrame.current)
-    anchorFrame.current = requestAnimationFrame(() =>
+    anchorFrame.current = requestAnimationFrame(() => {
+      anchorFrame.current = 0
       // Never smooth: no animation, whatever the reduced-motion setting.
       virtualizer.scrollToIndex(target, { align: "start", behavior: "instant" })
-    )
+    })
   })
   useEffect(
     () => () => {

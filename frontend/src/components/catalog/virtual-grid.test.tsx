@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useLayoutEffect } from "react"
 import { VirtualGrid } from "./virtual-grid"
 import { stubGridLayout } from "@/test-grid-layout"
 
@@ -152,47 +153,72 @@ describe("VirtualGrid", () => {
     expect(onLoadMore).not.toHaveBeenCalled()
   })
 
-  it("re-anchors on the card at the top when the column count changes", () => {
-    const frames = queueFrames()
-    // Fresh keys: measured row heights are remembered across mounts by key.
-    render(
-      <VirtualGrid
-        items={items(2000, "anchor")}
-        getKey={(item) => item}
-        renderItem={(item) => <button type="button">{item}</button>}
-        canLoadMore={false}
-        onLoadMore={vi.fn()}
-      />
-    )
-    // 416px per row: row 9 (cards 45 to 49) is at the top at 4000px.
-    act(() => layout.scrollTo(4000))
-    const scrollTo = vi.mocked(window.scrollTo)
-    scrollTo.mockClear()
+  it.each([false, true])(
+    "re-anchors on the top card across a column change (commit scroll: %s)",
+    (scrollDuringResize) => {
+      const frames = queueFrames()
+      let resizing = false
+      function Tile({ item }: { item: string }) {
+        useLayoutEffect(() => {
+          if (resizing && scrollDuringResize)
+            window.dispatchEvent(new Event("scroll"))
+        }, [])
+        return <button type="button">{item}</button>
+      }
+      render(
+        <VirtualGrid
+          items={items(2000, `anchor-${scrollDuringResize}`)}
+          getKey={(item) => item}
+          renderItem={(item) => <Tile item={item} />}
+          canLoadMore={false}
+          onLoadMore={vi.fn()}
+        />
+      )
+      // Row 19 holds cards 95 to 99 in the five-column layout.
+      act(() => layout.scrollTo(8000))
+      const scrollTo = vi.mocked(window.scrollTo)
+      scrollTo.mockClear()
 
-    act(() => layout.resize(600))
-    // Deferred: nothing scrolls in the commit that changed the columns.
-    expect(scrollTo).not.toHaveBeenCalled()
-    act(() => frames.shift()?.(0))
+      resizing = true
+      act(() => layout.resize(600))
+      expect(scrollTo).not.toHaveBeenCalled()
+      act(() => frames.shift()?.(0))
 
-    // 3 columns put card 45 in row 15. Rows there are unmeasured, so each is
-    // the 415px estimate plus the 16px gap; the 56px sticky header stays clear.
-    expect(scrollTo).toHaveBeenCalledWith(
-      expect.objectContaining({ top: 15 * 431 - 56 })
-    )
-  })
+      // Card 95 belongs to row 31 with three columns; keep the header clear.
+      expect(scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 31 * 431 - 56 })
+      )
+    }
+  )
 
-  it("scrolls once when the columns change twice within a frame", () => {
-    const frames = queueFrames()
-    renderGrid(2000, false)
-    act(() => layout.scrollTo(4000))
-    vi.mocked(window.scrollTo).mockClear()
+  it.each([false, true])(
+    "keeps the anchor across two column changes in one frame (scroll: %s)",
+    (scrollBetweenResizes) => {
+      const frames = queueFrames()
+      render(
+        <VirtualGrid
+          items={items(2000, `double-resize-${scrollBetweenResizes}`)}
+          getKey={(item) => item}
+          renderItem={(item) => <button type="button">{item}</button>}
+          canLoadMore={false}
+          onLoadMore={vi.fn()}
+        />
+      )
+      act(() => layout.scrollTo(4000))
+      vi.mocked(window.scrollTo).mockClear()
 
-    act(() => layout.resize(600))
-    act(() => layout.resize(800))
-    act(() => frames.splice(0).forEach((run) => run(0)))
+      act(() => layout.resize(600))
+      if (scrollBetweenResizes) act(() => layout.scrollTo(4000))
+      act(() => layout.resize(800))
+      act(() => frames.splice(0).forEach((run) => run(0)))
 
-    expect(window.scrollTo).toHaveBeenCalledTimes(1)
-  })
+      expect(window.scrollTo).toHaveBeenCalledTimes(1)
+      // Card 45 stays in view: row 11 of the four-column layout.
+      expect(window.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 11 * 429 - 56 })
+      )
+    }
+  )
 
   it("does not scroll on the first column settle when still at the top", () => {
     const frames = queueFrames()

@@ -1,8 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type * as TanStackRouter from "@tanstack/react-router"
 import { BinderView } from "./binder-view"
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import {
+  advancePageReviewRevision,
+  savePageReview,
+  cleanupPageReview,
+} from "@/lib/page-review-store"
 import { getGetCollectionQueryKey } from "@/generated/endpoints/collections/collections"
 import {
   getListCollectionEntriesInfiniteQueryKey,
@@ -45,18 +57,19 @@ vi.mock("@/lib/session", () => ({
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
-function renderWithClient(ui: React.ReactElement) {
+async function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return {
-    queryClient,
-    ...render(
-      <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
-    ),
-  }
+  const view = render(
+    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+  )
+  const ready = await screen.findByRole("button", { name: "Add Page before" })
+  await waitFor(() => expect(ready.hasAttribute("disabled")).toBe(false))
+  return { queryClient, ...view }
 }
 
 const pikachu = catalogCard("pikachu", "Pikachu", "025")
@@ -81,15 +94,101 @@ async function searchAndPlace(action: string, cardName: string) {
 
 describe("binder Slot actions", () => {
   beforeEach(() => {
+    vi.stubGlobal("indexedDB", new IDBFactory())
+    vi.stubGlobal("IDBKeyRange", IDBKeyRange)
     stubGridLayout()
     // jsdom has no layout to scroll, so the panel's scroll into view is stubbed.
     Element.prototype.scrollIntoView = vi.fn()
   })
 
+  it.each([
+    ["Clear", "revision"],
+    ["Replace card", "revision"],
+    ["Clear", "Confirm"],
+    ["Replace card", "Confirm"],
+  ])(
+    "rejects %s from a stale rendered Slot after %s until it is selected again",
+    async (action, change) => {
+      const binder = fakeBinder({
+        catalog: [bulbasaur],
+        cardCount: 1,
+        filled: { 1: { "1,1": { state: "card", card: pikachu } } },
+      })
+      stubBinderApi(binder)
+      await renderWithClient(<BinderView collectionId="col-1" />)
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Row 1, column 1: Pikachu, Base Set",
+        })
+      )
+      if (change === "revision") {
+        await advancePageReviewRevision({
+          userId: "user-1",
+          collectionId: "col-1",
+        })
+      } else {
+        const completed = {
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 1,
+          reviewId: "completed",
+          grid: { rows: 2, columns: 2 },
+          cells: [],
+          confirmation: "confirmed" as const,
+        }
+        await savePageReview(completed)
+        binder.filled[1]!["1,1"] = { state: "card", card: bulbasaur }
+        await cleanupPageReview(completed)
+      }
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Add Page before" })
+            .hasAttribute("disabled")
+        ).toBe(false)
+      )
+      if (action === "Clear")
+        fireEvent.click(screen.getByRole("button", { name: action }))
+      else await searchAndPlace(action, "Bulbasaur")
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("region", { name: "Slot actions" })
+        ).toBeNull()
+      )
+      expect(lastWrite(binder.requests)).toBeUndefined()
+      expect(binder.filled[1]?.["1,1"]?.card?.id).toBe(
+        change === "Confirm" ? "bulbasaur" : "pikachu"
+      )
+      cleanup()
+      await renderWithClient(<BinderView collectionId="col-1" />)
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: `Row 1, column 1: ${change === "Confirm" ? "Bulbasaur" : "Pikachu"}, Base Set`,
+        })
+      )
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Add Page before" })
+            .hasAttribute("disabled")
+        ).toBe(false)
+      )
+      if (action === "Clear")
+        fireEvent.click(screen.getByRole("button", { name: action }))
+      else await searchAndPlace(action, "Bulbasaur")
+      await waitFor(() => expect(lastWrite(binder.requests)).toBeDefined())
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("region", { name: "Slot actions" })
+        ).toBeNull()
+      )
+    }
+  )
+
   it("places a searched Card in an empty Slot and refreshes the Page", async () => {
     const binder = fakeBinder({ catalog: [pikachu, bulbasaur] })
     stubBinderApi(binder)
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Row 1, column 1: empty" })
@@ -113,7 +212,7 @@ describe("binder Slot actions", () => {
 
   it("offers no Clear on an empty Slot", async () => {
     stubBinderApi(fakeBinder())
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Row 1, column 1: empty" })
@@ -133,7 +232,7 @@ describe("binder Slot actions", () => {
         filled: { 1: { "1,1": { state: "card", card: pikachu } } },
       })
     )
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", {
@@ -155,7 +254,7 @@ describe("binder Slot actions", () => {
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
     stubBinderApi(binder)
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", {
@@ -182,7 +281,7 @@ describe("binder Slot actions", () => {
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
     stubBinderApi(binder)
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", {
@@ -212,7 +311,7 @@ describe("binder Slot actions", () => {
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
     stubBinderApi(binder)
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", {
@@ -240,7 +339,7 @@ describe("binder Slot actions", () => {
         filled: { 1: { "1,1": { state: "unidentified" } } },
       })
     )
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", {
@@ -273,7 +372,7 @@ describe("binder Slot actions", () => {
         writeError: { status, detail },
       })
       stubBinderApi(binder)
-      renderWithClient(<BinderView collectionId="col-1" />)
+      await renderWithClient(<BinderView collectionId="col-1" />)
 
       fireEvent.click(
         await screen.findByRole("button", { name: "Row 1, column 1: empty" })
@@ -296,7 +395,7 @@ describe("binder Slot actions", () => {
 
   it("refreshes the Page, the entries, Master Inventory and the Collection after a placement", async () => {
     stubBinderApi(fakeBinder({ catalog: [pikachu] }))
-    const { queryClient } = renderWithClient(
+    const { queryClient } = await renderWithClient(
       <BinderView collectionId="col-1" />
     )
     const keys = [
@@ -320,7 +419,7 @@ describe("binder Slot actions", () => {
 
   it("moves focus into the panel when a Slot is tapped, and scrolls it into view", async () => {
     stubBinderApi(fakeBinder())
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Row 1, column 1: empty" })
@@ -333,7 +432,7 @@ describe("binder Slot actions", () => {
 
   it("puts focus in the name field when the catalog search opens", async () => {
     stubBinderApi(fakeBinder({ catalog: [pikachu] }))
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Row 1, column 1: empty" })
@@ -347,7 +446,7 @@ describe("binder Slot actions", () => {
 
   it("returns focus to the Slot it opened when the panel is closed", async () => {
     stubBinderApi(fakeBinder())
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     const tile = await screen.findByRole("button", {
       name: "Row 1, column 1: empty",
@@ -361,7 +460,7 @@ describe("binder Slot actions", () => {
 
   it("returns focus to the Slot after a write closes the panel", async () => {
     stubBinderApi(fakeBinder({ catalog: [pikachu] }))
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     const tile = await screen.findByRole("button", {
       name: "Row 1, column 1: empty",
@@ -378,7 +477,7 @@ describe("binder Slot actions", () => {
 
   it("reports a network failure on a Slot write inline", async () => {
     stubBinderApi(fakeBinder({ catalog: [pikachu] }))
-    renderWithClient(<BinderView collectionId="col-1" />)
+    await renderWithClient(<BinderView collectionId="col-1" />)
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Row 1, column 1: empty" })

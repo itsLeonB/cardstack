@@ -279,6 +279,63 @@ func (_c *MockBinderSlotService_ReplacePage_Call) RunAndReturn(run func(context.
 	return _c
 }
 
+// ResolvePageConfirmation provides a mock function with given fields: ctx, req
+func (_m *MockBinderSlotService) ResolvePageConfirmation(ctx context.Context, req dto.BinderPageConfirmationResolve) (dto.BinderPageConfirmationResult, error) {
+	ret := _m.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ResolvePageConfirmation")
+	}
+
+	var r0 dto.BinderPageConfirmationResult
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, dto.BinderPageConfirmationResolve) (dto.BinderPageConfirmationResult, error)); ok {
+		return rf(ctx, req)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, dto.BinderPageConfirmationResolve) dto.BinderPageConfirmationResult); ok {
+		r0 = rf(ctx, req)
+	} else {
+		r0 = ret.Get(0).(dto.BinderPageConfirmationResult)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, dto.BinderPageConfirmationResolve) error); ok {
+		r1 = rf(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockBinderSlotService_ResolvePageConfirmation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResolvePageConfirmation'
+type MockBinderSlotService_ResolvePageConfirmation_Call struct {
+	*mock.Call
+}
+
+// ResolvePageConfirmation is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req dto.BinderPageConfirmationResolve
+func (_e *MockBinderSlotService_Expecter) ResolvePageConfirmation(ctx interface{}, req interface{}) *MockBinderSlotService_ResolvePageConfirmation_Call {
+	return &MockBinderSlotService_ResolvePageConfirmation_Call{Call: _e.mock.On("ResolvePageConfirmation", ctx, req)}
+}
+
+func (_c *MockBinderSlotService_ResolvePageConfirmation_Call) Run(run func(ctx context.Context, req dto.BinderPageConfirmationResolve)) *MockBinderSlotService_ResolvePageConfirmation_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(dto.BinderPageConfirmationResolve))
+	})
+	return _c
+}
+
+func (_c *MockBinderSlotService_ResolvePageConfirmation_Call) Return(_a0 dto.BinderPageConfirmationResult, _a1 error) *MockBinderSlotService_ResolvePageConfirmation_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockBinderSlotService_ResolvePageConfirmation_Call) RunAndReturn(run func(context.Context, dto.BinderPageConfirmationResolve) (dto.BinderPageConfirmationResult, error)) *MockBinderSlotService_ResolvePageConfirmation_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // WriteSlot provides a mock function with given fields: ctx, req
 func (_m *MockBinderSlotService) WriteSlot(ctx context.Context, req dto.BinderSlotWrite) error {
 	ret := _m.Called(ctx, req)

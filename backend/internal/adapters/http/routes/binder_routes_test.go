@@ -30,6 +30,7 @@ type binderPageEnvelope struct {
 // binderPageBody is one Page as a Page read returns it, and as a move returns
 // each of its two Pages.
 type binderPageBody struct {
+	Version           string           `json:"version"`
 	Page              int              `json:"page"`
 	Leaf              int              `json:"leaf"`
 	Side              string           `json:"side"`

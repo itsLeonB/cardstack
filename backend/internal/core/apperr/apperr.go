@@ -30,6 +30,18 @@ const CodeCollectionNotEmpty = "collection_not_empty"
 // removing its Layout, while a Slot holds a card.
 const CodeBinderLayoutLocked = "binder_layout_locked"
 
+// CodeBinderPageInsertionConflict refuses reuse of an operation ID for a different request.
+const CodeBinderPageInsertionConflict = "binder_page_insertion_conflict"
+
+// CodeBinderPageConfirmationConflict refuses operation ID reuse for a different Page or body.
+const CodeBinderPageConfirmationConflict = "binder_page_confirmation_conflict"
+
+// CodeBinderPageConfirmationCancelled refuses an attempt already cancelled by recovery.
+const CodeBinderPageConfirmationCancelled = "binder_page_confirmation_cancelled"
+
+// CodeBinderCapacityChanged refuses an insertion planned for a different Leaf count.
+const CodeBinderCapacityChanged = "binder_capacity_changed"
+
 // CodeBinderLeafInUse refuses removing a Leaf with a card on one of its Pages.
 const CodeBinderLeafInUse = "binder_leaf_in_use"
 
@@ -98,3 +110,6 @@ func IsNotFound(err error) bool {
 	appErr, ok := errors.AsType[ungerr.AppError](err)
 	return ok && appErr.HttpStatus() == http.StatusNotFound
 }
+
+// CodeBinderPageChanged refuses a review aimed at a different Page or grid.
+const CodeBinderPageChanged = "binder_page_changed"
