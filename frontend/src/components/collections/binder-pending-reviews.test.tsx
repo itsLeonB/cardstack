@@ -170,6 +170,7 @@ describe("BinderView pending Page reviews", () => {
           { state: "empty" },
         ],
       })
+      await screen.findByRole("button", { name: "Scan this Page" })
       await waitFor(() =>
         expect(
           screen.queryByRole("button", { name: "Go to Page 4" })
@@ -257,6 +258,7 @@ describe("BinderView pending Page reviews", () => {
     const dialog = await screen.findByRole("alertdialog")
     await user.click(within(dialog).getByRole("button", { name: "Resume" }))
     await user.click(await screen.findByRole("button", { name: "Confirm" }))
+    await screen.findByRole("button", { name: "Scan this Page" })
 
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: "Pending scans" })).toBeNull()

@@ -689,6 +689,15 @@ describe("ScanPageFlow", () => {
     await user.click(confirmButton())
     await waitFor(() => expect(saves).toHaveLength(1))
     expect(saves[0].slots?.[0]).toEqual({ state: "empty" })
+    await waitFor(async () =>
+      expect(
+        await loadPageReview({
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 1,
+        })
+      ).toBeUndefined()
+    )
   })
 
   it("changes an Empty default to Unidentified and back to Empty", async () => {
@@ -778,6 +787,15 @@ describe("ScanPageFlow", () => {
       { state: "card", cardId: "card-3" },
       { state: "card", cardId: "card-4" },
     ])
+    await waitFor(async () =>
+      expect(
+        await loadPageReview({
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 1,
+        })
+      ).toBeUndefined()
+    )
   })
 
   it("refuses corners that cross, and cuts once they are fixed", async () => {
@@ -850,6 +868,15 @@ describe("ScanPageFlow", () => {
       "card-3",
       "card-4",
     ])
+    await waitFor(async () =>
+      expect(
+        await loadPageReview({
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 1,
+        })
+      ).toBeUndefined()
+    )
   })
 
   it("drops a match that returns after leaving, and starts no queued cell", async () => {
@@ -1200,7 +1227,15 @@ describe("ScanPageFlow, pending Page Review", () => {
   it("rejects stale autosave and Confirm after recovery, then confirms the reopened review on its new Page", async () => {
     const user = userEvent.setup()
     await savePageReview(fourMatched)
-    const view = resumeFlow((await loadPageReview(key))!)
+    const onClose = vi.fn()
+    const view = renderFlow(
+      source(),
+      cut,
+      onClose,
+      page,
+      createBrowserHistory(),
+      (await loadPageReview(key))!
+    )
     await screen.findByText("Check each cell.")
     const insertion = {
       ...key,
@@ -1222,10 +1257,24 @@ describe("ScanPageFlow, pending Page Review", () => {
     expect(saves).toEqual([])
     expect(await loadPageReview(key)).toBeUndefined()
     expect(await loadPageReview({ ...key, page: 2 })).toEqual(shifted)
+    expect(screen.queryByText(/This review is not being saved/)).toBeNull()
+    const unload = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+    await user.click(screen.getByRole("button", { name: "Back to binder" }))
+    await screen.findByText("Leave this review?")
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    void view.router.history.push("/elsewhere")
+    await screen.findByText("Leave this review?")
+    expect(screen.queryByText("Somewhere else")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
     view.unmount()
-    resumeFlow(shifted!)
+    const reopenedClose = vi.fn()
+    resumeFlow(shifted!, reopenedClose)
     await user.click(await screen.findByRole("button", { name: "Confirm" }))
-    await waitFor(() => expect(saves).toHaveLength(1))
+    await waitFor(() => expect(reopenedClose).toHaveBeenCalled())
+    expect(saves).toHaveLength(1)
     expect(
       vi
         .mocked(fetch)
@@ -1299,6 +1348,10 @@ describe("ScanPageFlow, pending Page Review", () => {
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(saves).toHaveLength(1)
+    expect(await loadPageReview(key)).toBeUndefined()
+    await expect(savePageReview(fourMatched)).rejects.toThrow(
+      "This review moved or needs recovery"
+    )
     expect(await loadPageReview(key)).toBeUndefined()
   })
 
@@ -1703,6 +1756,15 @@ describe("ScanPageFlow, other prints", () => {
     await user.click(confirmButton())
     await waitFor(() => expect(saves).toHaveLength(1))
     expect(saves[0].slots?.[0]).toEqual({ state: "card", cardId: "card-11" })
+    await waitFor(async () =>
+      expect(
+        await loadPageReview({
+          userId: "user-1",
+          collectionId: "col-1",
+          page: 1,
+        })
+      ).toBeUndefined()
+    )
   })
 
   it("lets a picked Reprint be changed again from the candidates", async () => {
@@ -2005,7 +2067,8 @@ describe("recording Page Review feedback", () => {
         { photo: jpeg(), match: { status: "failed" } },
       ])
     )
-    resumeWith(await loadPageReview(key))
+    const onClose = vi.fn()
+    resumeWith(await loadPageReview(key), onClose)
 
     await screen.findByRole("group", { name: "Row 2, column 2" })
     await user.click(within(cell(2, 2)).getByRole("button", { name: "Retry" }))
@@ -2034,6 +2097,7 @@ describe("recording Page Review feedback", () => {
       rank: 1,
       rankSource: "top",
     })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
   it("records nothing for a review saved before its photo and corners were kept", async () => {

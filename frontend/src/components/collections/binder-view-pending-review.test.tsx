@@ -14,6 +14,8 @@ import { toast } from "sonner"
 import { BinderView } from "./binder-view"
 import {
   listPageReviews,
+  loadPageInsertion,
+  setPageReviewConfirmation,
   savePageReview,
   savePageInsertion,
 } from "@/lib/page-review-store"
@@ -78,6 +80,360 @@ function goToPage(page: number) {
 const BANNER = "This Page has an unfinished scan."
 
 describe("BinderView Add Page", () => {
+  it.each(["saving", "confirmed"] as const)(
+    "blocks Page and Leaf changes while a %s review needs cleanup",
+    async (confirmation) => {
+      const binder = fakeBinder({ leafCount: 2 })
+      stubBinderApi(binder)
+      const review = pendingReview(1)
+      await savePageReview(review)
+      await setPageReviewConfirmation(review, confirmation)
+      renderWithClient(<BinderView collectionId="col-1" />)
+      const add = await screen.findByRole("button", { name: "Add Page before" })
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+      expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
+      fireEvent.click(add)
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(screen.getByRole("button", { name: "Add Leaf before" }))
+      await screen.findByText(
+        "Finish cleaning up the saved scan before changing Leaves."
+      )
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
+      await screen.findByText(
+        "Finish cleaning up the saved scan before changing Leaves."
+      )
+      expect(
+        binder.requests.filter((request) => request.method !== "GET")
+      ).toEqual([])
+      expect((await listPageReviews("user-1", "col-1"))[0].confirmation).toBe(
+        confirmation
+      )
+    }
+  )
+
+  it.each(["Add Leaf before", "Remove Leaf"])(
+    "holds %s ownership until its review transaction commits",
+    async (action) => {
+      const binder = fakeBinder({ leafCount: 3 })
+      stubBinderApi(binder)
+      await savePageReview(pendingReview(4))
+      const first = renderWithClient(<BinderView collectionId="col-1" />)
+      const second = renderWithClient(<BinderView collectionId="col-1" />)
+      const firstView = within(first.container)
+      const secondView = within(second.container)
+      const change = await firstView.findByRole("button", { name: action })
+      const add = await secondView.findByRole("button", {
+        name: "Add Page before",
+      })
+      await waitFor(() =>
+        expect(
+          change.hasAttribute("disabled") || add.hasAttribute("disabled")
+        ).toBe(false)
+      )
+      const fetch = globalThis.fetch
+      let afterHttp = false
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const response = await fetch(input, init)
+          if (
+            init?.method !== "GET" &&
+            String(input).includes("/binder/leaves")
+          )
+            afterHttp = true
+          return response
+        }
+      )
+      let held = false
+      let release = false
+      const getAll = IDBObjectStore.prototype.getAll
+      const storage = vi
+        .spyOn(IDBObjectStore.prototype, "getAll")
+        .mockImplementation(function (this: IDBObjectStore, ...args) {
+          const request = getAll.apply(this, args)
+          if (afterHttp && !held) {
+            held = true
+            request.addEventListener(
+              "success",
+              () => {
+                const keepAlive = () => {
+                  const read = this.get("keep-alive")
+                  read.onsuccess = () => {
+                    if (!release) keepAlive()
+                  }
+                }
+                keepAlive()
+              },
+              { once: true }
+            )
+          }
+          return request
+        })
+      const error = vi.spyOn(toast, "error")
+      try {
+        fireEvent.click(change)
+        await waitFor(() => expect(held).toBe(true))
+        expect(change.hasAttribute("disabled")).toBe(true)
+        fireEvent.click(add)
+        await waitFor(() =>
+          expect(error).toHaveBeenCalledWith(
+            "Another tab is saving this binder. Try again when it finishes."
+          )
+        )
+        fireEvent.click(secondView.getByRole("button", { name: "Remove Leaf" }))
+        await secondView.findByText(
+          "Another tab is saving this binder. Try again when it finishes."
+        )
+        expect(
+          binder.requests.filter((request) => request.method !== "GET")
+        ).toHaveLength(1)
+      } finally {
+        release = true
+        storage.mockRestore()
+      }
+      await waitFor(() => expect(change.hasAttribute("disabled")).toBe(false))
+      expect(
+        (await listPageReviews("user-1", "col-1")).map((review) => review.page)
+      ).toEqual([action === "Remove Leaf" ? 2 : 6])
+    }
+  )
+
+  it.each([
+    {
+      action: "Add Page before",
+      sourcePage: 1,
+      newPage: 2,
+      pickedBefore: false,
+    },
+    {
+      action: "Add Page before",
+      sourcePage: 1,
+      newPage: 2,
+      pickedBefore: true,
+    },
+    {
+      action: "Add Leaf before",
+      sourcePage: 1,
+      newPage: 3,
+      pickedBefore: false,
+    },
+    { action: "Remove Leaf", sourcePage: 3, newPage: 1, pickedBefore: false },
+  ])(
+    "rejects a stale rendered move after another tab's $action (picked before: $pickedBefore), then permits a fresh move",
+    async ({ action, sourcePage, newPage, pickedBefore }) => {
+      Element.prototype.scrollIntoView = vi.fn()
+      const binder = fakeBinder({
+        leafCount: 4,
+        cardCount: 1,
+        filled: {
+          [sourcePage]: {
+            "1,1": {
+              state: "card",
+              card: catalogCard("pikachu", "Pikachu", "025"),
+            },
+          },
+        },
+      })
+      stubBinderApi(binder)
+      const first = renderWithClient(<BinderView collectionId="col-1" />)
+      const firstView = within(first.container)
+      await firstView.findByText("Page 1 of 8")
+      if (sourcePage !== 1) {
+        fireEvent.change(
+          firstView.getByRole("spinbutton", { name: "Page number" }),
+          { target: { value: String(sourcePage) } }
+        )
+        fireEvent.click(firstView.getByRole("button", { name: "Go to page" }))
+      }
+      await firstView.findByRole("button", {
+        name: "Row 1, column 1: Pikachu, Base Set",
+      })
+      const pick = () => {
+        fireEvent.click(
+          firstView.getByRole("button", {
+            name: "Row 1, column 1: Pikachu, Base Set",
+          })
+        )
+        fireEvent.click(firstView.getByRole("button", { name: "Move" }))
+      }
+      if (pickedBefore) pick()
+      const second = renderWithClient(<BinderView collectionId="col-1" />)
+      const secondView = within(second.container)
+      const change = await secondView.findByRole("button", { name: action })
+      await waitFor(() => expect(change.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(change)
+      await waitFor(() =>
+        expect(binder.filled[newPage]?.["1,1"]?.card?.id).toBe("pikachu")
+      )
+      await waitFor(() => expect(change.hasAttribute("disabled")).toBe(false))
+      second.unmount()
+      if (!pickedBefore) pick()
+      fireEvent.click(
+        firstView.getByRole("button", { name: "Row 1, column 2: empty" })
+      )
+      await firstView.findByText(
+        "This review moved or needs recovery. Open it again from the binder."
+      )
+      expect(
+        binder.requests.filter((request) =>
+          request.path.endsWith("/binder/slots/move")
+        )
+      ).toEqual([])
+      expect(
+        firstView.queryByRole("button", { name: "Cancel move" })
+      ).toBeNull()
+      await firstView.findByRole("button", { name: "Row 1, column 1: empty" })
+      fireEvent.change(
+        firstView.getByRole("spinbutton", { name: "Page number" }),
+        { target: { value: String(newPage) } }
+      )
+      fireEvent.click(firstView.getByRole("button", { name: "Go to page" }))
+      await firstView.findByRole("button", {
+        name: "Row 1, column 1: Pikachu, Base Set",
+      })
+      pick()
+      fireEvent.click(
+        firstView.getByRole("button", { name: "Row 1, column 2: empty" })
+      )
+      await waitFor(() =>
+        expect(binder.filled[newPage]?.["1,2"]?.card?.id).toBe("pikachu")
+      )
+      expect(
+        binder.requests.filter((request) =>
+          request.path.endsWith("/binder/slots/move")
+        )
+      ).toHaveLength(1)
+    }
+  )
+
+  it("uses fresh capacity for the final-Page reservation, not the shown layout", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    renderWithClient(<BinderView collectionId="col-1" />)
+    const add = await screen.findByRole("button", { name: "Add Page before" })
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    binder.leafCount = 3
+    await savePageReview(pendingReview(6))
+    fireEvent.click(add)
+    await screen.findByRole("button", { name: "Go to Page 7" })
+    expect(binder.leafCount).toBe(4)
+    expect(
+      binder.requests.find((request) => request.method === "POST")?.body
+    ).toMatchObject({ expectedLeafCount: 3, reserveLastPage: true })
+  })
+
+  it("refuses a capacity race without shifting reviews and refreshes before a new operation", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    const fetch = globalThis.fetch
+    let race = true
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (race && init?.method === "POST") {
+        binder.leafCount = 3
+        race = false
+      }
+      return fetch(input, init)
+    })
+    await savePageReview(pendingReview(1))
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText(BANNER)
+    fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
+    await screen.findByText("Page 1 of 6")
+    const scope = { userId: "user-1", collectionId: "col-1" }
+    expect(await loadPageInsertion(scope)).toBeUndefined()
+    expect(
+      (await listPageReviews(scope.userId, scope.collectionId)).map(
+        (review) => review.page
+      )
+    ).toEqual([1])
+    const add = screen.getByRole("button", { name: "Add Page before" })
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(add)
+    await screen.findByRole("button", { name: "Go to Page 2" })
+    const posts = binder.requests.filter((request) => request.method === "POST")
+    expect(posts).toHaveLength(2)
+    expect(posts[1].body?.operationId).not.toBe(posts[0].body?.operationId)
+    expect(posts[1].body?.expectedLeafCount).toBe(3)
+  })
+
+  it("clears a preparation failure without POST and retains refusal when local cleanup aborts", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    renderWithClient(<BinderView collectionId="col-1" />)
+    const add = await screen.findByRole("button", { name: "Add Page before" })
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    const fetch = globalThis.fetch
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        String(input).endsWith("/binder/pages/1")
+      )
+        return Promise.reject(new Error("Preparation read failed"))
+      return fetch(input, init)
+    })
+    const remove = IDBObjectStore.prototype.delete
+    const deletion = vi
+      .spyOn(IDBObjectStore.prototype, "delete")
+      .mockImplementationOnce(function (this: IDBObjectStore, recordKey) {
+        const request = remove.call(this, recordKey)
+        request.addEventListener("success", () => this.transaction.abort(), {
+          once: true,
+        })
+        return request
+      })
+    fireEvent.click(add)
+    await screen.findByText(/Pending scans are blocked/)
+    await waitFor(async () =>
+      expect(
+        (await loadPageInsertion({ userId: "user-1", collectionId: "col-1" }))
+          ?.outcome
+      ).toBe("refused")
+    )
+    deletion.mockRestore()
+    expect(
+      binder.requests.filter((request) => request.method === "POST")
+    ).toEqual([])
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Recover pending scans" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Recover pending scans" })
+    )
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    expect(
+      await loadPageInsertion({ userId: "user-1", collectionId: "col-1" })
+    ).toBeUndefined()
+  })
+
+  it("keeps a legacy unknown operation without its payload blocked", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    const claim = {
+      userId: "user-1",
+      collectionId: "col-1",
+      page: 0 as const,
+      boundary: 1,
+      operationId: "legacy",
+      outcome: "unknown" as const,
+    }
+    await savePageInsertion(claim)
+    renderWithClient(<BinderView collectionId="col-1" />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Recover pending scans" })
+    )
+    await screen.findByText(/older operation has no saved request/)
+    expect(await loadPageInsertion(claim)).toEqual(claim)
+    expect(
+      binder.requests.filter((request) => request.method === "POST")
+    ).toEqual([])
+  })
+
   it.each(["absent", "unavailable"])(
     "never sends Add Page without a durable claim when IndexedDB is %s",
     async (storage) => {
@@ -186,7 +542,7 @@ describe("BinderView Add Page", () => {
     await secondView.findByText(/Pending scans are blocked/)
     expect(posts).toBe(1)
     fireEvent.click(
-      secondView.getByRole("button", { name: "I verified the Page was added" })
+      secondView.getByRole("button", { name: "Recover pending scans" })
     )
     await secondView.findByText(
       "Another tab is saving this binder. Try again when it finishes."
@@ -195,12 +551,12 @@ describe("BinderView Add Page", () => {
       (await listPageReviews("user-1", "col-1")).map((review) => review.page)
     ).toEqual([1])
     finish?.(
-      new Response(JSON.stringify({ detail: "Try again" }), { status: 503 })
+      new Response(JSON.stringify({ detail: "Try again" }), { status: 400 })
     )
     await firstView.findByText(BANNER)
     fireEvent.click(
       secondView.getByRole("button", {
-        name: "I verified the Page was not added",
+        name: "Recover pending scans",
       })
     )
     await secondView.findByText(BANNER)
@@ -276,7 +632,7 @@ describe("BinderView Add Page", () => {
   )
 
   it.each([false, true])(
-    "keeps ordinary actions available on storage failure unless insertion is known: %s",
+    "keeps scanning available but refuses Leaf changes on storage failure unless insertion blocks everything: %s",
     async (known) => {
       const binder = fakeBinder({ leafCount: 2 })
       stubBinderApi(binder)
@@ -311,6 +667,20 @@ describe("BinderView Add Page", () => {
         await screen.findByRole("button", { name: "Scan this Page" })
       ).toBeTruthy()
       fireEvent.click(addLeaf)
+      await screen.findByText(
+        "Browser storage is unavailable. Restore storage, then retry this Leaf change."
+      )
+      await waitFor(() => expect(addLeaf.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
+      await screen.findByText(
+        "Browser storage is unavailable. Restore storage, then retry this Leaf change."
+      )
+      expect(
+        binder.requests.filter((request) => request.method !== "GET")
+      ).toEqual([])
+      vi.restoreAllMocks()
+      await waitFor(() => expect(addLeaf.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(addLeaf)
       expect(await screen.findByText("Page 3 of 6")).toBeTruthy()
       expect(
         binder.requests.some(
@@ -321,47 +691,95 @@ describe("BinderView Add Page", () => {
     }
   )
 
-  it.each(["refused", "network"])(
-    "keeps pending reviews on their Pages when Add Page is %s",
+  it("keeps pending reviews on their Pages when Add Page is refused", async () => {
+    const binder = fakeBinder({
+      leafCount: 2,
+      writeError: { status: 400, detail: "Cannot add this Page." },
+    })
+    stubBinderApi(binder)
+    const error = vi.spyOn(toast, "error")
+    await savePageReview(pendingReview(1))
+    const original = await listPageReviews("user-1", "col-1")
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText(BANNER)
+    fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
+    await waitFor(() => expect(error).toHaveBeenCalled())
+    expect(await listPageReviews("user-1", "col-1")).toEqual(original)
+    expect(await screen.findByText(BANNER)).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Go to Page 1" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Go to Page 2" })).toBeNull()
+  })
+
+  it.each(["network", "server", "conflict"])(
+    "recovers a lost successful response after reload using the same durable payload: %s",
     async (failure) => {
-      const binder = fakeBinder({
-        leafCount: 2,
-        writeError: { status: 400, detail: "Cannot add this Page." },
-      })
-      const fetchMock = stubBinderApi(binder)
-      const error = vi.spyOn(toast, "error")
+      const binder = fakeBinder({ leafCount: 2 })
+      stubBinderApi(binder)
+      const fetch = globalThis.fetch
+      let first = true
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (
+            first &&
+            init?.method === "POST" &&
+            String(input).endsWith("/binder/pages")
+          ) {
+            first = false
+            const claim = await loadPageInsertion({
+              userId: "user-1",
+              collectionId: "col-1",
+            })
+            expect(claim?.request).toEqual(JSON.parse(String(init.body)))
+            await fetch(input, init)
+            if (failure === "network") throw new TypeError("Response lost")
+            return new Response(
+              JSON.stringify({
+                detail: "Response lost",
+                code:
+                  failure === "conflict"
+                    ? "binder_page_insertion_conflict"
+                    : undefined,
+              }),
+              {
+                status: failure === "conflict" ? 409 : 503,
+              }
+            )
+          }
+          return fetch(input, init)
+        }
+      )
       await savePageReview(pendingReview(1))
-      const original = await listPageReviews("user-1", "col-1")
       renderWithClient(<BinderView collectionId="col-1" />)
       await screen.findByText(BANNER)
-      if (failure === "network")
-        fetchMock.mockRejectedValueOnce(new TypeError("offline"))
-
       fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
-
-      await waitFor(() => expect(error).toHaveBeenCalled())
-      expect(screen.getByText("Page 1 of 4")).toBeTruthy()
-      expect(await listPageReviews("user-1", "col-1")).toEqual(original)
-      if (failure === "network") {
-        expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
+      await screen.findByText(/Pending scans are blocked/)
+      await waitFor(() =>
         expect(
-          await screen.findByRole("button", {
-            name: "I verified the Page was not added",
-          })
-        ).toBeTruthy()
-        cleanup()
-        renderWithClient(<BinderView collectionId="col-1" />)
-        fireEvent.click(
-          await screen.findByRole("button", {
-            name: "I verified the Page was not added",
-          })
-        )
-      }
-      expect(await screen.findByText(BANNER)).toBeTruthy()
+          screen
+            .getByRole("button", { name: "Recover pending scans" })
+            .hasAttribute("disabled")
+        ).toBe(false)
+      )
+      expect((await listPageReviews("user-1", "col-1"))[0].page).toBe(1)
+      cleanup()
+      renderWithClient(<BinderView collectionId="col-1" />)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recover pending scans" })
+      )
+      await screen.findByRole("button", { name: "Go to Page 2" })
+      const posts = binder.requests.filter(
+        (request) => request.method === "POST"
+      )
+      expect(posts).toHaveLength(2)
+      expect(posts[1].body).toEqual(posts[0].body)
+      expect(Object.keys(binder.pageInsertions)).toHaveLength(1)
       expect(
-        await screen.findByRole("button", { name: "Go to Page 1" })
-      ).toBeTruthy()
-      expect(screen.queryByRole("button", { name: "Go to Page 2" })).toBeNull()
+        (await listPageReviews("user-1", "col-1")).map((review) => review.page)
+      ).toEqual([2])
+      expect(
+        await loadPageInsertion({ userId: "user-1", collectionId: "col-1" })
+      ).toBeUndefined()
     }
   )
 
@@ -394,7 +812,7 @@ describe("BinderView Add Page", () => {
         .hasAttribute("disabled")
     ).toBe(true)
     finish?.(
-      new Response(JSON.stringify({ detail: "Try again." }), { status: 503 })
+      new Response(JSON.stringify({ detail: "Try again." }), { status: 400 })
     )
     await waitFor(() =>
       expect(
@@ -446,6 +864,8 @@ describe("BinderView Add Page", () => {
       page: 1,
       placement: "after",
       reserveLastPage: true,
+      expectedLeafCount: 2,
+      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
   })
 })

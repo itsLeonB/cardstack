@@ -119,6 +119,58 @@ describe("page review store", () => {
     }
   })
 
+  it("returns and caches another tab's newer claim without a post-commit read", async () => {
+    const first = {
+      ...key(0),
+      page: 0 as const,
+      boundary: 2,
+      operationId: "old",
+      outcome: "unknown" as const,
+    }
+    const next = { ...first, operationId: "new" }
+    await savePageInsertion(first)
+    // Another realm has its own cache but writes the same browser database.
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("cardstack-page-reviews", 1)
+      open.onsuccess = () => {
+        const db = open.result
+        const tx = db.transaction("reviews", "readwrite")
+        tx.objectStore("reviews").put(next)
+        tx.oncomplete = () => {
+          db.close()
+          resolve()
+        }
+        tx.onabort = () => {
+          db.close()
+          reject(tx.error)
+        }
+      }
+      open.onerror = () => reject(open.error)
+    })
+    const get = IDBObjectStore.prototype.get
+    vi.spyOn(IDBObjectStore.prototype, "get").mockImplementationOnce(function (
+      this: IDBObjectStore,
+      recordKey
+    ) {
+      this.transaction.addEventListener(
+        "complete",
+        () => {
+          vi.spyOn(indexedDB, "open").mockImplementation(() => {
+            throw new Error("Storage closed")
+          })
+        },
+        { once: true }
+      )
+      return get.call(this, recordKey)
+    })
+    try {
+      expect(await recoverPageInsertion(first, "added")).toEqual(next)
+      expect(await loadPageInsertion(first)).toEqual(next)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it("retries aborted recovery without losing or shifting reviews twice", async () => {
     await savePageReview(review(3))
     const insertion = {

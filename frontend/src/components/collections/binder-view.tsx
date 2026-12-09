@@ -171,33 +171,52 @@ export function BinderView({
   const [reviewsChecked, setReviewsChecked] = useState(false)
   const reviewsBlocked = !reviewsChecked || insertion !== undefined
 
+  const rows = binderPage?.layout.rows
+  const columns = binderPage?.layout.columns
   useEffect(() => {
     setReviewsChecked(false)
     if (!userId || !globalThis.indexedDB) {
       setReviewsChecked(true)
       return
     }
+    if (rows === undefined || columns === undefined) return
     let current = true
-    loadPageInsertion({ userId, collectionId }).then(
-      (found) => {
-        if (!current) return
-        setInsertion(found)
-        setReviewsChecked(true)
-      },
-      () => {
-        if (current) setReviewsChecked(true)
+    const show = (found: PageInsertion | undefined) => {
+      if (!current) return
+      setInsertion(found)
+      setReviewsChecked(true)
+    }
+    withPageReviewLock({ userId, collectionId }, async () => {
+      const found = await loadPageInsertion({ userId, collectionId })
+      if (found) return found
+      const pages = await discardMismatchedReviews(
+        { userId, collectionId },
+        { rows, columns }
+      )
+      if (pages.length > 0) {
+        toast.info(
+          `Discarded the pending review of Page ${pages.join(" and Page ")}: the Layout changed.`
+        )
+        setReviewsVersion((version) => version + 1)
+        void invalidatePendingReviews(queryClient)
       }
-    )
+      return undefined
+    }).then(show, () => {
+      void loadPageInsertion({ userId, collectionId }).then(show, () => {
+        if (current) setReviewsChecked(true)
+      })
+    })
     return () => {
       current = false
     }
-  }, [userId, collectionId])
+  }, [queryClient, userId, collectionId, rows, columns])
 
   async function recoverInsertion() {
     if (!userId || !insertion) return
     setAddingPage(true)
     try {
       await withPageReviewLock(insertion, async () => {
+        await loadPageReviewRevision(insertion)
         const current = await loadPageInsertion(insertion)
         if (!current || current.operationId !== insertion.operationId) {
           setInsertion(current)
@@ -270,40 +289,6 @@ export function BinderView({
       ?.querySelector<HTMLElement>('[aria-pressed="true"]')
       ?.focus()
   }, [binderPage, highlighted])
-
-  // A review saved for another Layout no longer fits its cells, so it goes when
-  // the binder opens.
-  const rows = binderPage?.layout.rows
-  const columns = binderPage?.layout.columns
-  useEffect(() => {
-    if (
-      reviewsBlocked ||
-      userId === undefined ||
-      rows === undefined ||
-      columns === undefined
-    ) {
-      return
-    }
-    // Without IndexedDB nothing was saved, so there is nothing to discard.
-    withPageReviewLock({ userId, collectionId }, async () => {
-      if (await loadPageInsertion({ userId, collectionId }))
-        throw new PageReviewBlockedError()
-      return discardMismatchedReviews(
-        { userId, collectionId },
-        { rows, columns }
-      )
-    }).then(
-      (pages) => {
-        if (pages.length === 0) return
-        toast.info(
-          `Discarded the pending review of Page ${pages.join(" and Page ")}: the Layout changed.`
-        )
-        setReviewsVersion((version) => version + 1)
-        void invalidatePendingReviews(queryClient)
-      },
-      () => undefined
-    )
-  }, [queryClient, userId, collectionId, rows, columns, reviewsBlocked])
 
   // Steps from the requested Page, not the shown one, so two quick taps move
   // two Pages even before the first has loaded.
@@ -469,6 +454,29 @@ export function BinderView({
     }
   }
 
+  async function checkLeafReviews() {
+    if (!userId) throw new PageReviewBlockedError()
+    const scope = { userId, collectionId }
+    let active: PageInsertion | undefined
+    let revision: string | undefined
+    let reviews: PendingPageReview[]
+    try {
+      active = await loadPageInsertion(scope)
+      revision = await loadPageReviewRevision(scope)
+      reviews = await listPageReviews(userId, collectionId)
+    } catch {
+      throw new PageReviewBlockedError(
+        "Browser storage is unavailable. Restore storage, then retry this Leaf change."
+      )
+    }
+    if (active || revision !== query.data?.revision)
+      throw new PageReviewBlockedError()
+    if (reviews.some((review) => review.confirmation))
+      throw new PageReviewBlockedError(
+        "Finish cleaning up the saved scan before changing Leaves."
+      )
+  }
+
   async function addLeaf(placement: "before" | "after") {
     if (!binderPage || !userId) return
     setLeafError(null)
@@ -476,11 +484,7 @@ export function BinderView({
     let saved = false
     try {
       await withPageReviewLock({ userId, collectionId }, async () => {
-        await assertPageReviewReady(
-          { userId, collectionId },
-          query.data?.revision,
-          true
-        )
+        await checkLeafReviews()
         const response = await addLeafMutation.mutateAsync({
           id: collectionId,
           data: { leaf: binderPage.leaf, placement },
@@ -493,8 +497,8 @@ export function BinderView({
         clearSlotMarks()
         const leaf =
           placement === "after" ? binderPage.leaf + 1 : binderPage.leaf
-        setRequestedPage(pageOf(leaf, "front"))
         await moveReviews({ kind: "add", leaf })
+        setRequestedPage(pageOf(leaf, "front"))
         setReviewsVersion((version) => version + 1)
         void invalidatePendingReviews(queryClient)
       })
@@ -519,11 +523,7 @@ export function BinderView({
     let saved = false
     try {
       await withPageReviewLock({ userId, collectionId }, async () => {
-        await assertPageReviewReady(
-          { userId, collectionId },
-          query.data?.revision,
-          true
-        )
+        await checkLeafReviews()
         const response = await removeLeafMutation.mutateAsync({
           id: collectionId,
           leaf: binderPage.leaf,
@@ -536,16 +536,15 @@ export function BinderView({
         }
         saved = true
         clearSlotMarks()
-        setRequestedPage(
-          Math.min(
-            pageOf(binderPage.leaf, "front"),
-            pageOf(response.data.data.leafCount, "back")
-          )
+        const nextPage = Math.min(
+          pageOf(binderPage.leaf, "front"),
+          pageOf(response.data.data.leafCount, "back")
         )
         const pages = await moveReviews({
           kind: "remove",
           leaf: binderPage.leaf,
         })
+        setRequestedPage(nextPage)
         if (pages.length > 0)
           toast.info(
             `Discarded the pending review of Page ${pages.join(" and Page ")} with its Leaf.`

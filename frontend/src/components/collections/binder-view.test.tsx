@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { toast } from "sonner"
 import { BinderView } from "./binder-view"
 import { CreateBinderPanel } from "./create-binder-panel"
@@ -18,6 +19,11 @@ vi.mock("@/lib/session", () => ({
     isLoading: false,
   }),
 }))
+
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory())
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange)
+})
 
 afterEach(() => {
   cleanup()

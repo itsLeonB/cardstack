@@ -44,6 +44,10 @@ export function ScanThisPageButton({
         : await loadPageReview({ userId, collectionId, page }).catch(
             () => undefined
           )
+    if (found?.confirmation) {
+      onScan(found)
+      return
+    }
     if (found) setPending(found)
     else onScan(undefined)
   }

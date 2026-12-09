@@ -1,6 +1,7 @@
 import { vi } from "vitest"
 import type {
   BinderPageSlotBody,
+  BinderLayout,
   CardSummary,
   InventoryItem,
 } from "@/generated/models"
@@ -49,6 +50,8 @@ export interface RequestBody {
   leaf?: number
   page?: number
   reserveLastPage?: boolean
+  operationId?: string
+  expectedLeafCount?: number
   slots?: BinderPageSlotBody[] | null
   placement?: string
   cardId?: string
@@ -75,6 +78,7 @@ export interface FakeBinder {
   /** What the Collection's entries list answers with. */
   entries: InventoryItem[]
   requests: { method: string; path: string; body?: RequestBody }[]
+  pageInsertions: Record<string, { body: RequestBody; layout: BinderLayout }>
 }
 
 export function fakeBinder(overrides: Partial<FakeBinder> = {}): FakeBinder {
@@ -88,6 +92,7 @@ export function fakeBinder(overrides: Partial<FakeBinder> = {}): FakeBinder {
     catalog: [],
     entries: [],
     requests: [],
+    pageInsertions: {},
     ...overrides,
   }
 }
@@ -240,6 +245,24 @@ function respond(
     })
   }
   if (method === "POST" && path.endsWith("/binder/pages")) {
+    if (!body?.operationId || !body.expectedLeafCount)
+      return json(400, {
+        detail: "Operation and expected capacity are required",
+      })
+    const recorded = b.pageInsertions[body.operationId]
+    if (recorded) {
+      if (JSON.stringify(recorded.body) !== JSON.stringify(body))
+        return json(409, {
+          code: "binder_page_insertion_conflict",
+          detail: "Operation body changed",
+        })
+      return json(201, { data: recorded.layout })
+    }
+    if (body.expectedLeafCount !== b.leafCount)
+      return json(409, {
+        code: "binder_capacity_changed",
+        detail: "Binder capacity changed",
+      })
     if (b.writeError)
       return json(b.writeError.status, { detail: b.writeError.detail })
     const at = (body?.page ?? 1) + (body?.placement === "after" ? 1 : 0)
@@ -251,7 +274,9 @@ function respond(
     )
       b.leafCount += 1
     shiftPages(b, at, 1)
-    return json(201, { data: layoutOf(b) })
+    const layout = layoutOf(b)
+    b.pageInsertions[body.operationId] = { body, layout }
+    return json(201, { data: layout })
   }
   if (method === "POST" && path.endsWith("/binder/leaves")) {
     const leaf = body?.leaf ?? 1

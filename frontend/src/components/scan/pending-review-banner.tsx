@@ -72,7 +72,13 @@ export function PendingReviewBanner({
 
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3">
-      <p className="text-sm">This Page has an unfinished scan.</p>
+      <p className="text-sm">
+        {review.confirmation === "confirmed"
+          ? "This Page is saved. Its local review needs cleanup."
+          : review.confirmation === "saving"
+            ? "This Page save has no confirmed result. Do not confirm it again."
+            : "This Page has an unfinished scan."}
+      </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -80,11 +86,21 @@ export function PendingReviewBanner({
       )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => onResume(review)}>
-          Resume
+          {review.confirmation === "confirmed"
+            ? "Retry cleanup"
+            : review.confirmation === "saving"
+              ? "View save status"
+              : "Resume"}
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setDiscarding(true)}>
-          Discard
-        </Button>
+        {!review.confirmation && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDiscarding(true)}
+          >
+            Discard
+          </Button>
+        )}
       </div>
 
       <AlertDialog open={discarding} onOpenChange={setDiscarding}>

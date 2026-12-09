@@ -162,6 +162,25 @@ export async function loadPageReviewRevision(
   return record?.revision
 }
 
+export async function advancePageReviewRevision(
+  scope: ReviewScope
+): Promise<void> {
+  const revision = crypto.randomUUID()
+  await transact("readwrite", (store) => {
+    const read = store.getAll(
+      IDBKeyRange.bound(
+        [scope.userId, scope.collectionId, 1],
+        [scope.userId, scope.collectionId, Infinity]
+      )
+    )
+    read.onsuccess = () => {
+      for (const review of read.result) store.put({ ...review, revision })
+      store.put({ ...scope, page: -1, revision })
+    }
+    return read
+  })
+}
+
 export async function loadPageInsertion(
   scope: ReviewScope
 ): Promise<PageInsertion | undefined> {
@@ -308,21 +327,30 @@ export async function recoverPageInsertion(
     const known = insertionCache().get(scopeKey(scope))
     if (known?.operationId === expected.operationId && outcome !== "unknown")
       insertionCache().set(scopeKey(scope), { ...known, outcome })
-    if (outcome !== "unknown")
+    if (outcome !== "unknown") {
+      let recorded: PageInsertion | undefined
       await transact("readwrite", (store) => {
         const request: IDBRequest<PageInsertion | undefined> = store.get(
           keyOf({ ...scope, page: 0 })
         )
         request.onsuccess = () => {
-          const insertion = request.result
+          recorded = request.result
           if (
-            insertion?.operationId === expected.operationId &&
-            insertion.outcome === "unknown"
-          )
-            store.put({ ...insertion, outcome })
+            recorded?.operationId === expected.operationId &&
+            recorded.outcome === "unknown"
+          ) {
+            recorded = { ...recorded, outcome }
+            store.put(recorded)
+          }
         }
         return request
-      }).catch(() => undefined)
+      })
+        .then(() => {
+          if (recorded) insertionCache().set(scopeKey(scope), recorded)
+          else insertionCache().delete(scopeKey(scope))
+        })
+        .catch(() => undefined)
+    }
     throw error
   }
   if (remaining) insertionCache().set(scopeKey(scope), remaining)

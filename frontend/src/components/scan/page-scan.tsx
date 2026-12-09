@@ -28,6 +28,7 @@ import { refreshAfterSlotWrite } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
+  advancePageReviewRevision,
   loadPageReviewRevision,
   withPageReviewLock,
   PageReviewBlockedError,
@@ -381,6 +382,7 @@ export function ScanPageFlow({
           { ...scope, page: page.page },
           "confirmed"
         )
+        await advancePageReviewRevision(scope)
         await removePageReview({ ...scope, page: page.page })
       }
       void invalidatePendingReviews(queryClient)
@@ -425,6 +427,7 @@ export function ScanPageFlow({
           { userId, collectionId, page: page.page },
           "confirmed"
         )
+        await advancePageReviewRevision({ userId, collectionId })
         await removePageReview({ userId, collectionId, page: page.page })
       })
       void invalidatePendingReviews(queryClient)

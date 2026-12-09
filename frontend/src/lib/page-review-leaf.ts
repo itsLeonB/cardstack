@@ -6,6 +6,7 @@
  */
 import {
   listPageReviews,
+  advancePageReviewRevision,
   removePageReview,
   renamePageReview,
 } from "@/lib/page-review-store"
@@ -65,6 +66,7 @@ export async function applyLeafChange(
   for (const { from, to } of plan.renames) {
     await renamePageReview({ ...scope, page: from }, to)
   }
+  await advancePageReviewRevision(scope)
   return plan.discard
 }
 
@@ -75,7 +77,9 @@ export async function discardMismatchedReviews(
 ): Promise<number[]> {
   const reviews = await listPageReviews(scope.userId, scope.collectionId)
   const stale = reviews.filter(
-    (review) => review.cells.length !== layout.rows * layout.columns
+    (review) =>
+      !review.confirmation &&
+      review.cells.length !== layout.rows * layout.columns
   )
   for (const review of stale) {
     await removePageReview({ ...scope, page: review.page })
