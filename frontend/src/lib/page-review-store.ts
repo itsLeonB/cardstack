@@ -38,6 +38,7 @@ export interface PendingPageReview extends PageReviewKey {
   revision?: string
   reviewId?: string
   confirmation?: "saving" | "confirmed"
+  confirmationAttemptId?: string
   grid: Grid
   cells: PageCell[]
   /** The downscaled Page photo the cells were cut from. Absent on a review saved before it was kept. */
@@ -123,7 +124,8 @@ export function listPageReviews(
 }
 
 async function removeReviewVersion(
-  key: PageReviewKey & Pick<PendingPageReview, "revision" | "reviewId">,
+  key: PageReviewKey &
+    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">,
   confirmed: boolean
 ): Promise<void> {
   let blocked = false
@@ -137,37 +139,18 @@ async function removeReviewVersion(
       if (
         review.revision !== key.revision ||
         review.reviewId !== key.reviewId ||
+        review.confirmationAttemptId !== key.confirmationAttemptId ||
         !!review.confirmation !== confirmed
       ) {
         blocked = !confirmed
         return
       }
       store.delete(keyOf(key))
-      if (!confirmed) {
-        store.put({
-          userId: key.userId,
-          collectionId: key.collectionId,
-          page: discardedKey(key)[2],
-        })
-        return
-      }
-      // Clear the draft and invalidate old open scans in the same commit.
-      const revision = crypto.randomUUID()
-      const remaining: IDBRequest<PendingPageReview[]> = store.getAll(
-        IDBKeyRange.bound(
-          [key.userId, key.collectionId, 1],
-          [key.userId, key.collectionId, Infinity]
-        )
-      )
-      remaining.onsuccess = () => {
-        for (const saved of remaining.result) store.put({ ...saved, revision })
-        store.put({
-          userId: key.userId,
-          collectionId: key.collectionId,
-          page: -1,
-          revision,
-        })
-      }
+      store.put({
+        userId: key.userId,
+        collectionId: key.collectionId,
+        page: discardedKey(key)[2],
+      })
     }
     return read
   })
@@ -180,7 +163,8 @@ export function discardPageReview(review: PendingPageReview): Promise<void> {
 
 /** The caller holds the binder lock and knows this review's PUT succeeded. */
 export function cleanupPageReview(
-  review: PageReviewKey & Pick<PendingPageReview, "revision" | "reviewId">
+  review: PageReviewKey &
+    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">
 ): Promise<void> {
   return removeReviewVersion(review, true)
 }
@@ -286,7 +270,7 @@ export async function loadPageInsertion(
   if (
     found?.operationId === known?.operationId &&
     (found?.outcome === "unknown" || found?.outcome === "prepared") &&
-    known
+    (known?.outcome === "added" || known?.outcome === "refused")
   )
     found = { ...found, outcome: known.outcome }
   if (found) insertionCache().set(scopeKey(scope), found)

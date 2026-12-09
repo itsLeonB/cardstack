@@ -11,10 +11,12 @@ import {
   renamePageReview,
   savePageReview,
   discardPageReview,
+  cleanupPageReview,
   resolvePageReviewConfirmation,
   setPageReviewConfirmation,
 } from "./page-review-store"
 import type { PendingPageReview } from "./page-review-store"
+import { transactStore } from "@/lib/indexed-db"
 
 // jsdom's Blob does not survive the in-memory IndexedDB's structured clone, so
 // photos here are Node's Blob, which does and is what a browser's Blob is to IndexedDB.
@@ -53,6 +55,72 @@ beforeEach(() => {
 })
 
 describe("page review store", () => {
+  it.each(["prepared", "unknown", "added", "refused"] as const)(
+    "does not downgrade a recorded unknown outcome from cached %s",
+    async (outcome) => {
+      const cached = {
+        ...key(0),
+        page: 0 as const,
+        operationId: "shared",
+        boundary: 1,
+        outcome,
+      }
+      await savePageInsertion(cached)
+      // Another tab records submission without updating this tab's cache.
+      await transactStore(
+        "cardstack-page-reviews",
+        "reviews",
+        ["userId", "collectionId", "page"],
+        "readwrite",
+        (store) => store.put({ ...cached, outcome: "unknown" })
+      )
+      const loaded = await loadPageInsertion(cached)
+      expect(loaded?.outcome).toBe(
+        outcome === "added" || outcome === "refused" ? outcome : "unknown"
+      )
+    }
+  )
+
+  it("finishes one confirmed review without invalidating edits on another Page", async () => {
+    const completed = {
+      ...review(1),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    const editing = { ...review(2), reviewId: "unrelated" }
+    await savePageReview(completed)
+    await savePageReview(editing)
+    await cleanupPageReview(completed)
+    await savePageReview({
+      ...editing,
+      cells: editing.cells.map((cell) => ({ ...cell, mark: "empty" as const })),
+    })
+    expect(
+      (await loadPageReview(editing))?.cells.every(
+        (cell) => cell.mark === "empty"
+      )
+    ).toBe(true)
+    await expect(
+      savePageReview({ ...completed, confirmation: undefined })
+    ).rejects.toThrow(/moved|recovery/)
+  })
+
+  it("preserves a newer Confirm attempt when a stale cleanup uses the same review identity", async () => {
+    const current = {
+      ...review(1),
+      reviewId: "same-review",
+      confirmation: "confirmed" as const,
+      confirmationAttemptId: "new-attempt",
+    }
+    await savePageReview(current)
+    const before = await loadPageReview(current)
+    await cleanupPageReview({
+      ...current,
+      confirmationAttemptId: "old-attempt",
+    })
+    expect(await loadPageReview(current)).toEqual(before)
+  })
+
   it("keeps a discarded identity invalid while a fresh review can save", async () => {
     const discarded = { ...review(3), reviewId: "discarded" }
     await savePageReview(discarded)
