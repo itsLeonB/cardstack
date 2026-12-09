@@ -42,6 +42,7 @@ import {
   withPageReviewLock,
   loadPageInsertion,
   loadPageReviewRevision,
+  loadPageReviewWriteGeneration,
   assertPageReviewReady,
   savePageInsertion,
   savePageInsertionRequest,
@@ -154,10 +155,17 @@ export function BinderView({
               () => undefined
             )
           : undefined
+      const writeGeneration =
+        userId && globalThis.indexedDB
+          ? await loadPageReviewWriteGeneration(
+              { userId, collectionId, page: requestedPage },
+              revision
+            ).catch(() => undefined)
+          : undefined
       const response = await getBinderPage(collectionId, requestedPage, {
         signal,
       })
-      return { ...response, revision }
+      return { ...response, revision, writeGeneration }
     },
     placeholderData: keepPreviousData,
     enabled: !detached,
@@ -800,10 +808,11 @@ export function BinderView({
   function startSlotMove(
     slot: BinderSlot,
     source: SlotRef,
-    revision: string | undefined
+    revision: string | undefined,
+    writeGeneration: string | undefined
   ) {
     setSelectedSlot(null)
-    startMove(slot, source, revision)
+    startMove(slot, source, revision, writeGeneration)
   }
 
   const leafRecovery = leafChange && (
@@ -1063,7 +1072,7 @@ export function BinderView({
               column: slot.column,
             }
             if (moving) {
-              moveTo(at, query.data?.revision)
+              moveTo(at, query.data?.revision, query.data?.writeGeneration)
               return
             }
             setHighlighted(null)
@@ -1078,8 +1087,11 @@ export function BinderView({
             at={openSlot}
             slot={shownSlot}
             revision={query.data?.revision}
+            writeGeneration={query.data?.writeGeneration}
             onClose={closeSlot}
-            onMove={(revision) => startSlotMove(shownSlot, openSlot, revision)}
+            onMove={(revision, writeGeneration) =>
+              startSlotMove(shownSlot, openSlot, revision, writeGeneration)
+            }
           />
         )}
       </section>

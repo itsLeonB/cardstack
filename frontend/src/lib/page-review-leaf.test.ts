@@ -6,6 +6,10 @@ import { planPageReviewShift } from "./page-review-shift"
 import type { PageReviewShift, LeafChange } from "./page-review-shift"
 import {
   listPageReviews,
+  loadPageReview,
+  loadPageReviewWriteGeneration,
+  cleanupPageReview,
+  preparePageReviewConfirmation,
   shiftLeafReviews,
   savePageReview,
   savePageInsertion,
@@ -161,7 +165,18 @@ describe("shiftLeafReviews", () => {
   })
 
   it("shifts a review after an added Leaf to its new Page", async () => {
-    await savePageReview(review(5))
+    const completed = {
+      ...review(5),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(completed)
+    await cleanupPageReview(completed)
+    await savePageReview({
+      ...review(5),
+      reviewId: "fresh",
+      writeGeneration: await loadPageReviewWriteGeneration(completed),
+    })
 
     const discarded = await shiftLeafReviews(
       await committedLeafChange(scope, { kind: "add", leaf: 2 })
@@ -171,6 +186,10 @@ describe("shiftLeafReviews", () => {
     const [moved] = await listPageReviews("user-1", "col-1")
     expect(moved.page).toBe(7)
     expect(moved.cells).toHaveLength(2)
+    expect(moved.writeGeneration).toBeUndefined()
+    await savePageReview(moved)
+    await preparePageReviewConfirmation(moved, "shifted-attempt")
+    expect((await loadPageReview(moved))?.confirmation).toBe("saving")
   })
 })
 
@@ -286,7 +305,18 @@ describe("recoverPageInsertion", () => {
   it("keeps adjacent reviews distinct, with their progress and photos, without touching another owner or binder", async () => {
     const scope = { userId: "user-1", collectionId: "col-1" }
     const earlier = review(1)
-    const pending = review(2)
+    const completed = {
+      ...review(2),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(completed)
+    await cleanupPageReview(completed)
+    const pending = {
+      ...review(2),
+      reviewId: "fresh",
+      writeGeneration: await loadPageReviewWriteGeneration(completed),
+    }
     pending.cells[0]!.match = { status: "loading" }
     pending.cells[1]!.mark = "unidentified"
     const later = review(3)
@@ -337,6 +367,10 @@ describe("recoverPageInsertion", () => {
       },
     ])
     expect(await moved[2]?.photo?.text()).toBe("cell")
+    expect(moved[1].writeGeneration).toBeUndefined()
+    await savePageReview(moved[1])
+    await preparePageReviewConfirmation(moved[1], "shifted-attempt")
+    expect((await loadPageReview(moved[1]))?.confirmation).toBe("saving")
     expect(
       (await listPageReviews("user-2", "col-1")).map((r) => r.page)
     ).toEqual([2])
@@ -349,8 +383,48 @@ describe("recoverPageInsertion", () => {
 describe("discardMismatchedReviews", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
 
+  it.each(["replacement", "saving", "confirmed", "revision", "generation"])(
+    "preserves a %s row written after the Layout cleanup lists reviews",
+    async (changed) => {
+      const original = { ...review(1), reviewId: "listed" }
+      await savePageReview(original)
+      const current: PendingPageReview = { ...original }
+      if (changed === "replacement") current.reviewId = "replacement"
+      if (changed === "saving" || changed === "confirmed")
+        current.confirmation = changed
+      if (changed === "revision") current.revision = "new-revision"
+      if (changed === "generation") current.writeGeneration = "new-generation"
+      const getAll = IDBObjectStore.prototype.getAll
+      const race = vi
+        .spyOn(IDBObjectStore.prototype, "getAll")
+        .mockImplementationOnce(function (this: IDBObjectStore, range) {
+          const request = getAll.call(this, range)
+          request.addEventListener(
+            "success",
+            () => {
+              this.transaction.db
+                .transaction("reviews", "readwrite")
+                .objectStore("reviews")
+                .put(current)
+            },
+            { once: true }
+          )
+          return request
+        })
+      try {
+        expect(
+          await discardMismatchedReviews(scope, { rows: 1, columns: 3 })
+        ).toEqual([])
+      } finally {
+        race.mockRestore()
+      }
+      expect(await loadPageReview(original)).toEqual(current)
+    }
+  )
+
   it("discards this binder's reviews whose cell count is not rows x columns", async () => {
-    await savePageReview(review(1, { cells: 2 }))
+    const old = { ...review(1, { cells: 2 }), reviewId: "retired" }
+    await savePageReview(old)
     await savePageReview(review(2, { cells: 3 }))
     await savePageReview(review(3, { cells: 2, userId: "user-2" }))
 
@@ -361,9 +435,15 @@ describe("discardMismatchedReviews", () => {
     })
 
     expect(discarded).toEqual([1])
+    await expect(savePageReview(old)).rejects.toThrow(/moved|recovery/)
+    const fresh = { ...old, reviewId: "fresh", cells: old.cells.slice(0, 1) }
+    await savePageReview(fresh)
+    await preparePageReviewConfirmation(fresh, "fresh-attempt")
+    expect((await loadPageReview(fresh))?.confirmation).toBe("saving")
+    // The fresh review remains protected while Confirm is in flight.
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
-    ).toEqual([2])
+    ).toEqual([1, 2])
     expect(
       (await listPageReviews("user-2", "col-1")).map((r) => r.page)
     ).toEqual([3])

@@ -58,6 +58,7 @@ export function SlotPanel({
   at,
   slot,
   revision,
+  writeGeneration,
   onClose,
   onMove,
 }: {
@@ -66,15 +67,20 @@ export function SlotPanel({
   at: SlotRef
   slot: BinderSlot
   revision?: string
+  writeGeneration?: string
   /** Closes the panel, after a write succeeds or from the Close button. */
   onClose: () => void
   /** Picks this Slot as the source of a move; the binder view takes over from there. */
-  onMove: (revision: string | undefined) => void
+  onMove: (
+    revision: string | undefined,
+    writeGeneration: string | undefined
+  ) => void
 }) {
   const queryClient = useQueryClient()
   const { user } = useSession()
   const [searching, setSearching] = useState(false)
   const [selectedRevision] = useState(revision)
+  const [selectedWriteGeneration] = useState(writeGeneration)
   const [error, setError] = useState<string | null>(null)
   const placeMutation = usePlaceBinderCard()
   const clearMutation = useClearBinderSlot()
@@ -100,7 +106,9 @@ export function SlotPanel({
         try {
           await assertPageReviewReady(
             { userId: user.id, collectionId },
-            selectedRevision
+            selectedRevision,
+            false,
+            { page: at.page, generation: selectedWriteGeneration }
           )
         } catch (reason) {
           refreshAfterSlotWrite(queryClient, collectionId)
@@ -143,7 +151,7 @@ export function SlotPanel({
     if (action === "place" || action === "replace") {
       setSearching(true)
     } else if (action === "move") {
-      onMove(selectedRevision)
+      onMove(selectedRevision, selectedWriteGeneration)
     } else if (action === "clear") {
       writeSlot(
         () => clearMutation.mutateAsync(target),

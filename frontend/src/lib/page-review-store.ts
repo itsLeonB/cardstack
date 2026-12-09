@@ -36,6 +36,7 @@ export interface PageReviewKey {
 export interface PendingPageReview extends PageReviewKey {
   /** Rejects old open scans after a Page insertion, even after recovery ends. */
   revision?: string
+  writeGeneration?: string
   reviewId?: string
   confirmation?: "saving" | "confirmed"
   /** Unique generation for one Confirm, independent of the review identity. */
@@ -61,7 +62,13 @@ const keyOf = ({ userId, collectionId, page }: PageReviewKey) => [
   page,
 ]
 
-// Discard markers use string keys, outside the numeric Page range.
+// Markers use string keys, outside the numeric Page range.
+const writeGenerationKey = (key: PageReviewKey, revision?: string) => [
+  key.userId,
+  key.collectionId,
+  `write:${revision ?? ""}:${key.page}`,
+]
+
 const discardedKey = (
   review: PageReviewKey & Pick<PendingPageReview, "reviewId" | "revision">
 ) => [
@@ -106,6 +113,12 @@ async function writePageReview(
           request.result.some(
             (record) => record.page === 0 || record.page === -2
           ) || revision.result?.revision !== review.revision
+        const generation = store.get(
+          writeGenerationKey(review, review.revision)
+        )
+        generation.onsuccess = () => {
+          blocked ||= generation.result?.generation !== review.writeGeneration
+        }
         const existing = store.get(keyOf(review))
         existing.onsuccess = () => {
           blocked ||=
@@ -147,7 +160,10 @@ export function listPageReviews(
 
 async function removeReviewVersion(
   key: PageReviewKey &
-    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">,
+    Pick<
+      PendingPageReview,
+      "revision" | "writeGeneration" | "reviewId" | "confirmationAttemptId"
+    >,
   confirmed: boolean
 ): Promise<void> {
   let blocked = false
@@ -160,6 +176,7 @@ async function removeReviewVersion(
       if (!review) return
       if (
         review.revision !== key.revision ||
+        review.writeGeneration !== key.writeGeneration ||
         review.reviewId !== key.reviewId ||
         review.confirmationAttemptId !== key.confirmationAttemptId ||
         !!review.confirmation !== confirmed
@@ -168,6 +185,13 @@ async function removeReviewVersion(
         return
       }
       store.delete(keyOf(key))
+      if (confirmed)
+        store.put({
+          userId: key.userId,
+          collectionId: key.collectionId,
+          page: writeGenerationKey(key, key.revision)[2],
+          generation: newPageConfirmationId(),
+        })
       store.put({
         userId: key.userId,
         collectionId: key.collectionId,
@@ -186,13 +210,45 @@ export function discardPageReview(review: PendingPageReview): Promise<void> {
 /** The caller holds the binder lock and knows this review's PUT succeeded. */
 export function cleanupPageReview(
   review: PageReviewKey &
-    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">
+    Pick<
+      PendingPageReview,
+      "revision" | "writeGeneration" | "reviewId" | "confirmationAttemptId"
+    >
 ): Promise<void> {
   return removeReviewVersion(review, true)
 }
 
-export async function removePageReview(key: PageReviewKey): Promise<void> {
-  await transact("readwrite", (store) => store.delete(keyOf(key)))
+/** The caller holds the binder lock while discarding a listed Layout mismatch. */
+export async function removePageReview(
+  expected: PageReviewKey &
+    Pick<PendingPageReview, "reviewId" | "revision" | "writeGeneration">
+): Promise<boolean> {
+  let removed = false
+  await transact("readwrite", (store) => {
+    const read: IDBRequest<PendingPageReview | undefined> = store.get(
+      keyOf(expected)
+    )
+    read.onsuccess = () => {
+      const current = read.result
+      if (
+        !current ||
+        current.confirmation ||
+        current.reviewId !== expected.reviewId ||
+        current.revision !== expected.revision ||
+        current.writeGeneration !== expected.writeGeneration
+      )
+        return
+      store.delete(keyOf(expected))
+      store.put({
+        userId: expected.userId,
+        collectionId: expected.collectionId,
+        page: discardedKey(expected)[2],
+      })
+      removed = true
+    }
+    return read
+  })
+  return removed
 }
 
 // Page zero is a binder-scoped recovery record, never a review.
@@ -247,6 +303,17 @@ export async function withPageReviewLock<T>(
       return work()
     }
   )
+}
+
+export async function loadPageReviewWriteGeneration(
+  key: PageReviewKey,
+  revision?: string
+): Promise<string | undefined> {
+  const record = await transact<{ generation: string } | undefined>(
+    "readonly",
+    (store) => store.get(writeGenerationKey(key, revision))
+  )
+  return record?.generation
 }
 
 export async function loadPageReviewRevision(
@@ -396,7 +463,10 @@ export async function resolvePageReviewConfirmation(
 
 export async function setPageReviewConfirmation(
   key: PageReviewKey &
-    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">,
+    Pick<
+      PendingPageReview,
+      "revision" | "writeGeneration" | "reviewId" | "confirmationAttemptId"
+    >,
   confirmation: PendingPageReview["confirmation"]
 ): Promise<void> {
   await transact("readwrite", (store) => {
@@ -425,7 +495,8 @@ export async function setPageReviewConfirmation(
 export async function assertPageReviewReady(
   scope: ReviewScope,
   revision?: string,
-  memoryOnly = false
+  memoryOnly = false,
+  pageWrite?: { page: number; generation?: string }
 ): Promise<void> {
   if (!globalThis.indexedDB) {
     if (memoryOnly && !leafChangeCache().has(scopeKey(scope))) return
@@ -447,6 +518,14 @@ export async function assertPageReviewReady(
     return
   }
   if (insertion || currentRevision !== revision)
+    throw new PageReviewBlockedError()
+  if (
+    pageWrite &&
+    (await loadPageReviewWriteGeneration(
+      { ...scope, page: pageWrite.page },
+      revision
+    )) !== pageWrite.generation
+  )
     throw new PageReviewBlockedError()
 }
 
@@ -493,6 +572,7 @@ export async function recoverPageInsertion(
                   ? review.page + 1
                   : review.page,
               revision: insertion.operationId,
+              writeGeneration: undefined,
             })
           }
           store.put({ ...scope, page: -1, revision: insertion.operationId })
@@ -717,6 +797,7 @@ export async function shiftLeafReviews(
               ...review,
               page: destinations.get(review.page) ?? review.page,
               revision,
+              writeGeneration: undefined,
             })
         }
         store.put({ ...scope, page: -1, revision })

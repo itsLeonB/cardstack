@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import {
+  assertPageReviewReady,
+  loadPageReviewWriteGeneration,
   listPageReviews,
   loadPageInsertion,
   savePageInsertion,
@@ -92,6 +94,25 @@ describe("page review store", () => {
     await savePageReview(completed)
     await savePageReview(editing)
     await cleanupPageReview(completed)
+    await expect(
+      assertPageReviewReady(completed, undefined, false, { page: 1 })
+    ).rejects.toThrow(/moved|recovery/)
+    await assertPageReviewReady(editing, undefined, false, { page: 2 })
+    const fresh: PendingPageReview = { ...review(1), reviewId: "fresh" }
+    await expect(savePageReview(fresh)).rejects.toThrow(/moved|recovery/)
+    fresh.writeGeneration = await loadPageReviewWriteGeneration(fresh)
+    await assertPageReviewReady(fresh, undefined, false, {
+      page: 1,
+      generation: fresh.writeGeneration,
+    })
+    await savePageReview(fresh)
+    await expect(
+      preparePageReviewConfirmation(
+        { ...fresh, writeGeneration: undefined },
+        "stale"
+      )
+    ).rejects.toThrow(/moved|recovery/)
+    await preparePageReviewConfirmation(fresh, "fresh-attempt")
     await savePageReview({
       ...editing,
       cells: editing.cells.map((cell) => ({ ...cell, mark: "empty" as const })),
@@ -101,6 +122,8 @@ describe("page review store", () => {
         (cell) => cell.mark === "empty"
       )
     ).toBe(true)
+    await preparePageReviewConfirmation(editing, "unrelated-attempt")
+    expect((await loadPageReview(editing))?.confirmation).toBe("saving")
     await expect(
       savePageReview({ ...completed, confirmation: undefined })
     ).rejects.toThrow(/moved|recovery/)
@@ -483,8 +506,8 @@ describe("page review store", () => {
   it("removes a review, and removing a missing one is not an error", async () => {
     await savePageReview(review(3))
 
-    await removePageReview(key(3))
-    await removePageReview(key(3))
+    await removePageReview(review(3))
+    await removePageReview(review(3))
     expect(await loadPageReview(key(3))).toBeUndefined()
   })
 
