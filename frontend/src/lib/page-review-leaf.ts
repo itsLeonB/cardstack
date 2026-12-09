@@ -1,9 +1,3 @@
-/**
- * Keeps pending Page Reviews on the Page they were saved for when a Leaf is
- * added or removed. Each Leaf is two Pages, so every Page from the changed
- * Leaf onward moves by two. Only the signed-in user's reviews of this binder
- * are touched.
- */
 import { listPageReviews, removePageReview } from "@/lib/page-review-store"
 
 interface BinderScope {
