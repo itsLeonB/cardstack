@@ -228,36 +228,30 @@ async function stubApi(page: Page) {
 }
 
 // The colour at the middle of each uploaded cell, decoded in the page.
-async function cellColours(page: Page, jpegs: Buffer[]) {
-  return page.evaluate(
-    async (encoded: string[]) => {
-      const colours: number[][] = []
-      for (const base64 of encoded) {
-        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-        const bitmap = await createImageBitmap(
-          new Blob([bytes], { type: "image/jpeg" })
-        )
-        const canvas = document.createElement("canvas")
-        canvas.width = bitmap.width
-        canvas.height = bitmap.height
-        const context = canvas.getContext("2d")
-        if (!context) throw new Error("No 2D canvas in this browser")
-        context.drawImage(bitmap, 0, 0)
-        const x = Math.floor(bitmap.width / 2) - 5
-        const y = Math.floor(bitmap.height / 2) - 5
-        const { data } = context.getImageData(x, y, 10, 10)
-        const sum = [0, 0, 0]
-        for (let i = 0; i < data.length; i += 4) {
-          sum[0] += data[i]
-          sum[1] += data[i + 1]
-          sum[2] += data[i + 2]
-        }
-        colours.push(sum.map((channel) => channel / (data.length / 4)))
+async function cellColours(page: Page, photoUrls: string[]) {
+  return page.evaluate(async (sources: string[]) => {
+    const colours: number[][] = []
+    for (const source of sources) {
+      const bitmap = await createImageBitmap(await (await fetch(source)).blob())
+      const canvas = document.createElement("canvas")
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const context = canvas.getContext("2d")
+      if (!context) throw new Error("No 2D canvas in this browser")
+      context.drawImage(bitmap, 0, 0)
+      const x = Math.floor(bitmap.width / 2) - 5
+      const y = Math.floor(bitmap.height / 2) - 5
+      const { data } = context.getImageData(x, y, 10, 10)
+      const sum = [0, 0, 0]
+      for (let i = 0; i < data.length; i += 4) {
+        sum[0] += data[i]
+        sum[1] += data[i + 1]
+        sum[2] += data[i + 2]
       }
-      return colours
-    },
-    jpegs.map((jpeg) => jpeg.toString("base64"))
-  )
+      colours.push(sum.map((channel) => channel / (data.length / 4)))
+    }
+    return colours
+  }, photoUrls)
 }
 
 const target = new URL(
@@ -366,9 +360,33 @@ test.describe("Page scan", { tag: SIGNED_IN_TAG }, () => {
       page.getByRole("group", { name: "Row 2, column 2" }).getByText("Card 7")
     ).toBeVisible()
 
-    // The real cut sent four JPEGs, each showing its own quadrant, in grid order.
+    // Concurrent requests may arrive out of order; every quadrant must arrive once.
     expect(api.matchContentTypes).toEqual(Array(4).fill("image/jpeg"))
-    const colours = await cellColours(page, api.matchBodies)
+    const uploaded = await cellColours(
+      page,
+      api.matchBodies.map(
+        (jpeg) => `data:image/jpeg;base64,${jpeg.toString("base64")}`
+      )
+    )
+    expect(
+      uploaded
+        .map((colour) =>
+          QUADRANTS.findIndex((expected) =>
+            expected.every((channel, i) => Math.abs(colour[i] - channel) < 60)
+          )
+        )
+        .sort((a, b) => a - b)
+    ).toEqual([0, 1, 2, 3])
+
+    // The actual Page Review, not network arrival, owns the grid order.
+    const photos = await page
+      .locator('img[alt^="Photo of row "]')
+      .evaluateAll((images) =>
+        // SAFETY: the locator selects only img elements.
+        images.map((image) => (image as HTMLImageElement).src)
+      )
+    expect(photos).toHaveLength(4)
+    const colours = await cellColours(page, photos)
     colours.forEach((colour, index) =>
       QUADRANTS[index].forEach((channel, i) =>
         expect(Math.abs(colour[i] - channel)).toBeLessThan(60)
