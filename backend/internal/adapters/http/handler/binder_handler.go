@@ -322,6 +322,16 @@ func (h *BinderHandler) Routes() []endpoint.Registrable {
 			Secured:     true,
 			HandlerFunc: h.moveSlot,
 		}),
+		endpoint.New(endpoint.Endpoint[binderPageConfirmationResolveInput, dto.BinderPageConfirmationResult]{
+			OperationID: "resolve-binder-page-confirmation",
+			Method:      http.MethodPost,
+			Path:        "/collections/{id}/binder/pages/{page}/confirmations/{operationId}/resolve",
+			Summary:     "Return the original Confirm result if saved, or record a terminal cancellation that refuses a late PUT",
+			Tags:        []string{"binder"},
+			SuccessCode: http.StatusOK,
+			Secured:     true,
+			HandlerFunc: h.resolvePageConfirmation,
+		}),
 		endpoint.New(endpoint.Endpoint[binderPageReplaceInput, dto.BinderPageReplaceResult]{
 			OperationID: "replace-binder-page",
 			Method:      http.MethodPut,

@@ -12,7 +12,21 @@ type BinderPageReplace struct {
 	ProfileID    uuid.UUID
 	CollectionID uuid.UUID
 	Page         int
+	OperationID  *uuid.UUID
 	Slots        []BinderSlotState
+}
+
+// BinderPageConfirmationResolve fences an attempt that has no committed receipt.
+type BinderPageConfirmationResolve struct {
+	ProfileID    uuid.UUID
+	CollectionID uuid.UUID
+	Page         int
+	OperationID  uuid.UUID
+}
+
+type BinderPageConfirmationResult struct {
+	Outcome string                   `json:"outcome" enum:"saved,not-saved" doc:"The terminal server-recorded outcome of this Confirm attempt."`
+	Result  *BinderPageReplaceResult `json:"result,omitempty" doc:"The original saved result, present only when outcome is saved."`
 }
 
 // BinderSlotState is the state one Slot is asked to hold. CardID is read only
