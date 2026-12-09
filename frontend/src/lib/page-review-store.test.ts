@@ -10,6 +10,8 @@ import {
   removePageReview,
   renamePageReview,
   savePageReview,
+  resolvePageReviewConfirmation,
+  setPageReviewConfirmation,
 } from "./page-review-store"
 import type { PendingPageReview } from "./page-review-store"
 
@@ -50,6 +52,58 @@ beforeEach(() => {
 })
 
 describe("page review store", () => {
+  it("makes owner resolution conditional on the same saving review and invalidates old decisions", async () => {
+    const original = {
+      ...review(3),
+      reviewId: "first-attempt",
+      confirmation: "saving" as const,
+    }
+    await savePageReview(original)
+    const editing = await resolvePageReviewConfirmation(original, "not-saved")
+    expect((await loadPageReview(key(3)))?.confirmation).toBeUndefined()
+    expect(editing.reviewId).not.toBe(original.reviewId)
+    await setPageReviewConfirmation(editing, "saving")
+    const nextAttempt = await loadPageReview(key(3))
+    await expect(
+      resolvePageReviewConfirmation(original, "saved")
+    ).rejects.toThrow(/moved|recovery/)
+    expect(await loadPageReview(key(3))).toEqual(nextAttempt)
+    await resolvePageReviewConfirmation(editing, "saved")
+    expect((await loadPageReview(key(3)))?.confirmation).toBe("confirmed")
+    await expect(
+      resolvePageReviewConfirmation(editing, "not-saved")
+    ).rejects.toThrow(/moved|recovery/)
+    expect((await loadPageReview(key(3)))?.confirmation).toBe("confirmed")
+  })
+
+  it.each(["missing", "editing", "reviewId", "revision"])(
+    "leaves a %s review unchanged by a stale resolution",
+    async (changed) => {
+      const original = {
+        ...review(3),
+        reviewId: "expected",
+        confirmation: "saving" as const,
+      }
+      if (changed !== "missing")
+        await savePageReview({
+          ...original,
+          ...(changed === "editing" && { confirmation: undefined }),
+          ...(changed === "reviewId" && { reviewId: "replacement" }),
+        })
+      const before = await loadPageReview(key(3))
+      await expect(
+        resolvePageReviewConfirmation(
+          {
+            ...original,
+            ...(changed === "revision" && { revision: "old-revision" }),
+          },
+          "not-saved"
+        )
+      ).rejects.toThrow(/moved|recovery/)
+      expect(await loadPageReview(key(3))).toEqual(before)
+    }
+  )
+
   it("claims a binder exclusively until recovery and never replays a consumed operation", async () => {
     await savePageReview(review(3))
     const first = {

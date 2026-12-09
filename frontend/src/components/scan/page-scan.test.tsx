@@ -961,8 +961,12 @@ describe("ScanPageFlow", () => {
   })
 
   it.each(["missing", "open fails"])(
-    "submits a memory-only review when IndexedDB is %s",
+    "submits a memory-only review without randomUUID when IndexedDB is %s",
     async (storage) => {
+      vi.stubGlobal("crypto", {
+        getRandomValues: crypto.getRandomValues.bind(crypto),
+        randomUUID: undefined,
+      })
       Object.defineProperty(navigator, "locks", {
         configurable: true,
         value: undefined,
@@ -1354,6 +1358,156 @@ describe("ScanPageFlow, pending Page Review", () => {
       expect(saves).toEqual([])
       vi.restoreAllMocks()
       expect((await loadPageReview(key))?.cells).toHaveLength(4)
+    }
+  )
+
+  it.each(["available", "aborted"])(
+    "recovers a rejected PUT after reload without repeating it when cleanup is %s",
+    async (storage) => {
+      const user = userEvent.setup()
+      await savePageReview(fourMatched)
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === "PUT") {
+            const body: BinderPageReplaceBody = JSON.parse(String(init.body))
+            saves.push(body)
+            return Promise.reject(new TypeError("Connection lost"))
+          }
+          return fakeApi(input, init)
+        })
+      )
+      const view = resumeFlow(fourMatched)
+      await user.click(await screen.findByRole("button", { name: "Confirm" }))
+      await screen.findByRole("alert")
+      const uncertain = (await loadPageReview(key))!
+      expect(uncertain.confirmation).toBe("saving")
+      view.unmount()
+
+      const onClose = vi.fn()
+      const reopened = resumeFlow(uncertain, onClose)
+      expect(
+        await screen.findByText(/The server may have saved this Page/)
+      ).toBeTruthy()
+      const inspect = screen.getByRole("link", {
+        name: "Inspect saved binder (new tab)",
+      })
+      expect(inspect.getAttribute("href")).toBe("/collections/col-1")
+      expect(inspect.getAttribute("target")).toBe("_blank")
+      expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+      const remove = IDBObjectStore.prototype.delete
+      const deletion = vi
+        .spyOn(IDBObjectStore.prototype, "delete")
+        .mockImplementation(function (this: IDBObjectStore, recordKey) {
+          const request = remove.call(this, recordKey)
+          if (storage === "aborted")
+            request.addEventListener(
+              "success",
+              () => this.transaction.abort(),
+              { once: true }
+            )
+          return request
+        })
+      await user.click(
+        screen.getByRole("button", { name: "I verified: Page saved" })
+      )
+      if (storage === "aborted") {
+        await screen.findByText(
+          /Page saved, but its local review still needs cleanup/
+        )
+        expect(onClose).not.toHaveBeenCalled()
+        expect((await loadPageReview(key))?.confirmation).toBe("confirmed")
+        expect(saves).toHaveLength(1)
+        deletion.mockRestore()
+        reopened.unmount()
+        resumeFlow((await loadPageReview(key))!, onClose)
+        await user.click(
+          await screen.findByRole("button", { name: "Retry cleanup" })
+        )
+      }
+      deletion.mockRestore()
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(await loadPageReview(key)).toBeUndefined()
+      expect(saves).toHaveLength(1)
+    }
+  )
+
+  it("returns to editing only after the owner verifies the Page was not saved", async () => {
+    const saved = {
+      ...fourMatched,
+      reviewId: "uncertain-attempt",
+      confirmation: "saving" as const,
+    }
+    await savePageReview(saved)
+    const user = userEvent.setup()
+    resumeFlow(saved)
+    await screen.findByRole("button", { name: "I verified: Page not saved" })
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+    expect((await loadPageReview(key))?.confirmation).toBe("saving")
+    await user.click(
+      screen.getByRole("button", { name: "I verified: Page not saved" })
+    )
+    await screen.findByRole("button", { name: "Confirm" })
+    expect((await loadPageReview(key))?.confirmation).toBeUndefined()
+    expect(saves).toHaveLength(0)
+    await pick(user, 1, 1, "Empty")
+    await user.click(confirmButton())
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0].slots?.[0].state).toBe("empty")
+    await waitFor(async () => expect(await loadPageReview(key)).toBeUndefined())
+  })
+
+  it.each(["saved", "not saved"])(
+    "preserves a replacement review when an old owner verifies %s",
+    async (outcome) => {
+      const saved = {
+        ...fourMatched,
+        reviewId: "old-attempt",
+        confirmation: "saving" as const,
+      }
+      await savePageReview(saved)
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      resumeFlow(saved, onClose)
+      const action = await screen.findByRole("button", {
+        name: `I verified: Page ${outcome}`,
+      })
+      await removePageReview(key)
+      await savePageReview({
+        ...fourMatched,
+        reviewId: "new-attempt",
+        confirmation: "saving",
+      })
+      const replacement = await loadPageReview(key)
+      await user.click(action)
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /moved|recovery/
+      )
+      expect(await loadPageReview(key)).toEqual(replacement)
+      expect(onClose).not.toHaveBeenCalled()
+      expect(saves).toHaveLength(0)
+    }
+  )
+
+  it.each([undefined, "saving"] as const)(
+    "blocks durable Confirm and resolution without Web Locks (%s)",
+    async (confirmation) => {
+      const saved = { ...fourMatched, confirmation }
+      await savePageReview(saved)
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: undefined,
+      })
+      const user = userEvent.setup()
+      resumeFlow(saved)
+      await user.click(
+        await screen.findByRole("button", {
+          name: confirmation ? "I verified: Page saved" : "Confirm",
+        })
+      )
+      expect((await screen.findByRole("alert")).textContent).toContain("HTTPS")
+      expect((await loadPageReview(key))?.confirmation).toBe(confirmation)
+      expect(saves).toHaveLength(0)
     }
   )
 
