@@ -38,6 +38,7 @@ export const listSharedInventoryEntriesQueryLimitMax = 100;
 
 
 export const ListSharedInventoryEntriesQueryParams = zod.object({
+  "onMyWishlist": zod.boolean().optional().describe('For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity.'),
   "page": zod.int().min(1).default(listSharedInventoryEntriesQueryPageDefault).describe('1-indexed page number.'),
   "limit": zod.int().min(1).max(listSharedInventoryEntriesQueryLimitMax).default(listSharedInventoryEntriesQueryLimitDefault).describe('Page size.')
 })
@@ -70,7 +71,8 @@ export const ListSharedInventoryEntriesResponse = zod.object({
   "page": zod.int().describe('Page number in turning order, from 1.'),
   "row": zod.int().describe('Row of the pocket on its Page, from 1.')
 })).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
-  "quantity": zod.int()
+  "quantity": zod.int(),
+  "viewerNeededQuantity": zod.int().optional().describe('The authenticated non-owner viewer\'s unmet Wishlist quantity. Absent for Guests and the owner.')
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),
@@ -320,7 +322,8 @@ export const ListSharedCollectionEntriesResponse = zod.object({
   "page": zod.int().describe('Page number in turning order, from 1.'),
   "row": zod.int().describe('Row of the pocket on its Page, from 1.')
 })).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
-  "quantity": zod.int()
+  "quantity": zod.int(),
+  "viewerNeededQuantity": zod.int().optional().describe('The authenticated non-owner viewer\'s unmet Wishlist quantity. Absent for Guests and the owner.')
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),

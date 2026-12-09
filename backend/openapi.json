@@ -2690,6 +2690,11 @@
           "quantity": {
             "format": "int64",
             "type": "integer"
+          },
+          "viewerNeededQuantity": {
+            "description": "The authenticated non-owner viewer's unmet Wishlist quantity. Absent for Guests and the owner.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -8823,6 +8828,16 @@
             "schema": {
               "description": "The current inventory sharing identity.",
               "type": "string"
+            }
+          },
+          {
+            "description": "For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity.",
+            "explode": false,
+            "in": "query",
+            "name": "onMyWishlist",
+            "schema": {
+              "description": "For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity.",
+              "type": "boolean"
             }
           },
           {

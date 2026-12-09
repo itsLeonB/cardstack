@@ -127,9 +127,14 @@ func (s *sharedInventoryService) ListEntries(ctx context.Context, req dto.Shared
 	if err != nil {
 		return nil, dto.PaginationMeta{}, err
 	}
+	if req.ViewerProfileID == profile.ID {
+		req.ViewerProfileID = uuid.Nil
+	}
 	// The owner read already aggregates every source and excludes unpublished catalog content.
 	return s.inventory.ListMasterInventory(ctx, dto.MasterInventoryRequest{
-		ProfileID: profile.ID,
-		Filter:    dto.CardFilter{Page: req.Page, Limit: req.Limit},
+		ProfileID:       profile.ID,
+		Filter:          req.Filter,
+		ViewerProfileID: req.ViewerProfileID,
+		OnMyWishlist:    req.OnMyWishlist,
 	})
 }

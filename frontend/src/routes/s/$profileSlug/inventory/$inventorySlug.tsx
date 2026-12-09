@@ -1,4 +1,12 @@
+import { useState, useSyncExternalStore } from "react"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
+import {
+  getProfile,
+  getGetProfileQueryKey,
+  useGetProfile,
+} from "@/generated/endpoints/profile/profile"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { SessionChangedError, useSession } from "@/lib/session"
 import { getGetSharedInventoryQueryOptions } from "@/generated/endpoints/shared/shared"
 import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/layout/page-container"
@@ -49,6 +57,11 @@ export const Route = createFileRoute(
 function SharedInventoryPage() {
   const shared = Route.useLoaderData()
   const router = useRouter()
+  const sessionVersion = useSyncExternalStore(
+    clerkAuth.subscribeSession,
+    clerkAuth.currentSessionVersion,
+    () => 0
+  )
   if (shared === "missing") return <NotFoundView resource="Master Inventory" />
   if (!shared)
     return (
@@ -60,12 +73,53 @@ function SharedInventoryPage() {
         </Button>
       </PageContainer>
     )
-  return <SharedInventoryList ownerName={shared.ownerName} />
+  return (
+    <SharedInventoryList
+      key={sessionVersion}
+      ownerName={shared.ownerName}
+      sessionVersion={sessionVersion}
+    />
+  )
 }
 
-function SharedInventoryList({ ownerName }: { ownerName: string }) {
+function SharedInventoryList({
+  ownerName,
+  sessionVersion,
+}: {
+  ownerName: string
+  sessionVersion: number
+}) {
   const { profileSlug, inventorySlug } = Route.useParams()
-  const entries = useInfiniteSharedInventoryEntries(profileSlug, inventorySlug)
+  const { isAuthenticated } = useSession()
+  const [onMyWishlist, setOnMyWishlist] = useState(false)
+  const profile = useGetProfile({
+    query: {
+      queryKey: [...getGetProfileQueryKey(), sessionVersion],
+      enabled: isAuthenticated,
+      retry: (failureCount, error) =>
+        !(error instanceof SessionChangedError) && failureCount < 3,
+      queryFn: async ({ signal }) => {
+        if (clerkAuth.currentSessionVersion() !== sessionVersion)
+          throw new SessionChangedError()
+        const response = await getProfile({ signal, cache: "no-store" })
+        if (clerkAuth.currentSessionVersion() !== sessionVersion)
+          throw new SessionChangedError()
+        return response
+      },
+    },
+  })
+  const showComparison =
+    isAuthenticated &&
+    clerkAuth.currentSessionVersion() === sessionVersion &&
+    profile.data?.status === 200 &&
+    profile.data.data.data.slug !== profileSlug
+  const filteringWishlist = showComparison && onMyWishlist
+  const entries = useInfiniteSharedInventoryEntries(
+    profileSlug,
+    inventorySlug,
+    {},
+    filteringWishlist
+  )
   const results = useInfiniteCardResultsProps(entries)
   const quantities = entries.data?.quantities ?? {}
   return (
@@ -78,14 +132,44 @@ function SharedInventoryList({ ownerName }: { ownerName: string }) {
         className="flex flex-col gap-6"
         aria-label="Master Inventory contents"
       >
+        {showComparison && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              aria-pressed={filteringWishlist}
+              onClick={() => setOnMyWishlist(!onMyWishlist)}
+            >
+              On my Wishlist
+            </Button>
+            {filteringWishlist && (
+              <Button variant="ghost" onClick={() => setOnMyWishlist(false)}>
+                Clear Wishlist filter
+              </Button>
+            )}
+          </div>
+        )}
         <InfiniteCardResults
           {...results}
-          emptyMessage="This Master Inventory has no Cards yet."
-          renderControl={(card) => (
-            <p className="text-center text-sm">
-              Quantity: {quantities[card.id] ?? 0}
-            </p>
-          )}
+          emptyMessage={
+            filteringWishlist
+              ? "No Cards match your unmet Wishlist wants."
+              : "This Master Inventory has no Cards yet."
+          }
+          renderControl={(card) => {
+            const needed = entries.data?.viewerNeededQuantities[card.id] ?? 0
+            return (
+              <div className="flex flex-col gap-1">
+                <p className="text-center text-sm">
+                  Quantity: {quantities[card.id] ?? 0}
+                </p>
+                {showComparison && needed > 0 && (
+                  <p className="text-center text-xs font-medium">
+                    You need {needed}
+                  </p>
+                )}
+              </div>
+            )
+          }}
         />
       </section>
     </PageContainer>

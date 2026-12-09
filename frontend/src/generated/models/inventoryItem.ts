@@ -16,4 +16,6 @@ export interface InventoryItem {
      */
   positions?: BinderSlotTarget[] | null;
   quantity: number;
+  /** The authenticated non-owner viewer's unmet Wishlist quantity. Absent for Guests and the owner. */
+  viewerNeededQuantity?: number;
 }

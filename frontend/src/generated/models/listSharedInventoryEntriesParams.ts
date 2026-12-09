@@ -8,6 +8,10 @@
 
 export type ListSharedInventoryEntriesParams = {
 /**
+ * For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity.
+ */
+onMyWishlist?: boolean;
+/**
  * 1-indexed page number.
  * @minimum 1
  */

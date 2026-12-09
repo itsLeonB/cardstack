@@ -17,9 +17,10 @@ type SharedInventoryLookup struct {
 }
 
 type SharedInventoryListRequest struct {
-	Lookup SharedInventoryLookup
-	Page   int
-	Limit  int
+	Lookup          SharedInventoryLookup
+	Filter          CardFilter
+	ViewerProfileID uuid.UUID
+	OnMyWishlist    bool
 }
 
 type SharedInventorySummary struct {

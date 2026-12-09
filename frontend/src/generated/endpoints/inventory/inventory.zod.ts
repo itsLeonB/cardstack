@@ -74,7 +74,8 @@ export const ListCollectionEntriesResponse = zod.object({
   "page": zod.int().describe('Page number in turning order, from 1.'),
   "row": zod.int().describe('Row of the pocket on its Page, from 1.')
 })).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
-  "quantity": zod.int()
+  "quantity": zod.int(),
+  "viewerNeededQuantity": zod.int().optional().describe('The authenticated non-owner viewer\'s unmet Wishlist quantity. Absent for Guests and the owner.')
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),
@@ -364,7 +365,8 @@ export const ListMasterInventoryResponse = zod.object({
   "page": zod.int().describe('Page number in turning order, from 1.'),
   "row": zod.int().describe('Row of the pocket on its Page, from 1.')
 })).nullish().describe('Where the Card sits in a binder: one position per Slot holding it, in Page order. Absent in a plain Collection.'),
-  "quantity": zod.int()
+  "quantity": zod.int(),
+  "viewerNeededQuantity": zod.int().optional().describe('The authenticated non-owner viewer\'s unmet Wishlist quantity. Absent for Guests and the owner.')
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),

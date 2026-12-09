@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	authpkg "github.com/itsLeonB/cardstack/backend/internal/adapters/http/auth"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	"github.com/itsLeonB/cardstack/backend/internal/endpoint"
@@ -27,6 +28,7 @@ type sharedInventoryInput struct {
 type sharedInventoryEntriesInput struct {
 	ProfileSlug   string `path:"profileSlug" doc:"The owner's profile Slug."`
 	InventorySlug string `path:"inventorySlug" doc:"The current inventory sharing identity."`
+	OnMyWishlist  bool   `query:"onMyWishlist" doc:"For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity."`
 	Page          int    `query:"page" default:"1" minimum:"1" doc:"1-indexed page number."`
 	Limit         int    `query:"limit" default:"24" minimum:"1" maximum:"100" doc:"Page size."`
 }
@@ -61,9 +63,10 @@ func (h *SharedInventoryHandler) get(ctx context.Context, in sharedInventoryInpu
 
 func (h *SharedInventoryHandler) listEntries(ctx context.Context, in sharedInventoryEntriesInput) ([]dto.InventoryItem, dto.PaginationMeta, error) {
 	return h.sharedSvc.ListEntries(ctx, dto.SharedInventoryListRequest{
-		Lookup: dto.SharedInventoryLookup{ProfileSlug: in.ProfileSlug, InventorySlug: in.InventorySlug},
-		Page:   in.Page,
-		Limit:  in.Limit,
+		Lookup:          dto.SharedInventoryLookup{ProfileSlug: in.ProfileSlug, InventorySlug: in.InventorySlug},
+		Filter:          dto.CardFilter{Page: in.Page, Limit: in.Limit},
+		ViewerProfileID: authpkg.CallerFrom(ctx).ProfileID,
+		OnMyWishlist:    in.OnMyWishlist,
 	})
 }
 

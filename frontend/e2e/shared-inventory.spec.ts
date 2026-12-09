@@ -12,7 +12,8 @@ const FACETS = {
   data: { categories: [], expansionSets: [], rarities: [], tags: [] },
 }
 
-const entry = (index: number, quantity = 9) => ({
+const entry = (index: number, quantity = 9, viewerNeededQuantity?: number) => ({
+  viewerNeededQuantity,
   card: {
     id: `inventory-card-${index}`,
     name: `Inventory Card ${index}`,
@@ -50,7 +51,10 @@ async function visit(page: Page, path: string) {
 
 // Browser stubs own rendering and lifecycle proof. The real API suite owns
 // aggregation, publication, credentials and owner-only authorization.
-async function stubInventory(page: Page) {
+async function stubInventory(page: Page, viewerSlug = PROFILE) {
+  await page.route("**/profile", (route) =>
+    reply(route, 200, { data: { slug: viewerSlug, name: "Viewer" } })
+  )
   let slug = ""
   let generation = 0
   let rows = [entry(1)]
@@ -75,9 +79,13 @@ async function stubInventory(page: Page) {
       const number = Number(url.searchParams.get("page") ?? 1)
       const limit = Number(url.searchParams.get("limit") ?? 100)
       pages.add(number)
+      const visible =
+        url.searchParams.get("onMyWishlist") === "true"
+          ? rows.filter((row) => (row.viewerNeededQuantity ?? 0) > 0)
+          : rows
       return reply(route, 200, {
-        data: rows.slice((number - 1) * limit, number * limit),
-        meta: { total: rows.length, page: number, limit },
+        data: visible.slice((number - 1) * limit, number * limit),
+        meta: { total: visible.length, page: number, limit },
       })
     }
     return reply(route, 200, { data: { ownerName: "Ash Ketchum" } })
@@ -125,6 +133,10 @@ test("Guest sees read-only totals on every page, fresh quantities and empty hold
   await expect(page.getByText("Quantity: 9").first()).toBeVisible()
   await expect(page.getByRole("switch")).toHaveCount(0)
   await expect(
+    page.getByRole("button", { name: "On my Wishlist" })
+  ).toHaveCount(0)
+  await expect(page.getByText(/You need/)).toHaveCount(0)
+  await expect(
     page.getByRole("button", { name: /Increase quantity|Add card|Share/ })
   ).toHaveCount(0)
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
@@ -153,6 +165,128 @@ test("Guest sees read-only totals on every page, fresh quantities and empty hold
 
 test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
   useSignedInSuite()
+
+  test("visitor sees unmet needs beside held quantities, filters them and clears empty matches", async ({
+    page,
+  }) => {
+    const inventory = await stubInventory(page, "visitor-profile")
+    inventory.enable()
+    // Worked API results: wanted four with owned three (including Inbox),
+    // none, equal, excess, and absent Wishlist Item. Real API tests own arithmetic.
+    inventory.setRows([
+      entry(1, 1, 1),
+      entry(2, 1, 4),
+      entry(3, 1, 0),
+      entry(4, 1, 0),
+      entry(5, 1, 0),
+    ])
+    await signInAsTestUser(page)
+    await page.goto("/")
+    await visit(page, PATH)
+    await expect(page.getByText("5 of 5 cards loaded")).toBeVisible()
+    await expect(page.getByText("You need 1", { exact: true })).toBeVisible()
+    await expect(page.getByText("You need 4", { exact: true })).toBeVisible()
+    await expect(page.getByText("You need 0", { exact: true })).toHaveCount(0)
+    await expect(
+      page.getByText("Quantity: 1", { exact: true }).first()
+    ).toBeVisible()
+    const filter = page.getByRole("button", {
+      name: "On my Wishlist",
+      exact: true,
+    })
+    await expect(filter).toHaveAttribute("aria-pressed", "false")
+    await filter.click()
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByText("2 of 2 cards loaded")).toBeVisible()
+    await expect(
+      page.getByRole("link", { name: "Inventory Card 3", exact: true })
+    ).toHaveCount(0)
+    await expect(page).toHaveURL(new URL(PATH, page.url()).href)
+
+    // An empty Wishlist has no markers, but clearing its empty result restores holdings.
+    await visit(page, "/")
+    inventory.setRows([entry(1, 1, 0)])
+    await visit(page, PATH)
+    await expect(page.getByText("1 of 1 cards loaded")).toBeVisible()
+    await filter.click()
+    await expect(
+      page.getByText("No Cards match your unmet Wishlist wants.")
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Clear Wishlist filter" }).click()
+    await expect(page.getByText("1 of 1 cards loaded")).toBeVisible()
+  })
+
+  test("changing session hides personal results and rejects an in-flight comparison", async ({
+    page,
+  }) => {
+    const inventory = await stubInventory(page, "visitor-profile")
+    inventory.enable()
+    inventory.setRows([entry(1, 1, 7)])
+    let requested!: () => void
+    const pending = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let completed!: () => void
+    const finished = new Promise<void>((resolve) => {
+      completed = resolve
+    })
+    await page.route(
+      `**/shared/${PROFILE}/inventory/first-link/entries?*`,
+      async (route) => {
+        const url = new URL(route.request().url())
+        if (url.searchParams.get("onMyWishlist") !== "true")
+          return route.fallback()
+        requested()
+        await held
+        await reply(route, 200, {
+          data: [entry(1, 1, 7)],
+          meta: { total: 1, page: 1, limit: 100 },
+        })
+        completed()
+      }
+    )
+    await signInAsTestUser(page)
+    await page.goto("/")
+    await visit(page, PATH)
+    await expect(page.getByText("You need 7")).toBeVisible()
+    await page.getByRole("button", { name: "On my Wishlist" }).click()
+    await pending
+    // Use real Clerk to leave this session without reloading the page.
+    await page.evaluate(async () => {
+      const clerk = (
+        window as unknown as {
+          Clerk: { setActive: (options: { session: null }) => Promise<void> }
+        }
+      ).Clerk
+      await clerk.setActive({ session: null })
+    })
+    await expect(
+      page.getByRole("button", { name: "On my Wishlist" })
+    ).toHaveCount(0)
+    await expect(page.getByText("You need 7")).toHaveCount(0)
+    release()
+    await finished
+    await expect(page.getByText("Quantity: 1", { exact: true })).toBeVisible()
+    await expect(page.getByText("You need 7")).toHaveCount(0)
+  })
+
+  test("owner gets no comparison controls or markers", async ({ page }) => {
+    const inventory = await stubInventory(page)
+    inventory.enable()
+    inventory.setRows([entry(1, 1, 8)])
+    await signInAsTestUser(page)
+    await page.goto("/")
+    await visit(page, PATH)
+    await expect(page.getByText("Quantity: 1", { exact: true })).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "On my Wishlist" })
+    ).toHaveCount(0)
+    await expect(page.getByText(/You need/)).toHaveCount(0)
+  })
 
   test("owner sees the privacy notice, copies a link, revokes it and gets a fresh identity", async ({
     page,
