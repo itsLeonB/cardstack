@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Sharing starts off, and only the owner can change it. The share control warns that totals include private Collections and Trade Inbox. Master Inventory sharing does not change Collection or Wishlist sharing.
 - [ ] Guests and signed-in visitors can open an enabled link and browse Card-level totals, including all result pages. Totals match computed Master Inventory; no stored duplicate holdings or snapshot is introduced. Changes appear on reload, and moving copies between Collections does not change the total. Empty holdings have a clear empty state.
