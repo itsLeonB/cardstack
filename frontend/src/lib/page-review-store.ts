@@ -315,6 +315,44 @@ export async function savePageInsertionRequest(
   return prepared
 }
 
+export async function resolvePageReviewConfirmation(
+  key: PageReviewKey & Pick<PendingPageReview, "revision" | "reviewId">,
+  outcome: "saved" | "not-saved"
+): Promise<PendingPageReview> {
+  let resolved: PendingPageReview | undefined
+  await transact("readwrite", (store) => {
+    const read: IDBRequest<PendingPageReview | undefined> = store.get(
+      keyOf(key)
+    )
+    read.onsuccess = () => {
+      const review = read.result
+      if (
+        !review ||
+        review.revision !== key.revision ||
+        review.reviewId !== key.reviewId ||
+        review.confirmation !== "saving"
+      )
+        return
+      resolved = {
+        ...review,
+        confirmation: outcome === "saved" ? "confirmed" : undefined,
+        // A later Confirm must not accept a decision from this failed attempt.
+        reviewId: outcome === "saved" ? review.reviewId : crypto.randomUUID(),
+      }
+      if (outcome === "not-saved")
+        store.put({
+          userId: key.userId,
+          collectionId: key.collectionId,
+          page: discardedKey(key)[2],
+        })
+      store.put(resolved)
+    }
+    return read
+  })
+  if (!resolved) throw new PageReviewBlockedError()
+  return resolved
+}
+
 export async function setPageReviewConfirmation(
   key: PageReviewKey,
   confirmation: PendingPageReview["confirmation"]
