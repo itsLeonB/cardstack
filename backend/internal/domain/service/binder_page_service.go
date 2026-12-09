@@ -84,5 +84,5 @@ func (s *binderPageService) Page(ctx context.Context, req dto.BinderPageReadRequ
 		return dto.BinderPage{}, err
 	}
 
-	return mapper.ToBinderPage(s.images, req.Page, layout, leafCount, slots, cards+unidentified, unidentified), nil
+	return mapper.ToBinderPage(s.images, req.Page, layout, leaf, leafCount, slots, cards+unidentified, unidentified), nil
 }

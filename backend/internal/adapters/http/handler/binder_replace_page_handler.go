@@ -17,8 +17,9 @@ type binderPageReplaceInput struct {
 // A struct tag cannot read a constant, so binder_replace_page_handler_test.go
 // fails if the two drift apart.
 type binderPageReplaceBody struct {
-	OperationID *uuid.UUID           `json:"operationId,omitempty" doc:"Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed."`
-	Slots       []binderPageSlotBody `json:"slots" required:"true" maxItems:"36" doc:"One state per Slot in grid order: row by row, left to right. The count must match the binder's Layout."`
+	ExpectedVersion string               `json:"expectedVersion,omitempty" doc:"Page version read before review. Required with operationId; a changed Page or grid returns 409 binder_page_changed without writing Slots."`
+	OperationID     *uuid.UUID           `json:"operationId,omitempty" doc:"Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed."`
+	Slots           []binderPageSlotBody `json:"slots" required:"true" maxItems:"36" doc:"One state per Slot in grid order: row by row, left to right. The count must match the binder's Layout."`
 }
 
 type binderPageSlotBody struct {
@@ -40,11 +41,12 @@ func (h *BinderHandler) replacePage(ctx context.Context, in binderPageReplaceInp
 	}
 
 	return h.slotSvc.ReplacePage(ctx, dto.BinderPageReplace{
-		ProfileID:    profileID,
-		CollectionID: in.ID,
-		Page:         in.Page,
-		OperationID:  in.Body.OperationID,
-		Slots:        slots,
+		ProfileID:       profileID,
+		CollectionID:    in.ID,
+		Page:            in.Page,
+		OperationID:     in.Body.OperationID,
+		ExpectedVersion: in.Body.ExpectedVersion,
+		Slots:           slots,
 	})
 }
 

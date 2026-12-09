@@ -329,6 +329,27 @@ func (s *binderService) AddPage(ctx context.Context, req dto.BinderPageRequest) 
 				return err
 			}
 		}
+		// Empty faces move too: pending reviews bind to a Page, not its Slots.
+		pageIDs := make(map[int]uuid.UUID, leafCount*2)
+		for _, leaf := range leaves {
+			pageIDs[mapper.PageOf(leaf.Position, dto.BinderSideFront)] = leaf.FrontPageID
+			pageIDs[mapper.PageOf(leaf.Position, dto.BinderSideBack)] = leaf.BackPageID
+		}
+		for page := leafCount * 2; page > boundary; page-- {
+			pageIDs[page] = pageIDs[page-1]
+		}
+		pageIDs[boundary] = uuid.New()
+		for _, leaf := range leaves {
+			front := pageIDs[mapper.PageOf(leaf.Position, dto.BinderSideFront)]
+			back := pageIDs[mapper.PageOf(leaf.Position, dto.BinderSideBack)]
+			if leaf.FrontPageID == front && leaf.BackPageID == back {
+				continue
+			}
+			leaf.FrontPageID, leaf.BackPageID = front, back
+			if _, err := s.leaves.Update(ctx, leaf); err != nil {
+				return err
+			}
+		}
 		result = mapper.ToBinderLayout(layout, leafCount)
 		_, err = s.insertions.Insert(ctx, entity.BinderPageInsertion{
 			CollectionID: c.ID, OperationID: req.OperationID,

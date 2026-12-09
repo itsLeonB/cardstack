@@ -327,6 +327,9 @@ export const GetSharedCollectionPageParams = zod.object({
   "page": zod.int().min(1).describe('Page number in turning order, counted from 1.')
 })
 
+
+
+
 export const GetSharedCollectionPageResponse = zod.object({
   "data": zod.object({
   "cardTotal": zod.int().describe('Slots holding a Card plus Unidentified Slots, across the whole binder.'),
@@ -365,7 +368,8 @@ export const GetSharedCollectionPageResponse = zod.object({
   "row": zod.int().describe('Row of the pocket on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds Card; unidentified: holds a card the app could not identify.')
 })).nullable(),
-  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.')
+  "unidentifiedCount": zod.int().describe('Unidentified Slots, across the whole binder.'),
+  "version": zod.string().min(1).describe('Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.')
 })
 })
 

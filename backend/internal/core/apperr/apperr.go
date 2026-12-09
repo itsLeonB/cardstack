@@ -110,3 +110,6 @@ func IsNotFound(err error) bool {
 	appErr, ok := errors.AsType[ungerr.AppError](err)
 	return ok && appErr.HttpStatus() == http.StatusNotFound
 }
+
+// CodeBinderPageChanged refuses a review aimed at a different Page or grid.
+const CodeBinderPageChanged = "binder_page_changed"

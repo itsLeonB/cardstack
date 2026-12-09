@@ -260,9 +260,15 @@
             "description": "Unidentified Slots, across the whole binder.",
             "format": "int64",
             "type": "integer"
+          },
+          "version": {
+            "description": "Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.",
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
+          "version",
           "page",
           "leaf",
           "side",
@@ -340,6 +346,10 @@
       "BinderPageReplaceBody": {
         "additionalProperties": false,
         "properties": {
+          "expectedVersion": {
+            "description": "Page version read before review. Required with operationId; a changed Page or grid returns 409 binder_page_changed without writing Slots.",
+            "type": "string"
+          },
           "operationId": {
             "description": "Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed.",
             "type": "string"
@@ -2440,7 +2450,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_page_confirmation_conflict, binder_page_confirmation_cancelled, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
+            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_page_confirmation_conflict, binder_page_confirmation_cancelled, binder_page_changed, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
             "examples": [
               "login_required"
             ],

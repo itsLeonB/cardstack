@@ -10,8 +10,11 @@ import (
 	"github.com/itsLeonB/ungerr"
 )
 
-func BinderPageConfirmationRequestHash(slots []dto.BinderSlotState) (string, error) {
-	data, err := json.Marshal(slots)
+func BinderPageConfirmationRequestHash(req dto.BinderPageReplace) (string, error) {
+	data, err := json.Marshal(struct {
+		Slots           []dto.BinderSlotState
+		ExpectedVersion string
+	}{req.Slots, req.ExpectedVersion})
 	if err != nil {
 		return "", ungerr.Wrap(err, "encode Page confirmation request")
 	}

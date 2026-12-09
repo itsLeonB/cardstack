@@ -8,6 +8,8 @@
 import type { BinderPageSlotBody } from './binderPageSlotBody.ts';
 
 export interface BinderPageReplaceBody {
+  /** Page version read before review. Required with operationId; a changed Page or grid returns 409 binder_page_changed without writing Slots. */
+  expectedVersion?: string;
   /** Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed. */
   operationId?: string;
   /**

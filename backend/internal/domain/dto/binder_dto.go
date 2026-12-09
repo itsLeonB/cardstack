@@ -35,6 +35,7 @@ type BinderSlot struct {
 // order (row by row, left to right). CardTotal counts Slots holding a Card plus
 // Unidentified Slots, across the whole binder.
 type BinderPage struct {
+	Version           string       `json:"version" minLength:"1" doc:"Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming."`
 	Page              int          `json:"page" doc:"Page number in turning order, from 1."`
 	Leaf              int          `json:"leaf" doc:"Number of the Leaf this Page belongs to, from 1."`
 	Side              string       `json:"side" enum:"front,back" doc:"Which face of the Leaf this Page is."`

@@ -2,6 +2,8 @@ package mapper
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -71,9 +73,10 @@ func ToBinderCardSummary(host ImageHost, card entity.Card) dto.CardSummary {
 
 // ToBinderPage builds one Page of a binder from its occupied Slots. page is
 // counted in turning order, and cardTotal and unidentified count the whole binder.
-func ToBinderPage(host ImageHost, page int, layout entity.CollectionLayout, leafCount int, slots []entity.BinderSlot, cardTotal, unidentified int) dto.BinderPage {
+func ToBinderPage(host ImageHost, page int, layout entity.CollectionLayout, pageLeaf entity.BinderLeaf, leafCount int, slots []entity.BinderSlot, cardTotal, unidentified int) dto.BinderPage {
 	leaf, side := LeafOf(page)
 	return dto.BinderPage{
+		Version:           BinderPageVersion(layout, pageLeaf, side),
 		Page:              page,
 		Leaf:              leaf,
 		Side:              side,
@@ -82,6 +85,15 @@ func ToBinderPage(host ImageHost, page int, layout entity.CollectionLayout, leaf
 		UnidentifiedCount: unidentified,
 		Slots:             ToBinderSlots(host, layout, slots),
 	}
+}
+
+// BinderPageVersion binds a review to a logical Page, not its current number.
+func BinderPageVersion(layout entity.CollectionLayout, leaf entity.BinderLeaf, side string) string {
+	id := leaf.FrontPageID
+	if side == dto.BinderSideBack {
+		id = leaf.BackPageID
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s:%s:%dx%d", layout.ID, id, layout.Rows, layout.Columns)))
 }
 
 // PageOf is the number of the Page on one face of a Leaf. Pages are numbered in
