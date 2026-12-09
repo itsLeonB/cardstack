@@ -17,6 +17,7 @@ import {
   listPageReviews,
   loadPageInsertion,
   loadLeafChange,
+  saveLeafChange,
   setPageReviewConfirmation,
   savePageReview,
   savePageInsertion,
@@ -207,6 +208,129 @@ describe("BinderView Add Page", () => {
         firstView.queryByRole("button", { name: "Cancel move" })
       ).toBeNull()
       expect(binder.filled[3]?.["1,1"]?.card?.id).toBe("pikachu")
+    }
+  )
+
+  it("shows Leaf recovery even when the current Page cannot load", async () => {
+    const journal = {
+      userId: "user-1",
+      collectionId: "col-1",
+      page: -2 as const,
+      operationId: "prepared-leaf",
+      change: { kind: "remove" as const, leaf: 2 },
+      outcome: "prepared" as const,
+    }
+    await saveLeafChange(journal)
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(JSON.stringify({ detail: "Page missing" }), {
+          status: 404,
+        })
+    )
+    renderWithClient(<BinderView collectionId="col-1" />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Recover Leaf change" })
+    )
+    await waitFor(async () =>
+      expect(await loadLeafChange(journal)).toBeUndefined()
+    )
+  })
+
+  it.each(["local rollback", "response lost", "refresh failed"])(
+    "keeps the last Leaf's %s recoverable on a valid refreshed Page",
+    async (failureMode) => {
+      const binder = fakeBinder({ leafCount: 2 })
+      stubBinderApi(binder)
+      await savePageReview(pendingReview(4))
+      const fetch = globalThis.fetch
+      let removed = false
+      let failRefresh = failureMode === "refresh failed"
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (
+            removed &&
+            failRefresh &&
+            (!init?.method || init.method === "GET")
+          )
+            return new Response("{}", { status: 503 })
+          const response = await fetch(input, init)
+          if (
+            init?.method === "DELETE" &&
+            String(input).endsWith("/binder/leaves/2")
+          ) {
+            removed = true
+            if (failureMode !== "local rollback")
+              throw new TypeError("Response lost")
+          }
+          return response
+        }
+      )
+      renderWithClient(<BinderView collectionId="col-1" />)
+      await screen.findByText("Page 1 of 4")
+      goToPage(4)
+      await screen.findByText("Page 4 of 4")
+      const remove = screen.getByRole("button", { name: "Remove Leaf" })
+      await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false))
+      const put = IDBObjectStore.prototype.put
+      const failure =
+        failureMode === "local rollback"
+          ? vi
+              .spyOn(IDBObjectStore.prototype, "put")
+              .mockImplementation(function (this: IDBObjectStore, value, key) {
+                const request = put.call(this, value, key)
+                if (value.page === -1)
+                  request.addEventListener(
+                    "success",
+                    () => this.transaction.abort(),
+                    { once: true }
+                  )
+                return request
+              })
+          : undefined
+      fireEvent.click(remove)
+      if (failureMode === "refresh failed") {
+        await screen.findByText(/displayed binder is stale/i)
+        expect(
+          screen
+            .getByRole("button", { name: "I verified the Leaf change saved" })
+            .hasAttribute("disabled")
+        ).toBe(true)
+        failRefresh = false
+        const refresh = screen.getByRole("button", {
+          name: "Refresh saved binder",
+        })
+        await waitFor(() =>
+          expect(refresh.hasAttribute("disabled")).toBe(false)
+        )
+        fireEvent.click(refresh)
+      }
+      await screen.findByText("Page 2 of 2")
+      failure?.mockRestore()
+      expect(
+        (await loadLeafChange({ userId: "user-1", collectionId: "col-1" }))
+          ?.outcome
+      ).toBe(failureMode === "local rollback" ? "committed" : "unknown")
+      if (failureMode !== "local rollback")
+        await screen.findByText(/fresh Page data does not prove/i)
+      const recover = await screen.findByRole("button", {
+        name:
+          failureMode === "local rollback"
+            ? "Recover Leaf change"
+            : "I verified the Leaf change saved",
+      })
+      await waitFor(() => expect(recover.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(recover)
+      await waitFor(async () =>
+        expect(
+          await loadLeafChange({ userId: "user-1", collectionId: "col-1" })
+        ).toBeUndefined()
+      )
+      expect(
+        binder.requests.filter((request) => request.method === "DELETE")
+      ).toHaveLength(1)
+      expect(await listPageReviews("user-1", "col-1")).toEqual([])
     }
   )
 

@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
-import {
-  applyLeafChange,
-  discardMismatchedReviews,
-  planPageReviewShift,
-} from "./page-review-leaf"
-import type { PageReviewShift } from "./page-review-leaf"
+import { discardMismatchedReviews } from "./page-review-leaf"
+import { planPageReviewShift } from "./page-review-shift"
+import type { PageReviewShift, LeafChange } from "./page-review-shift"
 import {
   listPageReviews,
+  shiftLeafReviews,
   savePageReview,
   savePageInsertion,
   recoverPageInsertion,
@@ -42,6 +40,21 @@ const review = (
 
 // The Pages left after a plan, the way the applier runs it: discards first,
 // then renames in order, where each target must be free when it is written.
+async function committedLeafChange(
+  scope: { userId: string; collectionId: string },
+  change: LeafChange
+) {
+  const journal = {
+    ...scope,
+    page: -2 as const,
+    operationId: crypto.randomUUID(),
+    change,
+    outcome: "committed" as const,
+  }
+  await saveLeafChange(journal)
+  return journal
+}
+
 function applyPlan(pages: number[], plan: PageReviewShift): number[] {
   const taken = new Set(pages.filter((page) => !plan.discard.includes(page)))
   for (const { from, to } of plan.renames) {
@@ -89,7 +102,7 @@ beforeEach(() => {
   vi.stubGlobal("IDBKeyRange", IDBKeyRange)
 })
 
-describe("applyLeafChange", () => {
+describe("shiftLeafReviews", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
 
   it("moves this user's and this binder's reviews and returns the discarded Pages", async () => {
@@ -98,7 +111,9 @@ describe("applyLeafChange", () => {
     await savePageReview(review(3, { userId: "user-2" }))
     await savePageReview(review(3, { collectionId: "col-2" }))
 
-    const discarded = await applyLeafChange(scope, { kind: "remove", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "remove", leaf: 2 })
+    )
 
     expect(discarded).toEqual([3, 4])
     expect(
@@ -132,7 +147,9 @@ describe("applyLeafChange", () => {
       })
     try {
       await expect(
-        applyLeafChange(scope, { kind: "add", leaf: 2 })
+        shiftLeafReviews(
+          await committedLeafChange(scope, { kind: "add", leaf: 2 })
+        )
       ).rejects.toBeDefined()
     } finally {
       failure.mockRestore()
@@ -146,7 +163,9 @@ describe("applyLeafChange", () => {
   it("shifts a review after an added Leaf to its new Page", async () => {
     await savePageReview(review(5))
 
-    const discarded = await applyLeafChange(scope, { kind: "add", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "add", leaf: 2 })
+    )
 
     expect(discarded).toEqual([])
     const [moved] = await listPageReviews("user-1", "col-1")
@@ -205,18 +224,14 @@ describe("Leaf change journal", () => {
         return request
       })
     try {
-      await expect(
-        applyLeafChange(scope, committed.change, committed)
-      ).rejects.toBeDefined()
+      await expect(shiftLeafReviews(committed)).rejects.toBeDefined()
     } finally {
       failure.mockRestore()
     }
     expect(await listPageReviews("user-1", "col-1")).toEqual(before)
     expect(await loadPageReviewRevision(scope)).toBeUndefined()
     expect(await loadLeafChange(scope)).toEqual(committed)
-    expect(await applyLeafChange(scope, committed.change, committed)).toEqual([
-      3,
-    ])
+    expect(await shiftLeafReviews(committed)).toEqual([3])
     expect(await loadLeafChange(scope)).toBeUndefined()
     expect(await loadPageReviewRevision(scope)).toBe("leaf-change")
     expect(await listPageReviews("user-1", "col-1")).toEqual([
@@ -228,7 +243,7 @@ describe("Leaf change journal", () => {
     await expect(
       assertPageReviewReady(scope, "leaf-change")
     ).resolves.toBeUndefined()
-    await applyLeafChange(scope, committed.change, committed)
+    await shiftLeafReviews(committed)
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
     ).toEqual([1, 3])
@@ -237,9 +252,7 @@ describe("Leaf change journal", () => {
     ).toBe("cell")
     const next = { ...prepared, operationId: "new-owner" }
     await saveLeafChange(next, "leaf-change")
-    await expect(
-      applyLeafChange(scope, committed.change, committed)
-    ).rejects.toBeDefined()
+    await expect(shiftLeafReviews(committed)).rejects.toBeDefined()
     expect(await setLeafChangeOutcome(committed, "refused")).toEqual(next)
     expect(await loadLeafChange(scope)).toEqual(next)
     expect(
@@ -250,24 +263,20 @@ describe("Leaf change journal", () => {
   it("clears a pre-request record without changing positions, but never guesses an unknown outcome", async () => {
     await savePageReview(review(5))
     await saveLeafChange(prepared)
-    await applyLeafChange(scope, prepared.change, prepared)
+    await shiftLeafReviews(prepared)
     expect(await loadLeafChange(scope)).toBeUndefined()
     expect(await loadPageReviewRevision(scope)).toBeUndefined()
     await saveLeafChange(prepared)
     const unknown = (await setLeafChangeOutcome(prepared, "unknown"))!
-    await expect(
-      applyLeafChange(scope, prepared.change, prepared)
-    ).rejects.toBeDefined()
+    await expect(shiftLeafReviews(prepared)).rejects.toBeDefined()
     expect(await setLeafChangeOutcome(prepared, "prepared")).toEqual(unknown)
-    await expect(
-      applyLeafChange(scope, unknown.change, unknown)
-    ).rejects.toBeDefined()
+    await expect(shiftLeafReviews(unknown)).rejects.toBeDefined()
     expect(await loadLeafChange(scope)).toEqual(unknown)
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
     ).toEqual([5])
     const refused = (await setLeafChangeOutcome(unknown, "refused"))!
-    await applyLeafChange(scope, refused.change, refused)
+    await shiftLeafReviews(refused)
     expect(await loadLeafChange(scope)).toBeUndefined()
     expect(await loadPageReviewRevision(scope)).toBeUndefined()
   })
@@ -361,7 +370,7 @@ describe("discardMismatchedReviews", () => {
   })
 })
 
-describe("applyLeafChange keeps the Page photo with its review", () => {
+describe("shiftLeafReviews keeps the Page photo with its review", () => {
   const scope = { userId: "user-1", collectionId: "col-1" }
   const corners: Corners = [
     { x: 0.1, y: 0.1 },
@@ -393,7 +402,9 @@ describe("applyLeafChange keeps the Page photo with its review", () => {
     await savePageReview(withPhoto(3))
     await savePageReview(withPhoto(4))
 
-    const discarded = await applyLeafChange(scope, { kind: "add", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "add", leaf: 2 })
+    )
 
     expect(discarded).toEqual([])
     expect(await reviewsLeft()).toEqual([
@@ -408,7 +419,9 @@ describe("applyLeafChange keeps the Page photo with its review", () => {
       await savePageReview(withPhoto(page))
     }
 
-    const discarded = await applyLeafChange(scope, { kind: "remove", leaf: 2 })
+    const discarded = await shiftLeafReviews(
+      await committedLeafChange(scope, { kind: "remove", leaf: 2 })
+    )
 
     expect(discarded).toEqual([3, 4])
     expect(await reviewsLeft()).toEqual([
