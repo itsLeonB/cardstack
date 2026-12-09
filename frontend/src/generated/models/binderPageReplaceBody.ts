@@ -8,6 +8,8 @@
 import type { BinderPageSlotBody } from './binderPageSlotBody.ts';
 
 export interface BinderPageReplaceBody {
+  /** Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed. */
+  operationId?: string;
   /**
      * One state per Slot in grid order: row by row, left to right. The count must match the binder's Layout.
      * @maxItems 36

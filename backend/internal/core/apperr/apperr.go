@@ -33,6 +33,12 @@ const CodeBinderLayoutLocked = "binder_layout_locked"
 // CodeBinderPageInsertionConflict refuses reuse of an operation ID for a different request.
 const CodeBinderPageInsertionConflict = "binder_page_insertion_conflict"
 
+// CodeBinderPageConfirmationConflict refuses operation ID reuse for a different Page or body.
+const CodeBinderPageConfirmationConflict = "binder_page_confirmation_conflict"
+
+// CodeBinderPageConfirmationCancelled refuses an attempt already cancelled by recovery.
+const CodeBinderPageConfirmationCancelled = "binder_page_confirmation_cancelled"
+
 // CodeBinderCapacityChanged refuses an insertion planned for a different Leaf count.
 const CodeBinderCapacityChanged = "binder_capacity_changed"
 
