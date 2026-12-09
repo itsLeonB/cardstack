@@ -165,18 +165,7 @@ describe("shiftLeafReviews", () => {
   })
 
   it("shifts a review after an added Leaf to its new Page", async () => {
-    const completed = {
-      ...review(5),
-      reviewId: "completed",
-      confirmation: "confirmed" as const,
-    }
-    await savePageReview(completed)
-    await cleanupPageReview(completed)
-    await savePageReview({
-      ...review(5),
-      reviewId: "fresh",
-      writeGeneration: await loadPageReviewWriteGeneration(completed),
-    })
+    await savePageReview(review(5))
 
     const discarded = await shiftLeafReviews(
       await committedLeafChange(scope, { kind: "add", leaf: 2 })
@@ -186,10 +175,6 @@ describe("shiftLeafReviews", () => {
     const [moved] = await listPageReviews("user-1", "col-1")
     expect(moved.page).toBe(7)
     expect(moved.cells).toHaveLength(2)
-    expect(moved.writeGeneration).toBeUndefined()
-    await savePageReview(moved)
-    await preparePageReviewConfirmation(moved, "shifted-attempt")
-    expect((await loadPageReview(moved))?.confirmation).toBe("saving")
   })
 })
 
@@ -204,9 +189,17 @@ describe("Leaf change journal", () => {
   }
 
   it("rolls back all drafts, revision and journal, then commits exactly once with the latest autosave", async () => {
+    const completed = {
+      ...review(1),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(completed)
+    await cleanupPageReview(completed)
     const earlier = {
       ...review(1),
       reviewId: "early",
+      writeGeneration: await loadPageReviewWriteGeneration(completed),
       photo: photo(),
       corners: [
         { x: 0, y: 0 },
@@ -254,9 +247,12 @@ describe("Leaf change journal", () => {
     expect(await loadLeafChange(scope)).toBeUndefined()
     expect(await loadPageReviewRevision(scope)).toBe("leaf-change")
     expect(await listPageReviews("user-1", "col-1")).toEqual([
-      { ...earlier, revision: "leaf-change" },
+      { ...earlier, revision: "leaf-change", writeGeneration: undefined },
       { ...later, page: 3, revision: "leaf-change" },
     ])
+    const shifted = (await loadPageReview(earlier))!
+    await savePageReview(shifted)
+    await expect(savePageReview(earlier)).rejects.toThrow()
     await expect(savePageReview(later)).rejects.toThrow()
     await expect(assertPageReviewReady(scope)).rejects.toThrow()
     await expect(
@@ -305,18 +301,7 @@ describe("recoverPageInsertion", () => {
   it("keeps adjacent reviews distinct, with their progress and photos, without touching another owner or binder", async () => {
     const scope = { userId: "user-1", collectionId: "col-1" }
     const earlier = review(1)
-    const completed = {
-      ...review(2),
-      reviewId: "completed",
-      confirmation: "confirmed" as const,
-    }
-    await savePageReview(completed)
-    await cleanupPageReview(completed)
-    const pending = {
-      ...review(2),
-      reviewId: "fresh",
-      writeGeneration: await loadPageReviewWriteGeneration(completed),
-    }
+    const pending = review(2)
     pending.cells[0]!.match = { status: "loading" }
     pending.cells[1]!.mark = "unidentified"
     const later = review(3)
@@ -367,10 +352,6 @@ describe("recoverPageInsertion", () => {
       },
     ])
     expect(await moved[2]?.photo?.text()).toBe("cell")
-    expect(moved[1].writeGeneration).toBeUndefined()
-    await savePageReview(moved[1])
-    await preparePageReviewConfirmation(moved[1], "shifted-attempt")
-    expect((await loadPageReview(moved[1]))?.confirmation).toBe("saving")
     expect(
       (await listPageReviews("user-2", "col-1")).map((r) => r.page)
     ).toEqual([2])
@@ -436,11 +417,10 @@ describe("discardMismatchedReviews", () => {
 
     expect(discarded).toEqual([1])
     await expect(savePageReview(old)).rejects.toThrow(/moved|recovery/)
-    const fresh = { ...old, reviewId: "fresh", cells: old.cells.slice(0, 1) }
+    const fresh = { ...review(1, { cells: 3 }), reviewId: "fresh" }
     await savePageReview(fresh)
     await preparePageReviewConfirmation(fresh, "fresh-attempt")
     expect((await loadPageReview(fresh))?.confirmation).toBe("saving")
-    // The fresh review remains protected while Confirm is in flight.
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
     ).toEqual([1, 2])

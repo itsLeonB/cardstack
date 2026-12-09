@@ -129,21 +129,28 @@ describe("page review store", () => {
     ).rejects.toThrow(/moved|recovery/)
   })
 
-  it("preserves a newer Confirm attempt when a stale cleanup uses the same review identity", async () => {
-    const current = {
-      ...review(1),
-      reviewId: "same-review",
-      confirmation: "confirmed" as const,
-      confirmationAttemptId: "new-attempt",
+  it.each(["attempt", "generation"])(
+    "preserves a newer Confirm %s when stale cleanup uses the same review identity",
+    async (changed) => {
+      const current = {
+        ...review(1),
+        reviewId: "same-review",
+        confirmation: "confirmed" as const,
+        confirmationAttemptId: "new-attempt",
+      }
+      await savePageReview(current)
+      const before = await loadPageReview(current)
+      await cleanupPageReview({
+        ...current,
+        confirmationAttemptId:
+          changed === "attempt" ? "old-attempt" : "new-attempt",
+        writeGeneration:
+          changed === "generation" ? "old-generation" : undefined,
+      })
+      expect(await loadPageReview(current)).toEqual(before)
+      await assertPageReviewReady(current, undefined, false, { page: 1 })
     }
-    await savePageReview(current)
-    const before = await loadPageReview(current)
-    await cleanupPageReview({
-      ...current,
-      confirmationAttemptId: "old-attempt",
-    })
-    expect(await loadPageReview(current)).toEqual(before)
-  })
+  )
 
   it("atomically protects the final Confirm snapshot from autosaves", async () => {
     const original = { ...review(3), reviewId: "same-review" }
@@ -427,7 +434,19 @@ describe("page review store", () => {
   })
 
   it("retries aborted recovery without losing or shifting reviews twice", async () => {
-    await savePageReview(review(3))
+    const completed = {
+      ...review(3),
+      reviewId: "completed",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(completed)
+    await cleanupPageReview(completed)
+    const draft = {
+      ...review(3),
+      reviewId: "fresh",
+      writeGeneration: await loadPageReviewWriteGeneration(completed),
+    }
+    await savePageReview(draft)
     const insertion = {
       ...key(0),
       page: 0 as const,
@@ -452,6 +471,7 @@ describe("page review store", () => {
       })
     await expect(recoverPageInsertion(insertion, "added")).rejects.toBeDefined()
     abort.mockRestore()
+    expect(await loadPageReview(draft)).toEqual(draft)
     expect(await loadPageInsertion(insertion)).toEqual({
       ...insertion,
       outcome: "added",
@@ -464,6 +484,12 @@ describe("page review store", () => {
     expect(
       (await listPageReviews("user-1", "col-1")).map((r) => r.page)
     ).toEqual([4])
+    const shifted = (await loadPageReview(key(4)))!
+    expect(shifted.writeGeneration).toBeUndefined()
+    await savePageReview(shifted)
+    await preparePageReviewConfirmation(shifted, "shifted-attempt")
+    expect((await loadPageReview(shifted))?.confirmation).toBe("saving")
+    await expect(savePageReview(draft)).rejects.toThrow(/moved|recovery/)
   })
 
   it("saves a review and loads it back by user, Collection and Page", async () => {
