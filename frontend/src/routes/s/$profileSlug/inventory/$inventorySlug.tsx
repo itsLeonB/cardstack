@@ -217,16 +217,18 @@ function SharedInventoryList({
             )
           }}
         />
-        {results.isError && !results.loginRequired && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={entries.isFetching}
-            onClick={() => void entries.refetch()}
-          >
-            Retry
-          </Button>
-        )}
+        {results.isError &&
+          !results.loginRequired &&
+          results.cards.length === 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={entries.isFetching}
+              onClick={() => void entries.refetch()}
+            >
+              Retry
+            </Button>
+          )}
       </section>
     </PageContainer>
   )
