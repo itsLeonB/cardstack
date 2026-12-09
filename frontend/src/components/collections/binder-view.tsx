@@ -402,18 +402,30 @@ export function BinderView({
             () => undefined
           )
         : undefined
+      let writeGeneration =
+        userId && requestedPage === 1
+          ? await loadPageReviewWriteGeneration(
+              { userId, collectionId, page: 1 },
+              revision
+            ).catch(() => undefined)
+          : undefined
       const first = await getBinderPage(collectionId, 1)
       if (first.status !== 200) return
       const page = Math.min(
         requestedPage,
         pageOf(first.data.data.layout.leafCount, "back")
       )
+      if (page !== 1 && userId)
+        writeGeneration = await loadPageReviewWriteGeneration(
+          { userId, collectionId, page },
+          revision
+        ).catch(() => undefined)
       const response =
         page === 1 ? first : await getBinderPage(collectionId, page)
       if (response.status !== 200) return
       const queryKey = getGetBinderPageQueryKey(collectionId, page)
       await queryClient.cancelQueries({ queryKey, exact: true })
-      const fresh = { ...response, revision }
+      const fresh = { ...response, revision, writeGeneration }
       const refreshed = queryClient.setQueryData<typeof fresh>(queryKey, fresh)
       if (!refreshed) return
       setRequestedPage(page)
