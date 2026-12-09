@@ -428,7 +428,9 @@ export function BinderView({
       const fresh = { ...response, revision, writeGeneration }
       const refreshed = queryClient.setQueryData<typeof fresh>(queryKey, fresh)
       if (!refreshed) return
-      setRequestedPage(page)
+      setRequestedPage((selected) =>
+        Math.min(selected, pageOf(first.data.data.layout.leafCount, "back"))
+      )
       clearSlotMarks()
       setLeafInspection({ operationId, page: refreshed.data.data })
       setLeafViewStale(false)
@@ -946,6 +948,7 @@ export function BinderView({
         collectionId={collectionId}
         page={binderPage}
         revision={query.data?.revision}
+        writeGeneration={query.data?.writeGeneration}
         resume={resuming}
         onClose={() => {
           setScanning(false)

@@ -219,6 +219,63 @@ describe("BinderView Add Page", () => {
     }
   )
 
+  it("retires a fenced review from the list while the selected Page is missing", async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    const pending = {
+      ...pendingReview(4),
+      reviewId: "orphaned-review",
+      confirmation: "saving" as const,
+      confirmationAttemptId: crypto.randomUUID(),
+    }
+    await savePageReview(pending)
+    expect((await removeBinderLeaf("col-1", 2)).status).toBe(200)
+    const fetch = globalThis.fetch
+    const resolved: string[] = []
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        init?.method === "POST" &&
+        String(input).endsWith(
+          `/pages/4/confirmations/${pending.confirmationAttemptId}/resolve`
+        )
+      ) {
+        resolved.push(String(input))
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { outcome: "not-saved" } }), {
+            status: 200,
+          })
+        )
+      }
+      return fetch(input, init)
+    })
+    renderWithClient(
+      <BinderView
+        collectionId="col-1"
+        jumpTo={{ page: 4, row: 1, column: 1 }}
+      />
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retire Page 4 review" })
+    )
+    const gets = binder.requests.filter(
+      (request) => request.method === "GET"
+    ).length
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check result and retire" })
+    )
+    await waitFor(async () =>
+      expect(await listPageReviews("user-1", "col-1")).toEqual([])
+    )
+    expect(resolved).toHaveLength(1)
+    expect(
+      binder.requests.filter((request) => request.method === "GET")
+    ).toHaveLength(gets)
+    expect(
+      binder.requests.filter((request) => request.method === "PUT")
+    ).toEqual([])
+  })
+
   it("requires another inspection when the Leaf journal changes", async () => {
     const binder = fakeBinder({ leafCount: 3 })
     stubBinderApi(binder)
