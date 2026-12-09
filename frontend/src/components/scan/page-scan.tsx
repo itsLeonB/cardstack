@@ -33,6 +33,7 @@ import {
   withPageReviewLock,
   PageReviewBlockedError,
   savePageReview,
+  resolvePageReviewConfirmation,
   setPageReviewConfirmation,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
@@ -168,7 +169,12 @@ export function ScanPageFlow({
   // Set once a save fails (no IndexedDB): the review is then kept in memory only.
   const [memoryOnly, setMemoryOnly] = useState(false)
   const durableReview = useRef(resume !== undefined)
-  const [reviewId] = useState(resume ? resume.reviewId : crypto.randomUUID())
+  const [reviewId, setReviewId] = useState(() => {
+    if (resume) return resume.reviewId
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("")
+  })
   const confirmation = useRef(resume?.confirmation)
   const [confirmationState, setConfirmationState] = useState(
     resume?.confirmation
@@ -176,6 +182,7 @@ export function ScanPageFlow({
   const autosave = useRef<Promise<unknown>>(Promise.resolve())
   const [unsaved, setUnsaved] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [resolving, setResolving] = useState(false)
   const [reviewRevision] = useState({
     revision: resume ? resume.revision : revision,
   })
@@ -430,6 +437,59 @@ export function ScanPageFlow({
     }
   }
 
+  async function resolveConfirmation(outcome: "saved" | "not-saved") {
+    if (confirmation.current !== "saving" || resolving) return
+    const scope = { userId, collectionId }
+    const key = {
+      ...scope,
+      page: page.page,
+      revision: reviewRevision.revision,
+      reviewId,
+    }
+    const memoryFallback = memoryOnly && !durableReview.current
+    let saved = false
+    setResolving(true)
+    setError(null)
+    try {
+      const resolve = async () => {
+        if (resume && resume.page !== page.page)
+          throw new PageReviewBlockedError()
+        await assertPageReviewReady(
+          scope,
+          reviewRevision.revision,
+          memoryFallback
+        )
+        if (!memoryFallback) {
+          const resolved = await resolvePageReviewConfirmation(key, outcome)
+          setReviewId(resolved.reviewId)
+        }
+        confirmation.current = outcome === "saved" ? "confirmed" : undefined
+        setConfirmationState(confirmation.current)
+        if (outcome === "saved") {
+          saved = true
+          setUnsaved(false)
+          setEdited(false)
+          if (!memoryFallback) await cleanupPageReview(key)
+          refreshAfterSlotWrite(queryClient, collectionId)
+          onClose()
+        }
+        void invalidatePendingReviews(queryClient)
+      }
+      if (!navigator.locks && memoryFallback) await resolve()
+      else await withPageReviewLock(scope, resolve)
+    } catch (reason) {
+      setError(
+        saved
+          ? "Page saved, but its local review still needs cleanup. Do not confirm it again."
+          : reason instanceof PageReviewBlockedError
+            ? reason.message
+            : "Could not update this review. Its save result is still protected."
+      )
+    } finally {
+      setResolving(false)
+    }
+  }
+
   async function retryCleanup() {
     if (confirmation.current !== "confirmed") return
     try {
@@ -489,9 +549,34 @@ export function ScanPageFlow({
             <Button onClick={() => void retryCleanup()}>Retry cleanup</Button>
           </div>
         ) : confirmationState === "saving" && !confirming ? (
-          <p role="status">
-            This Page save has no confirmed result. Do not confirm it again.
-          </p>
+          <div className="flex flex-col gap-3">
+            <p role="status">
+              The server may have saved this Page. Inspect the saved binder and
+              verify the result before choosing. If unsure, leave this review
+              protected.
+            </p>
+            <a
+              href={`/collections/${encodeURIComponent(collectionId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-foreground underline"
+            >
+              Inspect saved binder (new tab)
+            </a>
+            <Button
+              disabled={resolving}
+              onClick={() => void resolveConfirmation("saved")}
+            >
+              I verified: Page saved
+            </Button>
+            <Button
+              variant="outline"
+              disabled={resolving}
+              onClick={() => void resolveConfirmation("not-saved")}
+            >
+              I verified: Page not saved
+            </Button>
+          </div>
         ) : unknownCards ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-sm">

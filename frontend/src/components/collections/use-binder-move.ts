@@ -77,8 +77,7 @@ export function useBinderMove(collectionId: string, revision?: string) {
         try {
           await assertPageReviewReady(
             { userId: user.id, collectionId },
-            moving.revision,
-            true
+            moving.revision
           )
         } catch (reason) {
           setMoving(null)

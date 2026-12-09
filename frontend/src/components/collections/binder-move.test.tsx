@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { BinderView } from "./binder-view"
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { catalogCard, fakeBinder, stubBinderApi } from "@/test-binder-api"
 import type { FakeBinder } from "@/test-binder-api"
 
@@ -24,9 +25,10 @@ vi.mock("@/lib/session", () => ({
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
-function renderBinder(binder: FakeBinder) {
+async function renderBinder(binder: FakeBinder) {
   stubBinderApi(binder)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -36,6 +38,8 @@ function renderBinder(binder: FakeBinder) {
       <BinderView collectionId="col-1" />
     </QueryClientProvider>
   )
+  const ready = await screen.findByRole("button", { name: "Add Page before" })
+  await waitFor(() => expect(ready.hasAttribute("disabled")).toBe(false))
 }
 
 // Waits for the Page to load: until then the previous Page stays on screen,
@@ -56,7 +60,52 @@ const pikachu = catalogCard("pikachu", "Pikachu", "025")
 
 describe("BinderView move and swap", () => {
   beforeEach(() => {
+    vi.stubGlobal("indexedDB", new IDBFactory())
+    vi.stubGlobal("IDBKeyRange", IDBKeyRange)
     Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it("drops an existing move selection when storage cannot verify its revision", async () => {
+    const binder = fakeBinder({
+      rows: 2,
+      columns: 2,
+      cardCount: 1,
+      filled: { 1: { "1,1": { state: "card", card: pikachu } } },
+    })
+    await renderBinder(binder)
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Row 1, column 1: Pikachu, Base Set",
+      })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Move" }))
+    const open = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      throw new Error("Storage unavailable")
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Row 1, column 2: empty" })
+    )
+    await screen.findByText(
+      "This review moved or needs recovery. Open it again from the binder."
+    )
+    expect(moveRequests(binder)).toEqual([])
+    expect(screen.queryByRole("button", { name: "Cancel move" })).toBeNull()
+    open.mockRestore()
+    cleanup()
+    await renderBinder(binder)
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Row 1, column 1: Pikachu, Base Set",
+      })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Move" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Row 1, column 2: empty" })
+    )
+    await waitFor(() => expect(moveRequests(binder)).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel move" })).toBeNull()
+    )
   })
 
   it("moves a card to an empty Slot on another Page", async () => {
@@ -66,7 +115,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -104,7 +153,7 @@ describe("BinderView move and swap", () => {
         2: { "1,2": { state: "unidentified" } },
       },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -138,7 +187,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "unidentified" } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Unidentified",
@@ -167,7 +216,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -189,7 +238,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -209,7 +258,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -229,7 +278,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -249,7 +298,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -275,7 +324,7 @@ describe("BinderView move and swap", () => {
       cardCount: 1,
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
@@ -302,7 +351,7 @@ describe("BinderView move and swap", () => {
       filled: { 1: { "1,1": { state: "card", card: pikachu } } },
       writeError: { status: 409, detail: "That Slot cannot take a card." },
     })
-    renderBinder(binder)
+    await renderBinder(binder)
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Row 1, column 1: Pikachu, Base Set",
