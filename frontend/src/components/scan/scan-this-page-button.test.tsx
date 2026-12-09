@@ -10,7 +10,11 @@ import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { ScanThisPageButton } from "./scan-this-page-button"
-import { loadPageReview, savePageReview } from "@/lib/page-review-store"
+import {
+  loadPageReview,
+  savePageReview,
+  setPageReviewConfirmation,
+} from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { useSession } from "@/lib/session"
 
@@ -54,6 +58,23 @@ afterEach(() => {
 })
 
 describe("ScanThisPageButton", () => {
+  it("does not start over a review confirmed after its dialog opened", async () => {
+    const user = userEvent.setup()
+    signedInAs("user-1")
+    const review = reviewFor("user-1")
+    await savePageReview(review)
+    const onScan = renderButton()
+    await user.click(screen.getByRole("button", { name: "Scan this Page" }))
+    const dialog = await screen.findByRole("alertdialog")
+
+    await setPageReviewConfirmation(review, "confirmed")
+    await user.click(within(dialog).getByRole("button", { name: "Start over" }))
+
+    expect(await within(dialog).findByRole("alert")).toBeTruthy()
+    expect(onScan).not.toHaveBeenCalled()
+    expect((await loadPageReview(review))?.confirmation).toBe("confirmed")
+  })
+
   it("starts the scan straight away when the Page has no pending review", async () => {
     const user = userEvent.setup()
     signedInAs("user-1")

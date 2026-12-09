@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { loadPageReview, removePageReview } from "@/lib/page-review-store"
+import { loadPageReview, discardPageReview } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { useSession } from "@/lib/session"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
@@ -57,7 +57,7 @@ export function PendingReviewBanner({
   if (userId === undefined || !review) return null
 
   const discard = () => {
-    removePageReview({ userId, collectionId, page }).then(
+    discardPageReview(review).then(
       () => {
         setReview(undefined)
         setDiscarding(false)

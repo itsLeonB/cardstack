@@ -15,6 +15,7 @@ import {
   listPageReviews,
   loadPageReview,
   savePageReview,
+  setPageReviewConfirmation,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
 import { useSession } from "@/lib/session"
@@ -59,6 +60,22 @@ afterEach(() => {
 })
 
 describe("PendingReviewBanner", () => {
+  it("keeps a confirmed review when an old Discard dialog submits", async () => {
+    const user = userEvent.setup()
+    signedInAs("user-1")
+    const review = reviewFor("user-1")
+    await savePageReview(review)
+    renderBanner(vi.fn())
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
+    const dialog = await screen.findByRole("alertdialog")
+
+    await setPageReviewConfirmation(review, "confirmed")
+    await user.click(within(dialog).getByRole("button", { name: "Discard" }))
+
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    expect((await loadPageReview(review))?.confirmation).toBe("confirmed")
+  })
+
   it("offers Resume for the signed-in user's review, and hands the review over", async () => {
     const user = userEvent.setup()
     signedInAs("user-1")

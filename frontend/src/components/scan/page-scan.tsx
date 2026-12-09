@@ -24,15 +24,14 @@ import type {
   BinderSlotResult,
   CardSummary,
 } from "@/generated/models"
-import { refreshAfterSlotWrite } from "@/lib/binder"
+import { invalidateBinder, refreshAfterSlotWrite } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
-  advancePageReviewRevision,
+  cleanupPageReview,
   loadPageReviewRevision,
   withPageReviewLock,
   PageReviewBlockedError,
-  removePageReview,
   savePageReview,
   setPageReviewConfirmation,
 } from "@/lib/page-review-store"
@@ -74,6 +73,8 @@ interface ScanPageProps {
   page: BinderPage
   /** A pending review to pick up where it was left, instead of starting at the photo. */
   resume?: PendingPageReview
+  /** Revision attached to the rendered Page, not sampled when scanning starts. */
+  revision?: string
   onClose: () => void
 }
 
@@ -144,6 +145,7 @@ export function ScanPageFlow({
   collectionId,
   page,
   resume,
+  revision,
   userId,
   source,
   cut = cutPage,
@@ -166,6 +168,7 @@ export function ScanPageFlow({
   // Set once a save fails (no IndexedDB): the review is then kept in memory only.
   const [memoryOnly, setMemoryOnly] = useState(false)
   const durableReview = useRef(resume !== undefined)
+  const [reviewId] = useState(resume ? resume.reviewId : crypto.randomUUID())
   const confirmation = useRef(resume?.confirmation)
   const [confirmationState, setConfirmationState] = useState(
     resume?.confirmation
@@ -173,19 +176,9 @@ export function ScanPageFlow({
   const autosave = useRef<Promise<unknown>>(Promise.resolve())
   const [unsaved, setUnsaved] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [reviewRevision, setReviewRevision] = useState<
-    { revision?: string } | undefined
-  >(resume ? { revision: resume.revision } : undefined)
-  useEffect(() => {
-    if (resume) return
-    loadPageReviewRevision({ userId, collectionId }).then(
-      (revision) => setReviewRevision({ revision }),
-      () => {
-        setMemoryOnly(true)
-        setReviewRevision({})
-      }
-    )
-  }, [userId, collectionId, resume])
+  const [reviewRevision] = useState({
+    revision: resume ? resume.revision : revision,
+  })
   const [cutting, setCutting] = useState(false)
   // Set by a mark or a candidate pick, and cleared when the photo is cut again or saved.
   const [edited, setEdited] = useState(false)
@@ -199,6 +192,18 @@ export function ScanPageFlow({
   const frameUrl = useObjectUrl(frame)
   const queryClient = useQueryClient()
   const replace = useReplaceBinderPage()
+  useEffect(() => {
+    if (resume) return
+    loadPageReviewRevision({ userId, collectionId }).then(
+      (current) => {
+        if (current !== reviewRevision.revision) {
+          setError(new PageReviewBlockedError().message)
+          invalidateBinder(queryClient, collectionId)
+        }
+      },
+      () => setMemoryOnly(true)
+    )
+  }, [userId, collectionId, resume, reviewRevision, queryClient])
   // A route change (browser Back, an in-app link) waits for the user only while a memory-only review holds edits.
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved && edited,
@@ -226,6 +231,7 @@ export function ScanPageFlow({
       collectionId,
       page: page.page,
       revision: reviewRevision.revision,
+      reviewId,
       grid,
       cells: matches.cells,
       photo: cutFrom.photo,
@@ -338,6 +344,7 @@ export function ScanPageFlow({
           ...scope,
           page: page.page,
           revision: reviewRevision.revision,
+          reviewId,
           grid,
           cells: matches.cells,
           photo: cutFrom.photo,
@@ -382,8 +389,12 @@ export function ScanPageFlow({
           { ...scope, page: page.page },
           "confirmed"
         )
-        await advancePageReviewRevision(scope)
-        await removePageReview({ ...scope, page: page.page })
+        await cleanupPageReview({
+          ...scope,
+          page: page.page,
+          revision: reviewRevision.revision,
+          reviewId,
+        })
       }
       void invalidatePendingReviews(queryClient)
       refreshAfterSlotWrite(queryClient, collectionId)
@@ -423,12 +434,13 @@ export function ScanPageFlow({
     if (confirmation.current !== "confirmed") return
     try {
       await withPageReviewLock({ userId, collectionId }, async () => {
-        await setPageReviewConfirmation(
-          { userId, collectionId, page: page.page },
-          "confirmed"
-        )
-        await advancePageReviewRevision({ userId, collectionId })
-        await removePageReview({ userId, collectionId, page: page.page })
+        await cleanupPageReview({
+          userId,
+          collectionId,
+          page: page.page,
+          revision: reviewRevision.revision,
+          reviewId,
+        })
       })
       void invalidatePendingReviews(queryClient)
       refreshAfterSlotWrite(queryClient, collectionId)

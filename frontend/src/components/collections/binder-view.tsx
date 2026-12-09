@@ -637,6 +637,7 @@ export function BinderView({
       <PageScanScreen
         collectionId={collectionId}
         page={binderPage}
+        revision={query.data?.revision}
         resume={resuming}
         onClose={() => {
           setScanning(false)

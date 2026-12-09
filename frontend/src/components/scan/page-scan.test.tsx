@@ -23,6 +23,9 @@ import { Blob as NodeBlob } from "node:buffer"
 import { ScanPageFlow } from "./page-scan"
 import {
   loadPageReview,
+  loadPageReviewRevision,
+  advancePageReviewRevision,
+  removePageReview,
   savePageInsertion,
   recoverPageInsertion,
   renamePageReview,
@@ -1033,6 +1036,45 @@ describe("ScanPageFlow, pending Page Review", () => {
       createMemoryHistory({ initialEntries: ["/"] }),
       saved
     )
+
+  it("rejects a new scan opened from a Page rendered before a Leaf change", async () => {
+    await advancePageReviewRevision(key)
+    const user = userEvent.setup()
+    renderFlow()
+    await scanPhoto(user)
+    await answerAll(fourConfident)
+    await user.click(confirmButton())
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /moved|recovery/
+    )
+    expect(saves).toHaveLength(0)
+    expect(await loadPageReview(key)).toBeUndefined()
+  })
+
+  it("preserves a replacement review when an old cleanup screen retries", async () => {
+    const saved = { ...fourMatched, confirmation: "confirmed" as const }
+    await savePageReview(saved)
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    resumeFlow(saved, onClose)
+    await screen.findByRole("button", { name: "Retry cleanup" })
+
+    // Another tab completes cleanup and then scans this Page again.
+    await removePageReview(key)
+    await advancePageReviewRevision(key)
+    const replacement = {
+      ...fourMatched,
+      revision: await loadPageReviewRevision(key),
+    }
+    await savePageReview(replacement)
+    const before = await loadPageReview(key)
+    await user.click(screen.getByRole("button", { name: "Retry cleanup" }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(await loadPageReview(key)).toEqual(before)
+    expect(saves).toHaveLength(0)
+  })
 
   it("saves the review after the cut, after each match, pick and mark", async () => {
     const user = userEvent.setup()
