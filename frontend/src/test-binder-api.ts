@@ -51,6 +51,7 @@ export interface RequestBody {
   page?: number
   reserveLastPage?: boolean
   operationId?: string
+  expectedVersion?: string
   expectedLeafCount?: number
   slots?: BinderPageSlotBody[] | null
   placement?: string
@@ -79,6 +80,7 @@ export interface FakeBinder {
   entries: InventoryItem[]
   requests: { method: string; path: string; body?: RequestBody }[]
   pageInsertions: Record<string, { body: RequestBody; layout: BinderLayout }>
+  pageIds: string[]
 }
 
 export function fakeBinder(overrides: Partial<FakeBinder> = {}): FakeBinder {
@@ -93,6 +95,10 @@ export function fakeBinder(overrides: Partial<FakeBinder> = {}): FakeBinder {
     entries: [],
     requests: [],
     pageInsertions: {},
+    pageIds: Array.from(
+      { length: (overrides.leafCount ?? 10) * 2 },
+      (_, index) => `page-${index + 1}`
+    ),
     ...overrides,
   }
 }
@@ -125,6 +131,7 @@ export function pageBody(b: FakeBinder, page: number) {
   }
   const filled = allFilled(b)
   return {
+    version: `${(b.pageIds[page - 1] ??= crypto.randomUUID())}:${b.rows}:${b.columns}`,
     page,
     leaf: Math.ceil(page / 2),
     side: page % 2 === 1 ? "front" : "back",
@@ -198,6 +205,13 @@ function moveSlot(b: FakeBinder, body: RequestBody | undefined): Response {
 // A Leaf change renumbers the Pages from `from` on, so the Slots and the
 // positions the entries list shows move with them.
 function shiftPages(b: FakeBinder, from: number, delta: number) {
+  if (delta > 0)
+    b.pageIds.splice(
+      from - 1,
+      0,
+      ...Array.from({ length: delta }, () => crypto.randomUUID())
+    )
+  else b.pageIds.splice(from + delta - 1, -delta)
   const moved: FakeBinder["filled"] = {}
   for (const [page, slots] of Object.entries(b.filled)) {
     const n = Number(page)
@@ -274,6 +288,7 @@ function respond(
     )
       b.leafCount += 1
     shiftPages(b, at, 1)
+    b.pageIds.length = b.leafCount * 2
     const layout = layoutOf(b)
     b.pageInsertions[body.operationId] = { body, layout }
     return json(201, { data: layout })

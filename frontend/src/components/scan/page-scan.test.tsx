@@ -25,7 +25,10 @@ import {
   loadPageReview,
   loadPageReviewRevision,
   advancePageReviewRevision,
-  removePageReview,
+  cleanupPageReview,
+  loadPageReviewWriteGeneration,
+  preparePageReviewConfirmation,
+  resolvePageReviewConfirmation,
   savePageInsertion,
   recoverPageInsertion,
   renamePageReview,
@@ -277,7 +280,7 @@ const emptySlot = (row: number, column: number) =>
   ({ row, column, state: "empty" }) as BinderSlot
 
 const page: BinderPage = {
-  version: "page-one-grid-two-by-two",
+  version: "logical-page-1-grid-2x2",
   page: 1,
   leaf: 1,
   side: "front",
@@ -317,7 +320,8 @@ function renderFlow(
   onClose = vi.fn(),
   current = page,
   history = createMemoryHistory({ initialEntries: ["/"] }),
-  resume?: PendingPageReview
+  resume?: PendingPageReview,
+  writeGeneration?: string
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -331,6 +335,7 @@ function renderFlow(
         collectionId="col-1"
         page={current}
         resume={resume}
+        writeGeneration={writeGeneration}
         userId="user-1"
         source={frames}
         cut={cutPhoto}
@@ -646,6 +651,7 @@ describe("ScanPageFlow", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(saves).toEqual([
       {
+        expectedVersion: "logical-page-1-grid-2x2",
         operationId: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
         ),
@@ -1054,6 +1060,7 @@ describe("ScanPageFlow, pending Page Review", () => {
   const key = { userId: "user-1", collectionId: "col-1", page: 1 }
   const reviewOf = (cells: PageCell[]): PendingPageReview => ({
     ...key,
+    pageVersion: page.version,
     grid: { rows: 2, columns: 2 },
     cells,
   })
@@ -1094,6 +1101,41 @@ describe("ScanPageFlow, pending Page Review", () => {
     expect(await loadPageReview(key)).toBeUndefined()
   })
 
+  it("starts a new scan with the rendered Page generation after confirmed cleanup", async () => {
+    const saved = {
+      ...fourMatched,
+      reviewId: "previous-save",
+      confirmation: "confirmed" as const,
+    }
+    await savePageReview(saved)
+    await cleanupPageReview(saved)
+    const generation = await loadPageReviewWriteGeneration(key)
+    expect(generation).toBeDefined()
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderFlow(
+      source(),
+      cut,
+      onClose,
+      page,
+      createMemoryHistory({ initialEntries: ["/"] }),
+      undefined,
+      generation
+    )
+    await scanPhoto(user)
+    await answerAll(fourConfident)
+    await waitFor(async () =>
+      expect((await loadPageReview(key))?.writeGeneration).toBe(generation)
+    )
+    await waitFor(() =>
+      expect(confirmButton().hasAttribute("disabled")).toBe(false)
+    )
+    await user.click(confirmButton())
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(saves).toHaveLength(1)
+    expect(await loadPageReview(key)).toBeUndefined()
+  })
+
   it("preserves a replacement review when an old cleanup screen retries", async () => {
     const saved = { ...fourMatched, confirmation: "confirmed" as const }
     await savePageReview(saved)
@@ -1103,11 +1145,13 @@ describe("ScanPageFlow, pending Page Review", () => {
     await screen.findByRole("button", { name: "Retry cleanup" })
 
     // Another tab completes cleanup and then scans this Page again.
-    await removePageReview(key)
-    await advancePageReviewRevision(key)
+    await cleanupPageReview(saved)
+    const revision = await loadPageReviewRevision(key)
     const replacement = {
       ...fourMatched,
-      revision: await loadPageReviewRevision(key),
+      reviewId: "replacement-after-cleanup",
+      revision,
+      writeGeneration: await loadPageReviewWriteGeneration(key, revision),
     }
     await savePageReview(replacement)
     const before = await loadPageReview(key)
@@ -1562,44 +1606,91 @@ describe("ScanPageFlow, pending Page Review", () => {
     await screen.findByRole("button", { name: "Confirm" })
     expect((await loadPageReview(key))?.confirmation).toBeUndefined()
     expect(saves).toHaveLength(1)
+    // A later remote move must not change the server binding of this retry.
+    recoveryPage = { ...page, version: "remote-move-after-recovery" }
     await pick(user, 1, 1, "Empty")
     await user.click(confirmButton())
     await waitFor(() => expect(saves).toHaveLength(2))
     expect(saves[1].slots?.[0].state).toBe("empty")
     expect(saves[1].operationId).not.toBe(saves[0].operationId)
+    expect(saves[1].expectedVersion).toBe("logical-page-1-grid-2x2")
     await waitFor(async () => expect(await loadPageReview(key)).toBeUndefined())
   })
 
-  it("protects a failed attempt on Layout mismatch until the user retires it for a rescan", async () => {
-    const saved = {
-      ...fourMatched,
-      reviewId: "needs-rescan",
-      confirmationAttemptId: "10000000-0000-4000-8000-000000000001",
-      confirmation: "saving" as const,
+  it.each(["grid", "version", "legacy", "server-unbound", "missing"])(
+    "protects a failed attempt on %s mismatch until the user retires it for a rescan",
+    async (mismatch) => {
+      const saved = {
+        ...fourMatched,
+        reviewId: "needs-rescan",
+        ...(mismatch === "legacy" && { pageVersion: undefined }),
+        confirmationAttemptId: "10000000-0000-4000-8000-000000000001",
+        confirmation: "saving" as const,
+      }
+      await savePageReview(saved)
+      const protectedSnapshot = await loadPageReview(key)
+      resolutionOutcome = "not-saved"
+      recoveryPage =
+        mismatch === "grid"
+          ? { ...page, layout: { ...page.layout, rows: 1, columns: 4 } }
+          : {
+              ...page,
+              version:
+                mismatch === "version"
+                  ? "different-page-same-grid"
+                  : page.version,
+            }
+      if (mismatch === "server-unbound")
+        vi.stubGlobal(
+          "fetch",
+          vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+            init?.method === "GET" && String(input).endsWith("/binder/pages/1")
+              ? Promise.resolve(
+                  new Response(
+                    JSON.stringify({
+                      data: { ...recoveryPage, version: undefined },
+                    }),
+                    { status: 200 }
+                  )
+                )
+              : fakeApi(input, init)
+          )
+        )
+      if (mismatch === "missing")
+        vi.stubGlobal(
+          "fetch",
+          vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+            init?.method === "GET" && String(input).endsWith("/binder/pages/1")
+              ? Promise.resolve(json({ title: "Page not found" }, 404))
+              : fakeApi(input, init)
+          )
+        )
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      resumeFlow(saved, onClose)
+      await user.click(
+        await screen.findByRole("button", { name: "Check save result" })
+      )
+      const retire = await screen.findByRole("button", {
+        name: "Discard review and rescan",
+      })
+      expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+      expect(await loadPageReview(key)).toEqual(protectedSnapshot)
+      const readsBeforeRetire = vi
+        .mocked(fetch)
+        .mock.calls.filter(([, init]) => init?.method === "GET").length
+      await user.click(retire)
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(
+        vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "GET")
+      ).toHaveLength(readsBeforeRetire)
+      expect(await loadPageReview(key)).toBeUndefined()
+      await expect(
+        savePageReview({ ...saved, confirmation: undefined })
+      ).rejects.toThrow(/moved|recovery/)
+      expect(saves).toHaveLength(0)
     }
-    await savePageReview(saved)
-    const protectedSnapshot = await loadPageReview(key)
-    resolutionOutcome = "not-saved"
-    recoveryPage = { ...page, layout: { ...page.layout, rows: 1, columns: 4 } }
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    resumeFlow(saved, onClose)
-    await user.click(
-      await screen.findByRole("button", { name: "Check save result" })
-    )
-    await screen.findByText(/The Layout changed/)
-    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
-    expect(await loadPageReview(key)).toEqual(protectedSnapshot)
-    await user.click(
-      screen.getByRole("button", { name: "Discard review and rescan" })
-    )
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    expect(await loadPageReview(key)).toBeUndefined()
-    await expect(
-      savePageReview({ ...saved, confirmation: undefined })
-    ).rejects.toThrow(/moved|recovery/)
-    expect(saves).toHaveLength(0)
-  })
+  )
 
   it.each(["network", "auth", "unknown", "layout"])(
     "keeps the exact uncertain snapshot protected when resolution fails: %s",
@@ -1697,6 +1788,86 @@ describe("ScanPageFlow, pending Page Review", () => {
     expect(saves).toHaveLength(1)
   })
 
+  it.each(["legacy", "version", "grid"])(
+    "requires a rescan of an editing review with %s mismatch",
+    async (mismatch) => {
+      const saved = {
+        ...fourMatched,
+        reviewId: "bound-editing-review",
+        ...(mismatch === "legacy" && { pageVersion: undefined }),
+        ...(mismatch === "version" && {
+          pageVersion: "different-logical-page",
+        }),
+        ...(mismatch === "grid" && { grid: { rows: 1, columns: 4 } }),
+      }
+      await savePageReview(saved)
+      const before = await loadPageReview(key)
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      resumeFlow(saved, onClose)
+      const retire = await screen.findByRole("button", {
+        name: "Discard review and rescan",
+      })
+      expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+      expect(await loadPageReview(key)).toEqual(before)
+      await user.click(retire)
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(await loadPageReview(key)).toBeUndefined()
+      expect(saves).toHaveLength(0)
+    }
+  )
+
+  it("shows the receipt's unknown Card warning, not later Page contents, after one uncertain PUT", async () => {
+    const user = userEvent.setup()
+    await savePageReview(fourMatched)
+    unknownIndexes = [1]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PUT") {
+          const body: BinderPageReplaceBody = JSON.parse(String(init.body))
+          saves.push(body)
+          return Promise.reject(new TypeError("Receipt lost"))
+        }
+        return fakeApi(input, init)
+      })
+    )
+    const view = resumeFlow(fourMatched)
+    await user.click(await screen.findByRole("button", { name: "Confirm" }))
+    await screen.findByRole("alert")
+    const uncertain = (await loadPageReview(key))!
+    view.unmount()
+    // Current Page contents no longer have the Slot in the receipt.
+    recoveryPage = {
+      ...page,
+      slots: [
+        emptySlot(1, 1),
+        emptySlot(1, 2),
+        emptySlot(2, 1),
+        emptySlot(2, 2),
+      ],
+    }
+    const onClose = vi.fn()
+    renderFlow(
+      source(),
+      cut,
+      onClose,
+      recoveryPage,
+      createMemoryHistory({ initialEntries: ["/"] }),
+      uncertain
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Check save result" })
+    )
+    await screen.findByText(/Saved. The app did not recognise/)
+    expect(screen.getByText("Row 1, column 2")).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await loadPageReview(key)).toBeUndefined()
+    expect(saves).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "Done" }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it("keeps a legacy saving review blocked without a receipt", async () => {
     const saved = { ...fourMatched, confirmation: "saving" as const }
     await savePageReview(saved)
@@ -1728,13 +1899,11 @@ describe("ScanPageFlow, pending Page Review", () => {
       const action = await screen.findByRole("button", {
         name: "Check save result",
       })
-      await removePageReview(key)
-      await savePageReview({
-        ...fourMatched,
-        reviewId: "new-attempt",
-        confirmationAttemptId: "10000000-0000-4000-8000-000000000002",
-        confirmation: "saving",
-      })
+      const editing = await resolvePageReviewConfirmation(saved, "not-saved")
+      await preparePageReviewConfirmation(
+        editing,
+        "10000000-0000-4000-8000-000000000002"
+      )
       const replacement = await loadPageReview(key)
       await user.click(action)
       expect((await screen.findByRole("alert")).textContent).toMatch(
@@ -1867,6 +2036,7 @@ describe("ScanPageFlow, Page photo in a pending review", () => {
     userId: "user-1",
     collectionId: "col-1",
     page: 1,
+    pageVersion: page.version,
     grid,
     cells: [1, 2, 3, 4].map(matched),
     photo: photoOf(text),
@@ -1945,11 +2115,12 @@ describe("ScanPageFlow, Page photo in a pending review", () => {
     expect(saved?.corners?.[0].x).toBeCloseTo(0.14)
   })
 
-  it("resumes a review saved before the photo was kept, with no photo and no error", async () => {
+  it("resumes a bound review with no photo and no error", async () => {
     await savePageReview({
       userId: "user-1",
       collectionId: "col-1",
       page: 1,
+      pageVersion: page.version,
       grid,
       cells: [1, 2, 3, 4].map(matched),
     })
@@ -2326,6 +2497,7 @@ describe("recording Page Review feedback", () => {
   })
   const savedReview = (cells: PageCell[]): PendingPageReview => ({
     ...key,
+    pageVersion: page.version,
     grid,
     cells,
     photo: photoOf("page photo"),
@@ -2559,9 +2731,10 @@ describe("recording Page Review feedback", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
-  it("records nothing for a review saved before its photo and corners were kept", async () => {
+  it("records nothing for a bound review without its photo and corners", async () => {
     await confirmResumed({
       ...key,
+      pageVersion: page.version,
       grid,
       cells: [
         matchedCell([1]),

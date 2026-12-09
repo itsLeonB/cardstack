@@ -38,8 +38,10 @@ import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
   cleanupPageReview,
+  discardPageReview,
   loadPageReview,
   loadPageReviewRevision,
+  loadPageReviewWriteGeneration,
   newPageConfirmationId,
   preparePageReviewConfirmation,
   withPageReviewLock,
@@ -88,6 +90,7 @@ interface ScanPageProps {
   resume?: PendingPageReview
   /** Revision attached to the rendered Page, not sampled when scanning starts. */
   revision?: string
+  writeGeneration?: string
   onClose: () => void
 }
 
@@ -159,6 +162,7 @@ export function ScanPageFlow({
   page,
   resume,
   revision,
+  writeGeneration,
   userId,
   source,
   cut = cutPage,
@@ -189,7 +193,15 @@ export function ScanPageFlow({
   })
   const confirmation = useRef(resume?.confirmation)
   const confirmationAttemptId = useRef(resume?.confirmationAttemptId)
-  const [rescanRequired, setRescanRequired] = useState(false)
+  const [pageVersion] = useState(resume ? resume.pageVersion : page.version)
+  const [rescanRequired, setRescanRequired] = useState(
+    !!resume &&
+      !resume.confirmation &&
+      (!resume.pageVersion ||
+        resume.pageVersion !== page.version ||
+        resume.grid.rows !== grid.rows ||
+        resume.grid.columns !== grid.columns)
+  )
   const [confirmationState, setConfirmationState] = useState(
     resume?.confirmation
   )
@@ -199,6 +211,7 @@ export function ScanPageFlow({
   const [resolving, setResolving] = useState(false)
   const [reviewRevision] = useState({
     revision: resume ? resume.revision : revision,
+    writeGeneration: resume ? resume.writeGeneration : writeGeneration,
   })
   const [cutting, setCutting] = useState(false)
   // Set by a mark or a candidate pick, and cleared when the photo is cut again or saved.
@@ -215,9 +228,18 @@ export function ScanPageFlow({
   const replace = useReplaceBinderPage()
   useEffect(() => {
     if (resume) return
-    loadPageReviewRevision({ userId, collectionId }).then(
-      (current) => {
-        if (current !== reviewRevision.revision) {
+    Promise.all([
+      loadPageReviewRevision({ userId, collectionId }),
+      loadPageReviewWriteGeneration(
+        { userId, collectionId, page: page.page },
+        reviewRevision.revision
+      ),
+    ]).then(
+      ([current, generation]) => {
+        if (
+          current !== reviewRevision.revision ||
+          generation !== reviewRevision.writeGeneration
+        ) {
           setError(new PageReviewBlockedError().message)
           invalidateBinder(queryClient, collectionId)
         }
@@ -236,6 +258,7 @@ export function ScanPageFlow({
   useEffect(() => {
     if (
       confirmation.current ||
+      rescanRequired ||
       memoryOnly ||
       !reviewRevision ||
       matches.cells.length === 0
@@ -252,7 +275,9 @@ export function ScanPageFlow({
       collectionId,
       page: page.page,
       revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
       reviewId,
+      pageVersion,
       grid,
       cells: matches.cells,
       photo: cutFrom.photo,
@@ -339,7 +364,13 @@ export function ScanPageFlow({
 
   async function confirm() {
     // A cell still queued or loading holds the Confirm, marked or not.
-    if (!reviewRevision || matches.pending || confirmation.current) return
+    if (
+      !reviewRevision ||
+      matches.pending ||
+      confirmation.current ||
+      rescanRequired
+    )
+      return
     const scope = { userId, collectionId }
     const memoryFallback = memoryOnly && !durableReview.current
     const attemptId = newPageConfirmationId()
@@ -347,11 +378,13 @@ export function ScanPageFlow({
       ...scope,
       page: page.page,
       revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
       reviewId,
       confirmationAttemptId: attemptId,
     }
     const snapshot = {
       ...key,
+      pageVersion,
       grid,
       cells: matches.cells,
       photo: cutFrom.photo,
@@ -371,9 +404,10 @@ export function ScanPageFlow({
       await assertPageReviewReady(
         scope,
         reviewRevision.revision,
-        memoryFallback
+        memoryFallback,
+        { page: page.page, generation: reviewRevision.writeGeneration }
       )
-      if (resume && resume.page !== page.page)
+      if ((resume && resume.page !== page.page) || !pageVersion)
         throw new PageReviewBlockedError()
       setError(null)
       await autosave.current
@@ -383,7 +417,7 @@ export function ScanPageFlow({
       const response = await replace.mutateAsync({
         id: collectionId,
         page: page.page,
-        data: { slots, operationId: attemptId },
+        data: { slots, operationId: attemptId, expectedVersion: pageVersion },
       })
       if (response.status !== 200) {
         const refusal = z
@@ -464,6 +498,7 @@ export function ScanPageFlow({
       ...scope,
       page: page.page,
       revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
       reviewId,
       confirmationAttemptId: attemptId,
     }
@@ -478,7 +513,8 @@ export function ScanPageFlow({
         await assertPageReviewReady(
           scope,
           reviewRevision.revision,
-          memoryFallback
+          memoryFallback,
+          { page: page.page, generation: reviewRevision.writeGeneration }
         )
         const stored = memoryFallback ? undefined : await loadPageReview(key)
         if (
@@ -486,6 +522,7 @@ export function ScanPageFlow({
           (!stored ||
             stored.confirmation !== "saving" ||
             stored.revision !== key.revision ||
+            stored.writeGeneration !== key.writeGeneration ||
             stored.reviewId !== key.reviewId ||
             stored.confirmationAttemptId !== attemptId)
         )
@@ -505,19 +542,28 @@ export function ScanPageFlow({
         )
         if (!parsed.success) throw new Error("Unknown save result")
         const { outcome, result } = parsed.data.data
-        if (outcome === "not-saved") {
+        if (outcome === "not-saved" && !retire) {
           const fresh = await getBinderPage(collectionId, page.page)
+          if (fresh.status === 404) {
+            setRescanRequired(true)
+            setError(
+              "This Page no longer exists. Discard this review and rescan."
+            )
+            return
+          }
           if (fresh.status !== 200)
             throw new Error("Could not read the current Layout")
           const expected = stored?.grid ?? grid
+          const expectedVersion = stored ? stored.pageVersion : pageVersion
           if (
-            !retire &&
-            (fresh.data.data.layout.rows !== expected.rows ||
-              fresh.data.data.layout.columns !== expected.columns)
+            !expectedVersion ||
+            fresh.data.data.version !== expectedVersion ||
+            fresh.data.data.layout.rows !== expected.rows ||
+            fresh.data.data.layout.columns !== expected.columns
           ) {
             setRescanRequired(true)
             setError(
-              "The Layout changed. Discard this review and rescan the Page."
+              "The Layout changed, or this Page moved. Discard this review and rescan the Page."
             )
             return
           }
@@ -568,6 +614,17 @@ export function ScanPageFlow({
     }
   }
 
+  async function discardForRescan() {
+    if (!resume) return
+    try {
+      await discardPageReview(resume)
+      void invalidatePendingReviews(queryClient)
+      onClose()
+    } catch {
+      setError("Could not discard this review. Open it again from the binder.")
+    }
+  }
+
   async function retryCleanup() {
     if (confirmation.current !== "confirmed") return
     const key = {
@@ -575,6 +632,7 @@ export function ScanPageFlow({
       collectionId,
       page: page.page,
       revision: reviewRevision.revision,
+      writeGeneration: reviewRevision.writeGeneration,
       reviewId,
       confirmationAttemptId: confirmationAttemptId.current,
     }
@@ -676,6 +734,15 @@ export function ScanPageFlow({
             <div>
               <Button onClick={onClose}>Done</Button>
             </div>
+          </div>
+        ) : rescanRequired ? (
+          <div className="flex flex-col gap-3">
+            <p role="status">
+              The Page or Layout changed. Discard this review and rescan.
+            </p>
+            <Button onClick={() => void discardForRescan()}>
+              Discard review and rescan
+            </Button>
           </div>
         ) : reviewing ? (
           <div className="flex flex-col gap-3" inert={confirming}>

@@ -38,6 +38,7 @@ export interface PendingPageReview extends PageReviewKey {
   revision?: string
   writeGeneration?: string
   reviewId?: string
+  pageVersion?: string
   confirmation?: "saving" | "confirmed"
   /** Unique generation for one Confirm, independent of the review identity. */
   confirmationAttemptId?: string
@@ -417,7 +418,10 @@ export function newPageConfirmationId(): string {
 
 export async function resolvePageReviewConfirmation(
   key: PageReviewKey &
-    Pick<PendingPageReview, "revision" | "reviewId" | "confirmationAttemptId">,
+    Pick<
+      PendingPageReview,
+      "revision" | "writeGeneration" | "reviewId" | "confirmationAttemptId"
+    >,
   outcome: "saved" | "not-saved",
   retire = false
 ): Promise<PendingPageReview> {
@@ -431,6 +435,7 @@ export async function resolvePageReviewConfirmation(
       if (
         !review ||
         review.revision !== key.revision ||
+        review.writeGeneration !== key.writeGeneration ||
         review.reviewId !== key.reviewId ||
         !key.confirmationAttemptId ||
         review.confirmationAttemptId !== key.confirmationAttemptId ||

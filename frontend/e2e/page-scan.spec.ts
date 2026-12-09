@@ -133,6 +133,7 @@ async function stubApi(page: Page) {
   const binderPage = () => {
     const cardTotal = slots.filter((s) => s.state !== "empty").length
     return {
+      version: `page-1:${binder?.rows}:${binder?.columns}`,
       page: 1,
       leaf: 1,
       side: "front",
@@ -401,6 +402,7 @@ test.describe("Page scan", { tag: SIGNED_IN_TAG }, () => {
     ).toBeVisible()
     expect(api.saves).toEqual([
       {
+        expectedVersion: "page-1:2:2",
         operationId: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
         ),

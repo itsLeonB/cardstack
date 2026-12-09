@@ -62,7 +62,8 @@ function pendingReview(page: number, cells = 4): PendingPageReview {
     userId: "user-1",
     collectionId: "col-1",
     page,
-    grid: { rows: 1, columns: cells },
+    pageVersion: `page-${page}:2:2`,
+    grid: cells === 4 ? { rows: 2, columns: 2 } : { rows: 1, columns: cells },
     cells: Array.from({ length: cells }, () => ({
       photo: photo(),
       match: { status: "failed" as const },

@@ -38,8 +38,9 @@ const reviewFor = (page: number): PendingPageReview => ({
   userId: "user-1",
   collectionId: "col-1",
   page,
+  pageVersion: `page-${page}:2:2`,
   grid: { rows: 2, columns: 2 },
-  // One cell per Slot: a review whose cells do not match the Layout is discarded on open.
+  // One cell per Slot on the captured Page grid.
   cells: Array.from({ length: 4 }, () => ({
     photo: new Blob(["cell"]),
     match: { status: "failed" as const },
@@ -163,6 +164,7 @@ describe("BinderView pending Page reviews", () => {
       expect(
         binder.requests.find((request) => request.method === "PUT")?.body
       ).toEqual({
+        expectedVersion: "page-3:2:2",
         operationId: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
         ),
