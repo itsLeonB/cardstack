@@ -166,7 +166,7 @@ test("Guest sees read-only totals on every page, fresh quantities and empty hold
 test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
   useSignedInSuite()
 
-  test("visitor sees unmet needs beside held quantities, filters them and clears empty matches", async ({
+  test("visitor combines saved catalog values with unmet wants and clears only the Wishlist filter", async ({
     page,
   }) => {
     const inventory = await stubInventory(page, "visitor-profile")
@@ -179,11 +179,18 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
       entry(3, 1, 0),
       entry(4, 1, 0),
       entry(5, 1, 0),
+      { ...entry(6, 1, 2), card: { ...entry(6).card, category: "Trainer" } },
+      { ...entry(7, 1, 2), card: { ...entry(7).card, name: "Other Card" } },
     ])
     await signInAsTestUser(page)
     await page.goto("/")
-    await visit(page, PATH)
+    const saved = new URLSearchParams({ name: "Inventory Card", category: "Pokémon" })
+    const savedPath = `${PATH}?${saved}`
+    await visit(page, savedPath)
     await expect(page.getByText("5 of 5 cards loaded")).toBeVisible()
+    await expect(page.getByLabel("Card name")).toHaveValue("Inventory Card")
+    const category = page.getByRole("button", { name: "Remove Pokémon", exact: true })
+    await expect(category).toBeVisible()
     await expect(page.getByText("You need 1", { exact: true })).toBeVisible()
     await expect(page.getByText("You need 4", { exact: true })).toBeVisible()
     await expect(page.getByText("You need 0", { exact: true })).toHaveCount(0)
@@ -201,7 +208,13 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       page.getByRole("link", { name: "Inventory Card 3", exact: true })
     ).toHaveCount(0)
-    await expect(page).toHaveURL(new URL(PATH, page.url()).href)
+    await expect(page).toHaveURL(new URL(savedPath, page.url()).href)
+    await page.getByRole("button", { name: "Clear Wishlist filter" }).click()
+    await expect(page.getByText("5 of 5 cards loaded")).toBeVisible()
+    await expect(page.getByLabel("Card name")).toHaveValue("Inventory Card")
+    await expect(category).toBeVisible()
+    await expect(page.getByRole("link", { name: "Inventory Card 6", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "Other Card", exact: true })).toHaveCount(0)
 
     // An empty Wishlist has no markers, but clearing its empty result restores holdings.
     await visit(page, "/")
