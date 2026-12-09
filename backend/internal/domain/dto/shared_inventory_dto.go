@@ -18,8 +18,7 @@ type SharedInventoryLookup struct {
 
 type SharedInventoryListRequest struct {
 	Lookup SharedInventoryLookup
-	Page   int
-	Limit  int
+	Filter CardFilter
 }
 
 type SharedInventorySummary struct {

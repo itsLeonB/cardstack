@@ -18,6 +18,7 @@ type SharedInventoryService interface {
 	Unshare(context.Context, dto.InventoryShareLookup) error
 	Get(context.Context, dto.SharedInventoryLookup) (dto.SharedInventorySummary, error)
 	ListEntries(context.Context, dto.SharedInventoryListRequest) ([]dto.InventoryItem, dto.PaginationMeta, error)
+	ListFacets(context.Context, dto.SharedInventoryListRequest) (dto.CatalogFacets, error)
 }
 
 type sharedInventoryService struct {
@@ -130,6 +131,17 @@ func (s *sharedInventoryService) ListEntries(ctx context.Context, req dto.Shared
 	// The owner read already aggregates every source and excludes unpublished catalog content.
 	return s.inventory.ListMasterInventory(ctx, dto.MasterInventoryRequest{
 		ProfileID: profile.ID,
-		Filter:    dto.CardFilter{Page: req.Page, Limit: req.Limit},
+		Filter:    req.Filter,
+	})
+}
+
+func (s *sharedInventoryService) ListFacets(ctx context.Context, req dto.SharedInventoryListRequest) (dto.CatalogFacets, error) {
+	profile, err := s.resolve(ctx, req.Lookup)
+	if err != nil {
+		return dto.CatalogFacets{}, err
+	}
+	return s.inventory.ListMasterFacets(ctx, dto.MasterInventoryRequest{
+		ProfileID: profile.ID,
+		Filter:    req.Filter,
 	})
 }

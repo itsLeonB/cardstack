@@ -26,7 +26,10 @@ function InventoryPage() {
 
   return (
     <PageContainer variant="wide">
-      <PageHeader title="Master Inventory" actions={<InventoryShare />} />
+      <PageHeader
+        title="Master Inventory"
+        actions={<InventoryShare search={search} />}
+      />
       <MasterInventory
         search={search}
         onSearchChange={(next) => void changeSearch(next)}

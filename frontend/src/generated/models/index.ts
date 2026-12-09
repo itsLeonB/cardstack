@@ -95,6 +95,7 @@ export * from './listScanReprintsParams.ts';
 export * from './listSharedCollectionEntriesParams.ts';
 export * from './listSharedCollectionFacetsParams.ts';
 export * from './listSharedInventoryEntriesParams.ts';
+export * from './listSharedInventoryFacetsParams.ts';
 export * from './listSharedWishlistEntriesParams.ts';
 export * from './listSharedWishlistEntriesStatus.ts';
 export * from './listSharedWishlistEntriesViewerFilter.ts';

@@ -89,6 +89,44 @@ func TestSharedInventoryLiveTotalsPrivacyAndPublication(t *testing.T) {
 	assert.Equal(t, http.StatusOK, api.Get("/shared/"+share.Data.ProfileSlug+"/wishlist").Code)
 }
 
+func TestSharedInventoryFacetsExposeOnlyPublishedOwnerHoldings(t *testing.T) {
+	api := newTestAPI(t)
+	owner, visitor := newSharedOwner(t, api), newSharedOwner(t, api)
+	private := createCollection(t, api, owner, "Secret location")
+	owned := seedSharedSet(t, api, true, "Owned category", "Owned tag", 1)
+	outside := seedSharedSet(t, api, true, "Outside category", "Outside tag", 1)
+	hidden := seedSharedSet(t, api, false, "Hidden category", "Hidden tag", 1)
+	addSharedEntry(t, api, owner, private, owned.cards[0], 3)
+	other := createCollection(t, api, visitor, "Visitor collection")
+	addSharedEntry(t, api, visitor, other, outside.cards[0], 1)
+	require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(private), CardID: hidden.cards[0], Quantity: 1}).Error)
+	base := inventorySharedPath(shareInventory(t, api, owner))
+	for name, auth := range map[string][]any{"guest": nil, "visitor": {bearer(visitor.token)}} {
+		t.Run(name, func(t *testing.T) {
+			resp := api.Get(base+"/facets", auth...)
+			require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+			assert.Equal(t, "private, no-store", resp.Header().Get("Cache-Control"))
+			assert.Equal(t, "Authorization", resp.Header().Get("Vary"))
+			var out sharedFacetsEnvelope
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
+			require.Len(t, out.Data.Categories, 1)
+			assert.Equal(t, "Owned category", out.Data.Categories[0].Value)
+			require.Len(t, out.Data.Rarities, 1)
+			assert.Equal(t, owned.rarity, out.Data.Rarities[0].ID)
+			for _, secret := range []string{owner.email, visitor.email, private, other, "Secret location", "Outside category", "Hidden category"} {
+				assert.NotContains(t, resp.Body.String(), secret)
+			}
+		})
+	}
+	assert.Equal(t, http.StatusUnauthorized, api.Get(base+"/facets", "Authorization: Bearer invalid").Code)
+	require.Equal(t, http.StatusNoContent, api.Delete("/inventory/share", bearer(owner.token)).Code)
+	missing := api.Get("/shared/no-such-profile/inventory/no-such-link/facets")
+	dead := api.Get(base + "/facets?category=Owned")
+	assert.Equal(t, wishlistMissShape(missing), wishlistMissShape(dead))
+	shareInventory(t, api, owner)
+	assert.Equal(t, http.StatusNotFound, api.Get(base+"/facets").Code)
+}
+
 func TestSharedInventoryEmptyAndIndependentOfOtherSharing(t *testing.T) {
 	api := newTestAPI(t)
 	owner := newSharedOwner(t, api)

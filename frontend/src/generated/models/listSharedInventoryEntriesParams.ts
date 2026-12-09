@@ -8,6 +8,35 @@
 
 export type ListSharedInventoryEntriesParams = {
 /**
+ * Case-insensitive substring match on the Card's name (at most 64 characters).
+ * @maxLength 64
+ */
+name?: string;
+/**
+ * Only Cards in any of these Expansion Sets (repeatable, at most 20).
+ * @maxItems 20
+ */
+expansionSetId?: string[];
+/**
+ * Only the Card with this number within its Expansion Set (e.g. "001").
+ */
+localId?: string;
+/**
+ * Only Cards with any of these Rarities (repeatable, at most 20).
+ * @maxItems 20
+ */
+rarityId?: string[];
+/**
+ * Only Cards with any of these exact categories (repeatable, at most 20; e.g. Pokémon, Trainer, Energi).
+ * @maxItems 20
+ */
+category?: string[];
+/**
+ * Only Cards carrying any of these tags (repeatable, at most 20).
+ * @maxItems 20
+ */
+tag?: string[];
+/**
  * 1-indexed page number.
  * @minimum 1
  */

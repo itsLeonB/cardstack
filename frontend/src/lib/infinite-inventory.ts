@@ -138,9 +138,10 @@ export function useInfiniteSharedCollectionEntries(
 /** No retained pages on return: every read must check the revocable identity. */
 export function useInfiniteSharedInventoryEntries(
   profileSlug: string,
-  inventorySlug: string
+  inventorySlug: string,
+  filters: CatalogFilters
 ) {
-  const params = { limit: INVENTORY_PAGE_SIZE }
+  const params = { ...filters, limit: INVENTORY_PAGE_SIZE }
   return useListSharedInventoryEntriesInfinite(
     profileSlug,
     inventorySlug,

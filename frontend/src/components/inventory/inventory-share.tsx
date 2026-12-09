@@ -7,8 +7,10 @@ import {
   useUnshareInventory,
 } from "@/generated/endpoints/inventory/inventory"
 import { NETWORK_ERROR } from "@/lib/collections"
+import { stringifySharedCatalogSearch } from "@/lib/catalog-search"
+import type { CatalogFilters } from "@/lib/catalog-search"
 
-export function InventoryShare() {
+export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
   const [error, setError] = useState<string>()
   const state = useGetInventorySharing({
     query: { refetchOnMount: "always", gcTime: 0 },
@@ -64,10 +66,15 @@ export function InventoryShare() {
   }
 
   const origin = typeof window === "undefined" ? "" : window.location.origin
+  const link = `${origin}/s/${sharing.profileSlug}/inventory/${sharing.slug}`
+  const currentViewSearch = stringifySharedCatalogSearch(search)
   return (
     <ShareDialog
       shared={Boolean(sharing.slug)}
-      link={`${origin}/s/${sharing.profileSlug}/inventory/${sharing.slug}`}
+      link={link}
+      currentViewLink={
+        currentViewSearch ? `${link}${currentViewSearch}` : undefined
+      }
       notice="Totals include private Collections and Trade Inbox. Collection names and locations stay hidden."
       pending={pending}
       error={error}
