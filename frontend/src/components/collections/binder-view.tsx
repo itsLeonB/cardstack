@@ -49,17 +49,15 @@ import {
   loadLeafChange,
   saveLeafChange,
   setLeafChangeOutcome,
+  shiftLeafReviews,
 } from "@/lib/page-review-store"
 import type {
   LeafChangeJournal,
   PageInsertion,
   PendingPageReview,
 } from "@/lib/page-review-store"
-import {
-  applyLeafChange,
-  discardMismatchedReviews,
-} from "@/lib/page-review-leaf"
-import type { LeafChange } from "@/lib/page-review-leaf"
+import { discardMismatchedReviews } from "@/lib/page-review-leaf"
+import type { LeafChange } from "@/lib/page-review-shift"
 import { useSession } from "@/lib/session"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
@@ -179,6 +177,8 @@ export function BinderView({
   const [insertion, setInsertion] = useState<PageInsertion>()
   const [reviewsChecked, setReviewsChecked] = useState(false)
   const [leafChange, setLeafChange] = useState<LeafChangeJournal>()
+  const [leafViewStale, setLeafViewStale] = useState(false)
+  const [refreshingLeaf, setRefreshingLeaf] = useState(false)
   const reviewsBlocked =
     !reviewsChecked ||
     insertion !== undefined ||
@@ -187,6 +187,8 @@ export function BinderView({
 
   const rows = binderPage?.layout.rows
   const columns = binderPage?.layout.columns
+  const pageUnavailable =
+    !binderPage && (query.isError || query.data !== undefined)
   useEffect(() => {
     setReviewsChecked(false)
     if (!userId) {
@@ -207,7 +209,8 @@ export function BinderView({
         current = false
       }
     }
-    if (rows === undefined || columns === undefined) return
+    if ((rows === undefined || columns === undefined) && !pageUnavailable)
+      return
     let current = true
     const show = async (found: PageInsertion | undefined) => {
       const pendingLeaf = await loadLeafChange({ userId, collectionId }).catch(
@@ -222,7 +225,8 @@ export function BinderView({
       const found = await loadPageInsertion({ userId, collectionId })
       const pendingLeaf = await loadLeafChange({ userId, collectionId })
       if (current) setLeafChange(pendingLeaf)
-      if (found || pendingLeaf) return found
+      if (found || pendingLeaf || rows === undefined || columns === undefined)
+        return found
       const pages = await discardMismatchedReviews(
         { userId, collectionId },
         { rows, columns }
@@ -243,7 +247,7 @@ export function BinderView({
     return () => {
       current = false
     }
-  }, [queryClient, userId, collectionId, rows, columns])
+  }, [queryClient, userId, collectionId, rows, columns, pageUnavailable])
 
   async function recoverInsertion() {
     if (!userId || !insertion) return
@@ -367,8 +371,46 @@ export function BinderView({
   }
 
   // Renumbers the stored reviews of this binder. Without IndexedDB there are none.
+  async function refreshLeafView() {
+    setRefreshingLeaf(true)
+    setLeafViewStale(true)
+    try {
+      const revision = userId
+        ? await loadPageReviewRevision({ userId, collectionId }).catch(
+            () => undefined
+          )
+        : undefined
+      const first = await getBinderPage(collectionId, 1)
+      if (first.status !== 200) return
+      const page = Math.min(
+        requestedPage,
+        pageOf(first.data.data.layout.leafCount, "back")
+      )
+      const response =
+        page === 1 ? first : await getBinderPage(collectionId, page)
+      if (response.status !== 200) return
+      queryClient.setQueryData(getGetBinderPageQueryKey(collectionId, page), {
+        ...response,
+        revision,
+      })
+      setRequestedPage(page)
+      clearSlotMarks()
+      setLeafViewStale(false)
+    } catch {
+      // The journal must remain protected when the saved binder cannot load.
+    } finally {
+      setRefreshingLeaf(false)
+    }
+  }
+
   async function recoverLeafChange(verified?: "committed" | "refused") {
-    if (!leafChange || changingLeaf) return
+    if (
+      !leafChange ||
+      changingLeaf ||
+      refreshingLeaf ||
+      (verified && (leafViewStale || !binderPage))
+    )
+      return
     setChangingLeaf(true)
     setLeafError(null)
     try {
@@ -390,7 +432,7 @@ export function BinderView({
           }
         }
         setLeafChange(current)
-        await applyLeafChange(current, current.change, current)
+        await shiftLeafReviews(current)
         setLeafChange(undefined)
         clearSlotMarks()
       })
@@ -587,7 +629,7 @@ export function BinderView({
       setLeafChange(recorded)
       throw new PageReviewBlockedError()
     }
-    const discarded = await applyLeafChange(recorded, recorded.change, recorded)
+    const discarded = await shiftLeafReviews(recorded)
     setLeafChange(undefined)
     return discarded
   }
@@ -627,11 +669,13 @@ export function BinderView({
         void invalidatePendingReviews(queryClient)
       })
     } catch (reason) {
-      if (owned)
+      if (owned) {
         await loadLeafChange({ userId, collectionId }).then(
           setLeafChange,
           () => undefined
         )
+        await refreshLeafView()
+      }
       setLeafError(
         saved
           ? "Leaf added, but pending scans could not move. Do not add it again."
@@ -681,8 +725,8 @@ export function BinderView({
           pageOf(binderPage.leaf, "front"),
           pageOf(response.data.data.leafCount, "back")
         )
-        const pages = await finishLeafChange(journal, "committed")
         setRequestedPage(nextPage)
+        const pages = await finishLeafChange(journal, "committed")
         if (pages.length > 0)
           toast.info(
             `Discarded the pending review of Page ${pages.join(" and Page ")} with its Leaf.`
@@ -691,11 +735,13 @@ export function BinderView({
         void invalidatePendingReviews(queryClient)
       })
     } catch (reason) {
-      if (owned)
+      if (owned) {
         await loadLeafChange({ userId, collectionId }).then(
           setLeafChange,
           () => undefined
         )
+        await refreshLeafView()
+      }
       setLeafError(
         saved
           ? "Leaf removed, but pending scans could not move. Do not remove another Leaf."
@@ -760,9 +806,71 @@ export function BinderView({
     startMove(slot, source, revision)
   }
 
+  const leafRecovery = leafChange && (
+    <div role="alert" className="flex flex-col items-start gap-2">
+      <p>
+        Pending scans and Slot actions are blocked until the Leaf change
+        recovers. Do not repeat the Leaf request.
+      </p>
+      {(leafViewStale || !binderPage) && (
+        <p>
+          The displayed binder is stale. Refresh it before verifying the Leaf
+          result.
+        </p>
+      )}
+      <Button
+        disabled={changingLeaf || refreshingLeaf}
+        onClick={() => void refreshLeafView()}
+      >
+        Refresh saved binder
+      </Button>
+      {leafChange.outcome === "unknown" ? (
+        <>
+          <p>
+            The Leaf result is not known. Check the saved binder before choosing
+            an outcome.
+          </p>
+          <p>
+            Fresh Page data does not prove that the original request has
+            finished.
+          </p>
+          <Button
+            disabled={
+              changingLeaf || refreshingLeaf || leafViewStale || !binderPage
+            }
+            onClick={() => void recoverLeafChange("committed")}
+          >
+            I verified the Leaf change saved
+          </Button>
+          <Button
+            disabled={
+              changingLeaf || refreshingLeaf || leafViewStale || !binderPage
+            }
+            onClick={() => void recoverLeafChange("refused")}
+          >
+            I verified the Leaf change did not save
+          </Button>
+        </>
+      ) : (
+        <Button
+          disabled={changingLeaf || refreshingLeaf}
+          onClick={() => void recoverLeafChange()}
+        >
+          Recover Leaf change
+        </Button>
+      )}
+    </div>
+  )
+
   if (!binderPage) {
     return (
       <div className="flex flex-col gap-3">
+        {leafRecovery}
+        {leafError && (
+          <p role="alert" className="text-sm text-destructive">
+            {leafError}
+          </p>
+        )}
         {query.isError || loadError ? (
           <div role="alert" className="flex flex-col items-start gap-2">
             <p className="text-sm text-destructive">
@@ -905,41 +1013,7 @@ export function BinderView({
         )}
       </div>
 
-      {leafChange && (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p>
-            Pending scans and Slot actions are blocked until the Leaf change
-            recovers. Do not repeat the Leaf request.
-          </p>
-          {leafChange.outcome === "unknown" ? (
-            <>
-              <p>
-                The Leaf result is not known. Check the saved binder before
-                choosing an outcome.
-              </p>
-              <Button
-                disabled={changingLeaf}
-                onClick={() => void recoverLeafChange("committed")}
-              >
-                I verified the Leaf change saved
-              </Button>
-              <Button
-                disabled={changingLeaf}
-                onClick={() => void recoverLeafChange("refused")}
-              >
-                I verified the Leaf change did not save
-              </Button>
-            </>
-          ) : (
-            <Button
-              disabled={changingLeaf}
-              onClick={() => void recoverLeafChange()}
-            >
-              Recover Leaf change
-            </Button>
-          )}
-        </div>
-      )}
+      {leafRecovery}
 
       {insertion && (
         <div role="alert" className="flex flex-col items-start gap-2">

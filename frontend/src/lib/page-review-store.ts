@@ -19,8 +19,8 @@ import type { BinderPageBody } from "@/generated/models"
 import type { PageCell } from "@/lib/use-page-scan"
 import type { Corners, Grid } from "@/lib/page-cut"
 import { transactStore } from "@/lib/indexed-db"
-import { planPageReviewShift } from "@/lib/page-review-leaf"
-import type { LeafChange } from "@/lib/page-review-leaf"
+import { planPageReviewShift } from "@/lib/page-review-shift"
+import type { LeafChange } from "@/lib/page-review-shift"
 
 const DB_NAME = "cardstack-page-reviews"
 const STORE = "reviews"
@@ -600,43 +600,37 @@ export async function setLeafChangeOutcome(
 
 /** Reads drafts, vacates keys, assigns destinations, advances revision and clears the same journal atomically. */
 export async function shiftLeafReviews(
-  scope: ReviewScope,
-  change: LeafChange,
-  expected?: LeafChangeJournal
+  expected: LeafChangeJournal
 ): Promise<number[]> {
+  const scope = { userId: expected.userId, collectionId: expected.collectionId }
   let discarded: number[] = []
   let remaining: LeafChangeJournal | undefined
   await transact("readwrite", (store) => {
     const read: IDBRequest<LeafChangeJournal | undefined> = store.get(
-      keyOf({ ...scope, page: -2 })
+      keyOf(expected)
     )
     read.onsuccess = () => {
       remaining = read.result
-      if (expected) {
-        if (!remaining) return
-        if (remaining.operationId !== expected.operationId) {
-          store.transaction.abort()
-          return
-        }
-        const outcome =
-          remaining.outcome === "unknown" &&
-          (expected.outcome === "committed" || expected.outcome === "refused")
-            ? expected.outcome
-            : remaining.outcome
-        if (outcome === "unknown") {
-          store.transaction.abort()
-          return
-        }
-        if (outcome === "prepared" || outcome === "refused") {
-          store.delete(keyOf(remaining))
-          remaining = undefined
-          return
-        }
-        change = remaining.change
-      } else if (remaining) {
+      if (!remaining) return
+      if (remaining.operationId !== expected.operationId) {
         store.transaction.abort()
         return
       }
+      const outcome =
+        remaining.outcome === "unknown" &&
+        (expected.outcome === "committed" || expected.outcome === "refused")
+          ? expected.outcome
+          : remaining.outcome
+      if (outcome === "unknown") {
+        store.transaction.abort()
+        return
+      }
+      if (outcome === "prepared" || outcome === "refused") {
+        store.delete(keyOf(remaining))
+        remaining = undefined
+        return
+      }
+      const change = remaining.change
       const reviews: IDBRequest<PendingPageReview[]> = store.getAll(
         IDBKeyRange.bound(
           [scope.userId, scope.collectionId, 1],
@@ -656,7 +650,7 @@ export async function shiftLeafReviews(
         const destinations = new Map(
           plan.renames.map(({ from, to }) => [from, to])
         )
-        const revision = expected?.operationId ?? crypto.randomUUID()
+        const revision = expected.operationId
         for (const review of reviews.result) store.delete(keyOf(review))
         for (const review of reviews.result) {
           if (!discarded.includes(review.page))
@@ -667,16 +661,14 @@ export async function shiftLeafReviews(
             })
         }
         store.put({ ...scope, page: -1, revision })
-        if (expected) store.delete(keyOf(expected))
+        store.delete(keyOf(expected))
         remaining = undefined
       }
     }
     return read
   })
-  if (expected) {
-    if (remaining) leafChangeCache().set(scopeKey(scope), remaining)
-    else leafChangeCache().delete(scopeKey(scope))
-  }
+  if (remaining) leafChangeCache().set(scopeKey(scope), remaining)
+  else leafChangeCache().delete(scopeKey(scope))
   return discarded
 }
 
