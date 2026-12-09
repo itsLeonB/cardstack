@@ -80,6 +80,127 @@ function goToPage(page: number) {
 const BANNER = "This Page has an unfinished scan."
 
 describe("BinderView Add Page", () => {
+  it("persists preparation while the fresh capacity read is pending", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    renderWithClient(<BinderView collectionId="col-1" />)
+    const add = await screen.findByRole("button", { name: "Add Page before" })
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    const fetch = globalThis.fetch
+    let rejectRead: ((reason: Error) => void) | undefined
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        String(input).endsWith("/binder/pages/1")
+      )
+        return new Promise<Response>((_resolve, reject) => {
+          rejectRead = reject
+        })
+      return fetch(input, init)
+    })
+    fireEvent.click(add)
+    try {
+      await waitFor(async () =>
+        expect(
+          (await loadPageInsertion({ userId: "user-1", collectionId: "col-1" }))
+            ?.outcome
+        ).toBe("prepared")
+      )
+      expect(
+        binder.requests.filter((request) => request.method === "POST")
+      ).toEqual([])
+    } finally {
+      rejectRead?.(new Error("Read interrupted"))
+      await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false))
+    }
+  })
+
+  it("recovers an interrupted preparation without submitting or shifting reviews", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    await savePageReview(pendingReview(1))
+    await savePageInsertion({
+      userId: "user-1",
+      collectionId: "col-1",
+      page: 0,
+      boundary: 1,
+      operationId: "prepared-only",
+      outcome: "prepared",
+    })
+    renderWithClient(<BinderView collectionId="col-1" />)
+    const recover = await screen.findByRole("button", {
+      name: "Recover pending scans",
+    })
+    await waitFor(() => expect(recover.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(recover)
+    await screen.findByText(BANNER)
+    expect(
+      await loadPageInsertion({ userId: "user-1", collectionId: "col-1" })
+    ).toBeUndefined()
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((review) => review.page)
+    ).toEqual([1])
+    expect(
+      binder.requests.filter((request) => request.method === "POST")
+    ).toEqual([])
+  })
+
+  it.each([401, 403])(
+    "retains an uncertain insertion after replay authentication fails with %s",
+    async (status) => {
+      const binder = fakeBinder({ leafCount: 2 })
+      stubBinderApi(binder)
+      const fetch = globalThis.fetch
+      const bodies: unknown[] = []
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (
+            init?.method === "POST" &&
+            String(input).endsWith("/binder/pages")
+          ) {
+            bodies.push(JSON.parse(String(init.body)))
+            if (bodies.length === 1) {
+              await fetch(input, init)
+              throw new TypeError("Response lost")
+            }
+            if (bodies.length === 2)
+              return new Response(JSON.stringify({ detail: "Sign in again" }), {
+                status,
+              })
+          }
+          return fetch(input, init)
+        }
+      )
+      await savePageReview(pendingReview(1))
+      renderWithClient(<BinderView collectionId="col-1" />)
+      await screen.findByText(BANNER)
+      fireEvent.click(screen.getByRole("button", { name: "Add Page before" }))
+      const recover = await screen.findByRole("button", {
+        name: "Recover pending scans",
+      })
+      await waitFor(() => expect(recover.hasAttribute("disabled")).toBe(false))
+      const original = await loadPageInsertion({
+        userId: "user-1",
+        collectionId: "col-1",
+      })
+      fireEvent.click(recover)
+      await screen.findByText(
+        "The server result is not known. Recover pending scans to retry the same operation safely."
+      )
+      expect(
+        await loadPageInsertion({ userId: "user-1", collectionId: "col-1" })
+      ).toEqual(original)
+      await waitFor(() => expect(recover.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(recover)
+      await screen.findByRole("button", { name: "Go to Page 2" })
+      expect(bodies).toHaveLength(3)
+      expect(bodies[1]).toEqual(bodies[0])
+      expect(bodies[2]).toEqual(bodies[0])
+      expect(Object.keys(binder.pageInsertions)).toHaveLength(1)
+    }
+  )
+
   it.each(["saving", "confirmed"] as const)(
     "blocks Page and Leaf changes while a %s review needs cleanup",
     async (confirmation) => {

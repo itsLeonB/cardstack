@@ -57,6 +57,18 @@ const keyOf = ({ userId, collectionId, page }: PageReviewKey) => [
   page,
 ]
 
+// Discard markers use string keys, outside the numeric Page range.
+const discardedKey = (
+  review: PageReviewKey & Pick<PendingPageReview, "reviewId" | "revision">
+) => [
+  review.userId,
+  review.collectionId,
+  JSON.stringify([
+    "discarded",
+    review.reviewId ?? [review.page, review.revision],
+  ]),
+]
+
 export async function savePageReview(review: PendingPageReview): Promise<void> {
   let blocked = false
   await transact("readwrite", (store) => {
@@ -71,7 +83,11 @@ export async function savePageReview(review: PendingPageReview): Promise<void> {
           blocked ||=
             !!existing.result?.confirmation ||
             (!!existing.result && existing.result.reviewId !== review.reviewId)
-          if (!blocked) store.put(review)
+          const discarded = store.get(discardedKey(review))
+          discarded.onsuccess = () => {
+            blocked ||= !!discarded.result
+            if (!blocked) store.put(review)
+          }
         }
       }
     }
@@ -118,7 +134,14 @@ async function removeReviewVersion(
         return
       }
       store.delete(keyOf(key))
-      if (!confirmed) return
+      if (!confirmed) {
+        store.put({
+          userId: key.userId,
+          collectionId: key.collectionId,
+          page: discardedKey(key)[2],
+        })
+        return
+      }
       // Clear the draft and invalidate old open scans in the same commit.
       const revision = crypto.randomUUID()
       const remaining: IDBRequest<PendingPageReview[]> = store.getAll(
@@ -162,7 +185,7 @@ export interface PageInsertion extends Omit<PageReviewKey, "page"> {
   page: 0
   boundary: number
   operationId: string
-  outcome: "unknown" | "added" | "refused"
+  outcome: "prepared" | "unknown" | "added" | "refused"
   request?: BinderPageBody
 }
 
@@ -253,7 +276,7 @@ export async function loadPageInsertion(
   const known = insertionCache().get(scopeKey(scope))
   if (
     found?.operationId === known?.operationId &&
-    found?.outcome === "unknown" &&
+    (found?.outcome === "unknown" || found?.outcome === "prepared") &&
     known
   )
     found = { ...found, outcome: known.outcome }
@@ -273,11 +296,14 @@ export async function savePageInsertionRequest(
   expected: PageInsertion,
   request: BinderPageBody
 ): Promise<PageInsertion> {
-  const prepared = { ...expected, request }
+  const prepared: PageInsertion = { ...expected, request, outcome: "unknown" }
   await transact("readwrite", (store) => {
     const read = store.get(keyOf(expected))
     read.onsuccess = () => {
-      if (read.result?.operationId !== expected.operationId) {
+      if (
+        read.result?.operationId !== expected.operationId ||
+        read.result.outcome !== "prepared"
+      ) {
         store.transaction.abort()
         return
       }
@@ -351,7 +377,7 @@ export async function recoverPageInsertion(
           store.transaction.abort()
           return
         }
-        if (resolved === "refused") {
+        if (resolved === "refused" || resolved === "prepared") {
           store.delete(keyOf(insertion))
           remaining = undefined
           return
@@ -396,7 +422,7 @@ export async function recoverPageInsertion(
           recorded = request.result
           if (
             recorded?.operationId === expected.operationId &&
-            recorded.outcome === "unknown"
+            (recorded.outcome === "unknown" || recorded.outcome === "prepared")
           ) {
             recorded = { ...recorded, outcome }
             store.put(recorded)

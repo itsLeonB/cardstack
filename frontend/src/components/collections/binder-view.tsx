@@ -68,7 +68,11 @@ const SWIPE_MIN_PX = 50
 
 function insertionRefused(status: number, code?: string) {
   return (
-    status >= 400 && status < 500 && code !== "binder_page_insertion_conflict"
+    status >= 400 &&
+    status < 500 &&
+    status !== 401 &&
+    status !== 403 &&
+    code !== "binder_page_insertion_conflict"
   )
 }
 
@@ -353,8 +357,10 @@ export function BinderView({
     const boundary = binderPage.page + (placement === "after" ? 1 : 0)
     const scope = { userId, collectionId }
     let saved = false
+    let acquired = false
     try {
       await withPageReviewLock(scope, async () => {
+        acquired = true
         let prepared: PageInsertion | undefined
         let attempted = false
         try {
@@ -364,7 +370,7 @@ export function BinderView({
             page: 0,
             boundary,
             operationId: crypto.randomUUID(),
-            outcome: "unknown",
+            outcome: "prepared",
           }
           await savePageInsertion(prepared)
           setInsertion(prepared)
@@ -435,13 +441,16 @@ export function BinderView({
         }
       })
     } catch (reason) {
-      if (globalThis.indexedDB)
-        await loadPageInsertion(scope).then(
+      if (globalThis.indexedDB) {
+        const refresh = loadPageInsertion(scope).then(
           (found) => {
             if (found) setInsertion(found)
           },
           () => undefined
         )
+        if (acquired) await refresh
+        else void refresh
+      }
       toast.error(
         saved
           ? "Page added, but pending scans could not move. Do not add it again."
@@ -820,6 +829,7 @@ export function BinderView({
             collectionId={collectionId}
             at={openSlot}
             slot={shownSlot}
+            revision={query.data?.revision}
             onClose={closeSlot}
             onMove={() => startSlotMove(shownSlot, openSlot)}
           />

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   useClearBinderSlot,
@@ -14,7 +15,7 @@ import type { SlotRef } from "@/lib/binder"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import { useSession } from "@/lib/session"
 import {
-  loadPageInsertion,
+  assertPageReviewReady,
   PageReviewBlockedError,
   withPageReviewLock,
 } from "@/lib/page-review-store"
@@ -56,6 +57,7 @@ export function SlotPanel({
   collectionId,
   at,
   slot,
+  revision,
   onClose,
   onMove,
 }: {
@@ -63,6 +65,7 @@ export function SlotPanel({
   /** Where the Slot sits, which the write addresses. */
   at: SlotRef
   slot: BinderSlot
+  revision?: string
   /** Closes the panel, after a write succeeds or from the Close button. */
   onClose: () => void
   /** Picks this Slot as the source of a move; the binder view takes over from there. */
@@ -71,6 +74,7 @@ export function SlotPanel({
   const queryClient = useQueryClient()
   const { user } = useSession()
   const [searching, setSearching] = useState(false)
+  const [selectedRevision] = useState(revision)
   const [error, setError] = useState<string | null>(null)
   const placeMutation = usePlaceBinderCard()
   const clearMutation = useClearBinderSlot()
@@ -92,14 +96,18 @@ export function SlotPanel({
   // one refreshes every query it changed.
   function writeSlot(write: () => Promise<Written>, fallback: string) {
     const save = async () => {
-      if (
-        user &&
-        globalThis.indexedDB &&
-        (await loadPageInsertion({ userId: user.id, collectionId }).catch(
-          () => undefined
-        ))
-      )
-        throw new PageReviewBlockedError()
+      if (user) {
+        try {
+          await assertPageReviewReady(
+            { userId: user.id, collectionId },
+            selectedRevision
+          )
+        } catch (reason) {
+          refreshAfterSlotWrite(queryClient, collectionId)
+          onClose()
+          throw reason
+        }
+      }
       return write()
     }
     void (
@@ -115,13 +123,11 @@ export function SlotPanel({
         refreshAfterSlotWrite(queryClient, collectionId)
         onClose()
       })
-      .catch((reason: Error) =>
-        setError(
-          reason instanceof PageReviewBlockedError
-            ? reason.message
-            : NETWORK_ERROR
-        )
-      )
+      .catch((reason: Error) => {
+        if (reason instanceof PageReviewBlockedError)
+          toast.error(reason.message)
+        else setError(NETWORK_ERROR)
+      })
   }
 
   function placeCard(cardId: string) {

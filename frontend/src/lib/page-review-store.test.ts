@@ -10,6 +10,7 @@ import {
   removePageReview,
   renamePageReview,
   savePageReview,
+  discardPageReview,
 } from "./page-review-store"
 import type { PendingPageReview } from "./page-review-store"
 
@@ -50,6 +51,17 @@ beforeEach(() => {
 })
 
 describe("page review store", () => {
+  it("keeps a discarded identity invalid while a fresh review can save", async () => {
+    const discarded = { ...review(3), reviewId: "discarded" }
+    await savePageReview(discarded)
+    await discardPageReview(discarded)
+    expect(await loadPageReview(discarded)).toBeUndefined()
+    await expect(savePageReview(discarded)).rejects.toThrow(/moved|recovery/)
+    const fresh = { ...review(3), reviewId: "fresh" }
+    await savePageReview(fresh)
+    expect((await loadPageReview(fresh))?.reviewId).toBe("fresh")
+  })
+
   it("claims a binder exclusively until recovery and never replays a consumed operation", async () => {
     await savePageReview(review(3))
     const first = {
