@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { PendingReviewNotice } from "./pending-review-notice"
 import {
   savePageReview,
@@ -32,7 +32,9 @@ const reviewFor = (
   collectionId,
   page,
   grid: { rows: 1, columns: 1 },
-  cells: [{ photo: new Blob(["cell"]), match: { status: "failed" } }],
+  cells: [
+    { photo: new Blob(["cell"]), match: { status: "failed" }, mark: "empty" },
+  ],
 })
 
 function renderNotice(onJump = vi.fn()) {
@@ -72,17 +74,24 @@ describe("PendingReviewNotice", () => {
       await savePageReview(saved)
       vi.stubGlobal(
         "fetch",
-        vi.fn(
-          async () =>
-            new Response(
-              JSON.stringify({
-                data: {
-                  outcome,
-                  ...(outcome === "saved" && { result: { slots: [] } }),
-                },
-              }),
-              { status: 200 }
-            )
+        vi.fn(async (_input, init) =>
+          init?.method !== "POST"
+            ? new Response(JSON.stringify({ detail: "Page missing" }), {
+                status: 404,
+              })
+            : new Response(
+                JSON.stringify({
+                  data: {
+                    outcome,
+                    ...(outcome === "saved" && {
+                      result: {
+                        slots: [{ row: 1, column: 1, state: "empty" }],
+                      },
+                    }),
+                  },
+                }),
+                { status: 200 }
+              )
         )
       )
       const user = userEvent.setup()
@@ -108,6 +117,17 @@ describe("PendingReviewNotice", () => {
       } else {
         expect(await screen.findByText(/Page was saved/)).toBeTruthy()
         expect(await loadPageReview(saved)).toBeDefined()
+        await user.click(
+          await screen.findByRole("button", { name: "Clean up Page 7 review" })
+        )
+        await waitFor(async () =>
+          expect(await loadPageReview(saved)).toBeUndefined()
+        )
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("group", { name: "Pending scans" })
+          ).toBeNull()
+        )
       }
       expect(
         vi
@@ -123,6 +143,79 @@ describe("PendingReviewNotice", () => {
       ])
     }
   )
+
+  it.each([undefined, "10000000-0000-4000-8000-000000000007"])(
+    "cleans up an already confirmed review without loading its Page (attempt %s)",
+    async (confirmationAttemptId) => {
+      signedInAs("user-1")
+      const saved = {
+        ...savingReview(),
+        confirmation: "confirmed" as const,
+        confirmationAttemptId,
+      }
+      await savePageReview(saved)
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { status: 404 }))
+      )
+      const user = userEvent.setup()
+      renderNotice()
+      await user.click(
+        await screen.findByRole("button", { name: "Clean up Page 7 review" })
+      )
+      await waitFor(async () =>
+        expect(await loadPageReview(saved)).toBeUndefined()
+      )
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("group", { name: "Pending scans" })
+        ).toBeNull()
+      )
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps failed cleanup available for retry without another server request", async () => {
+    signedInAs("user-1")
+    const saved = { ...savingReview(), confirmation: "confirmed" as const }
+    await savePageReview(saved)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 404 }))
+    )
+    const user = userEvent.setup()
+    renderNotice()
+    const button = await screen.findByRole("button", {
+      name: "Clean up Page 7 review",
+    })
+    const remove = IDBObjectStore.prototype.delete
+    const failure = vi
+      .spyOn(IDBObjectStore.prototype, "delete")
+      .mockImplementation(function (this: IDBObjectStore, key) {
+        const request = remove.call(this, key)
+        request.addEventListener("success", () => this.transaction.abort(), {
+          once: true,
+        })
+        return request
+      })
+    try {
+      await user.click(button)
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /Could not clean up/
+      )
+      expect((await loadPageReview(saved))?.confirmation).toBe("confirmed")
+      failure.mockRestore()
+      await user.click(
+        screen.getByRole("button", { name: "Clean up Page 7 review" })
+      )
+      await waitFor(async () =>
+        expect(await loadPageReview(saved)).toBeUndefined()
+      )
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      failure.mockRestore()
+    }
+  })
 
   it("does not let an old list action retire a newer attempt", async () => {
     signedInAs("user-1")

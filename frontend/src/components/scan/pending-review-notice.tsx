@@ -15,11 +15,13 @@ import { resolveBinderPageConfirmation } from "@/generated/endpoints/binder/bind
 import { ResolveBinderPageConfirmationResponse } from "@/generated/endpoints/binder/binder.zod"
 import {
   loadPageReview,
+  cleanupPageReview,
   PageReviewBlockedError,
   resolvePageReviewConfirmation,
   withPageReviewLock,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
+import { refreshAfterSlotWrite } from "@/lib/binder"
 import {
   invalidatePendingReviews,
   usePendingReviews,
@@ -45,7 +47,7 @@ export function PendingReviewNotice({
 
   async function retire(review: PendingPageReview) {
     const attemptId = review.confirmationAttemptId
-    if (!attemptId || busy) return
+    if (busy) return
     setBusy(true)
     setRetiring(undefined)
     setError(undefined)
@@ -54,13 +56,20 @@ export function PendingReviewNotice({
         const stored = await loadPageReview(review)
         if (
           !stored ||
-          stored.confirmation !== "saving" ||
+          !stored.confirmation ||
+          stored.confirmation !== review.confirmation ||
           stored.revision !== review.revision ||
           stored.writeGeneration !== review.writeGeneration ||
           stored.reviewId !== review.reviewId ||
           stored.confirmationAttemptId !== review.confirmationAttemptId
         )
           throw new PageReviewBlockedError()
+        if (stored.confirmation === "confirmed") {
+          await cleanupPageReview(review)
+          refreshAfterSlotWrite(queryClient, collectionId)
+          return
+        }
+        if (!attemptId) throw new PageReviewBlockedError()
         const response = await resolveBinderPageConfirmation(
           collectionId,
           review.page,
@@ -75,14 +84,16 @@ export function PendingReviewNotice({
         const { outcome } = parsed.data.data
         await resolvePageReviewConfirmation(review, outcome, true)
         if (outcome === "saved")
-          setError("This Page was saved. Open its review for local cleanup.")
+          setError("This Page was saved. Clean up its local review below.")
       })
       void invalidatePendingReviews(queryClient)
     } catch (reason) {
       setError(
         reason instanceof PageReviewBlockedError
           ? reason.message
-          : "Could not check the save result. This review stays protected."
+          : review.confirmation === "confirmed"
+            ? "Could not clean up the saved review. Try again."
+            : "Could not check the save result. This review stays protected."
       )
     } finally {
       setBusy(false)
@@ -105,15 +116,22 @@ export function PendingReviewNotice({
           >
             {review.page}
           </button>
-          {review.confirmation === "saving" && review.confirmationAttemptId && (
+          {(review.confirmation === "confirmed" ||
+            (review.confirmation === "saving" &&
+              review.confirmationAttemptId)) && (
             <Button
               variant="outline"
               size="sm"
               className="ml-2"
               disabled={busy}
-              onClick={() => setRetiring(review)}
+              onClick={() => {
+                if (review.confirmation === "confirmed") void retire(review)
+                else setRetiring(review)
+              }}
             >
-              Retire Page {review.page} review
+              {review.confirmation === "confirmed"
+                ? `Clean up Page ${review.page} review`
+                : `Retire Page ${review.page} review`}
             </Button>
           )}
         </Fragment>
