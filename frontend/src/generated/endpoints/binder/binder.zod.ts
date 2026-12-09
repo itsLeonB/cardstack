@@ -219,6 +219,7 @@ export const replaceBinderPageBodySlotsMax = 36;
 
 
 export const ReplaceBinderPageBody = zod.object({
+  "operationId": zod.string().optional().describe('Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed.'),
   "slots": zod.array(zod.object({
   "cardId": zod.string().optional().describe('The Card, read only when state is card. An id the server does not know is stored as unidentified and reported for that Slot.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('empty: no card; card: holds the Card in cardId; unidentified: holds a card not yet identified.')
@@ -234,6 +235,33 @@ export const ReplaceBinderPageResponse = zod.object({
   "row": zod.int().describe('Row of the Slot on its Page, from 1.'),
   "state": zod.enum(['empty', 'card', 'unidentified']).describe('The state the Slot was stored in.')
 })).nullable().describe('What each Slot of the Page holds after the replace, in grid order.')
+})
+})
+
+/**
+ * @summary Return the original Confirm result if saved, or record a terminal cancellation that refuses a late PUT
+ */
+
+
+
+export const ResolveBinderPageConfirmationParams = zod.object({
+  "id": zod.string().describe('Collection ID'),
+  "page": zod.int().min(1).describe('Page number of the Confirm attempt.'),
+  "operationId": zod.string().describe('UUID of the Confirm attempt to resolve.')
+})
+
+export const ResolveBinderPageConfirmationResponse = zod.object({
+  "data": zod.object({
+  "outcome": zod.enum(['saved', 'not-saved']).describe('The terminal server-recorded outcome of this Confirm attempt.'),
+  "result": zod.object({
+  "slots": zod.array(zod.object({
+  "cardId": zod.string().optional().describe('The Card stored in the Slot, set only when State is card.'),
+  "column": zod.int().describe('Column of the Slot on its Page, from 1.'),
+  "reason": zod.string().optional().describe('Why the Slot was stored differently from the request: unknown_card when the Card id is not known.'),
+  "row": zod.int().describe('Row of the Slot on its Page, from 1.'),
+  "state": zod.enum(['empty', 'card', 'unidentified']).describe('The state the Slot was stored in.')
+})).nullable().describe('What each Slot of the Page holds after the replace, in grid order.')
+}).optional().describe('The original saved result, present only when outcome is saved.')
 })
 })
 

@@ -34,6 +34,7 @@ import type {
   BinderSlotMoveBody,
   EnvelopeBinderLayout,
   EnvelopeBinderPage,
+  EnvelopeBinderPageConfirmationResult,
   EnvelopeBinderPageReplaceResult,
   EnvelopeBinderSlotMoveResult,
   EnvelopeListBinderPlacementResult,
@@ -959,6 +960,107 @@ export const useReplaceBinderPage = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getReplaceBinderPageMutationOptions(options), queryClient);
+    }
+    export type resolveBinderPageConfirmationResponse200 = {
+  data: EnvelopeBinderPageConfirmationResult
+  status: 200
+}
+
+export type resolveBinderPageConfirmationResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type resolveBinderPageConfirmationResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type resolveBinderPageConfirmationResponseSuccess = (resolveBinderPageConfirmationResponse200) & {
+  headers: Headers;
+};
+export type resolveBinderPageConfirmationResponseError = (resolveBinderPageConfirmationResponse503 | resolveBinderPageConfirmationResponseDefault) & {
+  headers: Headers;
+};
+
+export type resolveBinderPageConfirmationResponse = (resolveBinderPageConfirmationResponseSuccess | resolveBinderPageConfirmationResponseError)
+
+export const getResolveBinderPageConfirmationUrl = (id: string,
+    page: number,
+    operationId: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/collections/${id}/binder/pages/${page}/confirmations/${operationId}/resolve`
+}
+
+/**
+ * @summary Return the original Confirm result if saved, or record a terminal cancellation that refuses a late PUT
+ */
+export const resolveBinderPageConfirmation = async (id: string,
+    page: number,
+    operationId: string, options?: Parameters<typeof customFetch>[1]): Promise<resolveBinderPageConfirmationResponse> => {
+
+  return customFetch<resolveBinderPageConfirmationResponse>(getResolveBinderPageConfirmationUrl(id,page,operationId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResolveBinderPageConfirmationMutationKey = () => ['resolveBinderPageConfirmation'] as const;
+
+export const getResolveBinderPageConfirmationMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveBinderPageConfirmation>>, TError,ResolveBinderPageConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveBinderPageConfirmation>>, TError,ResolveBinderPageConfirmationMutationVariables, TContext> => {
+
+const mutationKey = getResolveBinderPageConfirmationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveBinderPageConfirmation>>, ResolveBinderPageConfirmationMutationVariables> = (props) => {
+          const {id,page,operationId} = props ?? {};
+
+          return  resolveBinderPageConfirmation(id,page,operationId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveBinderPageConfirmationMutationResult = NonNullable<Awaited<ReturnType<typeof resolveBinderPageConfirmation>>>
+
+    export type ResolveBinderPageConfirmationMutationError = ErrorModel
+    export type ResolveBinderPageConfirmationMutationVariables = {id: string;page: number;operationId: string}
+
+    /**
+ * @summary Return the original Confirm result if saved, or record a terminal cancellation that refuses a late PUT
+ */
+export const useResolveBinderPageConfirmation = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveBinderPageConfirmation>>, TError,ResolveBinderPageConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resolveBinderPageConfirmation>>,
+        TError,
+        ResolveBinderPageConfirmationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResolveBinderPageConfirmationMutationOptions(options), queryClient);
     }
     export type clearBinderSlotResponse200 = {
   data: EnvelopeBinderPage

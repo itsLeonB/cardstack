@@ -316,9 +316,34 @@
         ],
         "type": "object"
       },
+      "BinderPageConfirmationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "description": "The terminal server-recorded outcome of this Confirm attempt.",
+            "enum": [
+              "saved",
+              "not-saved"
+            ],
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/BinderPageReplaceResult",
+            "description": "The original saved result, present only when outcome is saved."
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "BinderPageReplaceBody": {
         "additionalProperties": false,
         "properties": {
+          "operationId": {
+            "description": "Fresh UUID for this Confirm attempt. Reuse returns its original result without rewriting Slots; recovery can cancel an attempt that has not committed.",
+            "type": "string"
+          },
           "slots": {
             "description": "One state per Slot in grid order: row by row, left to right. The count must match the binder's Layout.",
             "items": {
@@ -1802,6 +1827,18 @@
         ],
         "type": "object"
       },
+      "EnvelopeBinderPageConfirmationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BinderPageConfirmationResult"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "EnvelopeBinderPageReplaceResult": {
         "additionalProperties": false,
         "properties": {
@@ -2403,7 +2440,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
+            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_page_confirmation_conflict, binder_page_confirmation_cancelled, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
             "examples": [
               "login_required"
             ],
@@ -6527,6 +6564,86 @@
           }
         ],
         "summary": "Replace every Slot of a Page; returns what each Slot holds, with the reason for any Card the server did not know",
+        "tags": [
+          "binder"
+        ]
+      }
+    },
+    "/collections/{id}/binder/pages/{page}/confirmations/{operationId}/resolve": {
+      "post": {
+        "operationId": "resolve-binder-page-confirmation",
+        "parameters": [
+          {
+            "description": "Collection ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Collection ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number of the Confirm attempt.",
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "description": "Page number of the Confirm attempt.",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "UUID of the Confirm attempt to resolve.",
+            "in": "path",
+            "name": "operationId",
+            "required": true,
+            "schema": {
+              "description": "UUID of the Confirm attempt to resolve.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeBinderPageConfirmationResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Return the original Confirm result if saved, or record a terminal cancellation that refuses a late PUT",
         "tags": [
           "binder"
         ]
