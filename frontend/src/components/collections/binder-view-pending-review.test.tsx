@@ -12,12 +12,19 @@ import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb"
 import { Blob as NodeBlob } from "node:buffer"
 import { toast } from "sonner"
 import { BinderView } from "./binder-view"
-import { getGetBinderPageQueryKey } from "@/generated/endpoints/binder/binder"
+import type { getBinderPage } from "@/generated/endpoints/binder/binder"
+import {
+  getGetBinderPageQueryKey,
+  removeBinderLeaf,
+} from "@/generated/endpoints/binder/binder"
 import {
   listPageReviews,
   loadPageInsertion,
   loadLeafChange,
   saveLeafChange,
+  setLeafChangeOutcome,
+  shiftLeafReviews,
+  withPageReviewLock,
   setPageReviewConfirmation,
   savePageReview,
   savePageInsertion,
@@ -211,6 +218,193 @@ describe("BinderView Add Page", () => {
     }
   )
 
+  it("requires another inspection when the Leaf journal changes", async () => {
+    const binder = fakeBinder({ leafCount: 3 })
+    stubBinderApi(binder)
+    const first = {
+      userId: "user-1",
+      collectionId: "col-1",
+      page: -2 as const,
+      operationId: "first-leaf",
+      change: { kind: "remove" as const, leaf: 3 },
+      outcome: "unknown" as const,
+    }
+    await saveLeafChange(first)
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText("Page 1 of 6")
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Refresh saved binder" })
+    )
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "I verified the Leaf change saved" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    const second = { ...first, operationId: "second-leaf" }
+    await withPageReviewLock(first, async () => {
+      const refused = (await setLeafChangeOutcome(first, "refused"))!
+      await shiftLeafReviews(refused)
+      await saveLeafChange(second)
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "I verified the Leaf change saved" })
+    )
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Refresh saved binder" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    expect(
+      screen
+        .getByRole("button", { name: "I verified the Leaf change saved" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    expect(await loadLeafChange(second)).toEqual(second)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh saved binder" })
+    )
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", {
+            name: "I verified the Leaf change did not save",
+          })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "I verified the Leaf change did not save",
+      })
+    )
+    await waitFor(async () =>
+      expect(await loadLeafChange(second)).toBeUndefined()
+    )
+    expect(
+      binder.requests.filter((request) => request.method !== "GET")
+    ).toEqual([])
+  })
+
+  it.each([
+    { selected: 6, failRefresh: false },
+    { selected: 2, failRefresh: false },
+    { selected: 6, failRefresh: true },
+  ])(
+    "recovers the saved capacity with selected Page $selected (refresh fails: $failRefresh)",
+    async ({ selected, failRefresh }) => {
+      Element.prototype.scrollIntoView = vi.fn()
+      const binder = fakeBinder({ leafCount: 3 })
+      stubBinderApi(binder)
+      expect((await removeBinderLeaf("col-1", 3)).status).toBe(200)
+      const journal = {
+        userId: "user-1",
+        collectionId: "col-1",
+        page: -2 as const,
+        operationId: "committed-remove",
+        change: { kind: "remove" as const, leaf: 3 },
+        outcome: "committed" as const,
+      }
+      await saveLeafChange(journal)
+      const fetch = globalThis.fetch
+      let unavailable = false
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+        unavailable
+          ? Promise.resolve(new Response("{}", { status: 503 }))
+          : fetch(input, init)
+      )
+      renderWithClient(
+        <BinderView
+          collectionId="col-1"
+          jumpTo={{ page: selected, row: 1, column: 1 }}
+        />
+      )
+      const recover = await screen.findByRole("button", {
+        name: "Recover Leaf change",
+      })
+      unavailable = failRefresh
+      fireEvent.click(recover)
+      await waitFor(async () =>
+        expect(await loadLeafChange(journal)).toBeUndefined()
+      )
+      if (failRefresh) {
+        const refresh = await screen.findByRole("button", {
+          name: "Refresh saved binder",
+        })
+        await waitFor(() =>
+          expect(refresh.hasAttribute("disabled")).toBe(false)
+        )
+        unavailable = false
+        fireEvent.click(refresh)
+      }
+      await screen.findByText(`Page ${Math.min(selected, 4)} of 4`)
+      expect(
+        screen.queryByRole("button", { name: "Recover Leaf change" })
+      ).toBeNull()
+      expect(
+        binder.requests.filter((request) => request.method === "DELETE")
+      ).toHaveLength(1)
+    }
+  )
+
+  it("keeps an older in-flight query from overwriting the inspected binder", async () => {
+    const binder = fakeBinder({ leafCount: 3 })
+    stubBinderApi(binder)
+    const journal = {
+      userId: "user-1",
+      collectionId: "col-1",
+      page: -2 as const,
+      operationId: "inspected",
+      change: { kind: "remove" as const, leaf: 3 },
+      outcome: "unknown" as const,
+    }
+    await saveLeafChange(journal)
+    const fetch = globalThis.fetch
+    let holdNext = false
+    let release: (() => void) | undefined
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await fetch(input, init)
+        if (holdNext && String(input).endsWith("/binder/pages/1")) {
+          holdNext = false
+          await new Promise<void>((resolve) => {
+            release = resolve
+          })
+        }
+        return response
+      }
+    )
+    const { queryClient } = renderWithClient(
+      <BinderView collectionId="col-1" />
+    )
+    await screen.findByText("Page 1 of 6")
+    await screen.findByRole("button", { name: "Refresh saved binder" })
+    const key = getGetBinderPageQueryKey("col-1", 1)
+    holdNext = true
+    const oldRead = queryClient.refetchQueries({ queryKey: key, exact: true })
+    try {
+      await waitFor(() => expect(release).toBeTypeOf("function"))
+      expect((await removeBinderLeaf("col-1", 3)).status).toBe(200)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Refresh saved binder" })
+      )
+      await screen.findByText("Page 1 of 4")
+      release?.()
+      await oldRead
+      const cached =
+        queryClient.getQueryData<Awaited<ReturnType<typeof getBinderPage>>>(key)
+      expect(
+        cached?.status === 200 ? cached.data.data.layout.leafCount : undefined
+      ).toBe(2)
+    } finally {
+      release?.()
+    }
+  })
+
   it("shows Leaf recovery even when the current Page cannot load", async () => {
     const journal = {
       userId: "user-1",
@@ -297,13 +491,13 @@ describe("BinderView Add Page", () => {
             .getByRole("button", { name: "I verified the Leaf change saved" })
             .hasAttribute("disabled")
         ).toBe(true)
-        failRefresh = false
         const refresh = screen.getByRole("button", {
           name: "Refresh saved binder",
         })
         await waitFor(() =>
           expect(refresh.hasAttribute("disabled")).toBe(false)
         )
+        failRefresh = false
         fireEvent.click(refresh)
       }
       await screen.findByText("Page 2 of 2")
@@ -440,6 +634,11 @@ describe("BinderView Add Page", () => {
         .getByRole("button", { name: "Remove Leaf" })
         .hasAttribute("disabled")
     ).toBe(true)
+    expect(verify.hasAttribute("disabled")).toBe(true)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh saved binder" })
+    )
+    await waitFor(() => expect(verify.hasAttribute("disabled")).toBe(false))
     fireEvent.click(verify)
     await waitFor(() =>
       expect(
