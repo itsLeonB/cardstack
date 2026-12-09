@@ -1,6 +1,6 @@
 # Share my Master Inventory
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
@@ -100,3 +100,9 @@ The owner approved this scope and the browser-first test approach during the des
 [Master Inventory and sharing terms](../../GLOSSARY.md) define the domain. [ADR-0002](../../docs/adr/0002-master-inventory-is-computed.md) keeps holdings computed. [ADR-0032](../../docs/adr/0032-master-inventory-sharing-is-explicit-and-independent-of-trades.md) changes the earlier rejection of optional whole-inventory sharing without changing Trade visibility.
 
 Code inspection was partial because Serena's Go symbol tools could not start without Go. Existing documentation confirms filtered-link behavior and the shared-page and Trade rules, but exact runtime contracts and reuse points need inspection before code changes. The docs do not claim that the requested feature already exists.
+
+## Answer
+
+All three tickets now have implementations on `feat/shared-master-inventory`. Merge commit `612b7c3faea18f4408b4ccb7db233e39495f78cf` combines saved browsing values with personal Wishlist comparison. See [ticket 02 verification](issues/02-browse-and-share-filtered-master-inventory.md#answer) for static results and the combined browser test.
+
+Runtime verification remains open under the approved Docker exception. Browser/API tests, builds, typecheck, lint, canonical compose gates, and Go OpenAPI regeneration did not run. Resolved records implementation completion, not runtime or merge-readiness proof.
