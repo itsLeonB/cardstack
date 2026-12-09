@@ -23,4 +23,9 @@ export interface BinderPage {
   slots: BinderSlot[] | null;
   /** Unidentified Slots, across the whole binder. */
   unidentifiedCount: number;
+  /**
+     * Opaque binding to this logical Page and its grid. Retained when the Page moves; use as expectedVersion when confirming.
+     * @minLength 1
+     */
+  version: string;
 }

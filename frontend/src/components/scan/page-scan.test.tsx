@@ -277,6 +277,7 @@ const emptySlot = (row: number, column: number) =>
   ({ row, column, state: "empty" }) as BinderSlot
 
 const page: BinderPage = {
+  version: "page-one-grid-two-by-two",
   page: 1,
   leaf: 1,
   side: "front",

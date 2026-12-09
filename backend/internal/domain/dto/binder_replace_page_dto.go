@@ -9,11 +9,12 @@ const BinderSlotReasonUnknownCard = "unknown_card"
 // BinderPageReplace sets every Slot of one Page at once. Slots are in grid order
 // (row by row, left to right) and must match the binder's Slot count per Page.
 type BinderPageReplace struct {
-	ProfileID    uuid.UUID
-	CollectionID uuid.UUID
-	Page         int
-	OperationID  *uuid.UUID
-	Slots        []BinderSlotState
+	ProfileID       uuid.UUID
+	CollectionID    uuid.UUID
+	Page            int
+	ExpectedVersion string
+	OperationID     *uuid.UUID
+	Slots           []BinderSlotState
 }
 
 // BinderPageConfirmationResolve fences an attempt that has no committed receipt.

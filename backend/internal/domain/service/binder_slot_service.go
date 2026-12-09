@@ -220,10 +220,13 @@ func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageR
 	if req.OperationID != nil && *req.OperationID == uuid.Nil {
 		return dto.BinderPageReplaceResult{}, ungerr.BadRequestError("operationId must not be nil")
 	}
+	if req.OperationID != nil && req.ExpectedVersion == "" {
+		return dto.BinderPageReplaceResult{}, ungerr.BadRequestError("expectedVersion is required with operationId")
+	}
 	var hash string
 	if req.OperationID != nil {
 		var err error
-		hash, err = mapper.BinderPageConfirmationRequestHash(req.Slots)
+		hash, err = mapper.BinderPageConfirmationRequestHash(req)
 		if err != nil {
 			return dto.BinderPageReplaceResult{}, err
 		}
@@ -256,7 +259,20 @@ func (s *binderSlotService) ReplacePage(ctx context.Context, req dto.BinderPageR
 		}
 		layout, err := s.layouts.GetLayout(ctx, c.ID)
 		if err != nil {
+			if req.ExpectedVersion != "" && apperr.IsNotFound(err) {
+				return apperr.WithCode(ungerr.ConflictError("Page or grid changed; reload before confirming"), apperr.CodeBinderPageChanged)
+			}
 			return err
+		}
+		if req.ExpectedVersion != "" {
+			position, side := mapper.LeafOf(req.Page)
+			leaf, err := s.leaves.FindLeafAt(ctx, c.ID, position)
+			if err != nil {
+				return err
+			}
+			if leaf.IsZero() || mapper.BinderPageVersion(layout, leaf, side) != req.ExpectedVersion {
+				return apperr.WithCode(ungerr.ConflictError("Page or grid changed; reload before confirming"), apperr.CodeBinderPageChanged)
+			}
 		}
 		if len(req.Slots) != layout.SlotsPerPage() {
 			return ungerr.BadRequestError(binderPageSlotCountMsg)

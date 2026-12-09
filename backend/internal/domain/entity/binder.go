@@ -33,6 +33,8 @@ type BinderLeaf struct {
 	crud.BaseEntity
 	CollectionID uuid.UUID `gorm:"type:uuid;not null"`
 	Position     int       `gorm:"not null"`
+	FrontPageID  uuid.UUID `gorm:"type:uuid;not null;default:gen_random_uuid()"`
+	BackPageID   uuid.UUID `gorm:"type:uuid;not null;default:gen_random_uuid()"`
 }
 
 func (BinderLeaf) TableName() string { return "binder_leaves" }

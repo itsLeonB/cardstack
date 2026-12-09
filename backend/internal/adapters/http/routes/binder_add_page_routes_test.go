@@ -82,10 +82,28 @@ func TestBinderAddPagePositionsAndCapacity(t *testing.T) {
 			if tt.last == "unidentified" {
 				decodeBinderPage(t, markUnidentifiedAt(api, owner, id, 4, 1, 2))
 			}
+			versions := make([]string, 4)
+			for page := 1; page <= 4; page++ {
+				versions[page-1] = getPage(t, api, owner, id, page).Data.Version
+			}
 			resp := api.Post(binderPath(id)+"/pages", bearer(owner), map[string]any{
 				"operationId": uuid.NewString(), "expectedLeafCount": 2, "page": tt.page, "placement": tt.placement, "reserveLastPage": tt.reserve,
 			})
 			require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
+			boundary := tt.page
+			if tt.placement == "after" {
+				boundary++
+			}
+			assert.NotContains(t, versions, getPage(t, api, owner, id, boundary).Data.Version)
+			for oldPage, version := range versions {
+				page := oldPage + 1
+				if page >= boundary {
+					page++
+				}
+				if page <= tt.leaves*2 {
+					assert.Equal(t, version, getPage(t, api, owner, id, page).Data.Version)
+				}
+			}
 			for page := 1; page <= tt.leaves*2; page++ {
 				got := getPage(t, api, owner, id, page).Data
 				assert.Equal(t, tt.leaves, got.Layout.LeafCount)
@@ -178,6 +196,7 @@ func TestBinderAddPageRollsBackSlotsAndNewLeafOnFailure(t *testing.T) {
 	}{
 		{"second Page write", "binder_slots", "gorm:update", 2},
 		{"receipt write", "binder_page_insertions", "gorm:create", 1},
+		{"second Page identity write", "binder_leaves", "gorm:update", 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			api := newTestAPI(t)
