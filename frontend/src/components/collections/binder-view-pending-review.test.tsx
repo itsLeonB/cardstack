@@ -15,6 +15,7 @@ import { BinderView } from "./binder-view"
 import {
   listPageReviews,
   loadPageInsertion,
+  loadLeafChange,
   setPageReviewConfirmation,
   savePageReview,
   savePageInsertion,
@@ -80,6 +81,126 @@ function goToPage(page: number) {
 const BANNER = "This Page has an unfinished scan."
 
 describe("BinderView Add Page", () => {
+  it.each(["Add Leaf before", "Remove Leaf"])(
+    "keeps %s blocked across remount after local rollback, then recovers without another Leaf request",
+    async (action) => {
+      const binder = fakeBinder({ leafCount: 3 })
+      stubBinderApi(binder)
+      await savePageReview(pendingReview(4))
+      renderWithClient(<BinderView collectionId="col-1" />)
+      const button = await screen.findByRole("button", { name: action })
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+      const put = IDBObjectStore.prototype.put
+      const failure = vi
+        .spyOn(IDBObjectStore.prototype, "put")
+        .mockImplementation(function (this: IDBObjectStore, value, key) {
+          const request = put.call(this, value, key)
+          if (value.page === -1)
+            request.addEventListener(
+              "success",
+              () => this.transaction.abort(),
+              { once: true }
+            )
+          return request
+        })
+      fireEvent.click(button)
+      await screen.findByText(
+        /Leaf (added|removed), but pending scans could not move/
+      )
+      failure.mockRestore()
+      expect(button.hasAttribute("disabled")).toBe(true)
+      expect(
+        screen.queryByRole("button", { name: "Scan this Page" })
+      ).toBeNull()
+      expect(
+        (await loadLeafChange({ userId: "user-1", collectionId: "col-1" }))
+          ?.outcome
+      ).toBe("committed")
+      expect(
+        (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+      ).toEqual([4])
+      cleanup()
+      renderWithClient(<BinderView collectionId="col-1" />)
+      const recover = await screen.findByRole("button", {
+        name: "Recover Leaf change",
+      })
+      expect(
+        screen
+          .getByRole("button", { name: "Add Page before" })
+          .hasAttribute("disabled")
+      ).toBe(true)
+      expect(
+        screen.queryByRole("button", { name: "Scan this Page" })
+      ).toBeNull()
+      expect(
+        screen
+          .getByRole("region", { name: "Binder page" })
+          .hasAttribute("inert")
+      ).toBe(true)
+      fireEvent.click(recover)
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: action }).hasAttribute("disabled")
+        ).toBe(false)
+      )
+      expect(
+        await screen.findByRole("button", { name: "Scan this Page" })
+      ).toBeTruthy()
+      expect(
+        (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+      ).toEqual([action === "Remove Leaf" ? 2 : 6])
+      expect(
+        await loadLeafChange({ userId: "user-1", collectionId: "col-1" })
+      ).toBeUndefined()
+      expect(binder.requests.filter((r) => r.method !== "GET")).toHaveLength(1)
+    }
+  )
+
+  it("requires owner verification after an unknown Leaf response and never repeats the request", async () => {
+    const binder = fakeBinder({ leafCount: 2 })
+    stubBinderApi(binder)
+    await savePageReview(pendingReview(1))
+    const fetch = globalThis.fetch
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await fetch(input, init)
+        if (init?.method === "POST" && String(input).endsWith("/binder/leaves"))
+          throw new TypeError("Response lost")
+        return response
+      }
+    )
+    renderWithClient(<BinderView collectionId="col-1" />)
+    await screen.findByText(BANNER)
+    fireEvent.click(screen.getByRole("button", { name: "Add Leaf before" }))
+    await screen.findByText(/The Leaf result is not known/)
+    cleanup()
+    renderWithClient(<BinderView collectionId="col-1" />)
+    const verify = await screen.findByRole("button", {
+      name: "I verified the Leaf change saved",
+    })
+    expect(
+      screen.queryByRole("button", { name: "Recover Leaf change" })
+    ).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Remove Leaf" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    fireEvent.click(verify)
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Remove Leaf" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    expect(
+      (await listPageReviews("user-1", "col-1")).map((r) => r.page)
+    ).toEqual([3])
+    expect(binder.requests.filter((r) => r.method !== "GET")).toHaveLength(1)
+  })
+
   it.each(["saving", "confirmed"] as const)(
     "blocks Page and Leaf changes while a %s review needs cleanup",
     async (confirmation) => {
@@ -917,6 +1038,13 @@ describe("BinderView pending Page Reviews follow their Leaf", () => {
     goToPage(3)
     await screen.findByText("Page 3 of 8")
     expect(screen.queryByText(BANNER)).toBeNull()
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Remove Leaf" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
 
@@ -953,7 +1081,14 @@ describe("BinderView pending Page Reviews follow their Leaf", () => {
     ).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
-
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Remove Leaf" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    expect(await listPageReviews("user-1", "col-1")).toEqual([])
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Go to Page 3" })).toBeNull()
     )

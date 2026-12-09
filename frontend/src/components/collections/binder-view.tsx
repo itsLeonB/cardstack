@@ -46,8 +46,15 @@ import {
   savePageInsertion,
   savePageInsertionRequest,
   recoverPageInsertion,
+  loadLeafChange,
+  saveLeafChange,
+  setLeafChangeOutcome,
 } from "@/lib/page-review-store"
-import type { PageInsertion, PendingPageReview } from "@/lib/page-review-store"
+import type {
+  LeafChangeJournal,
+  PageInsertion,
+  PendingPageReview,
+} from "@/lib/page-review-store"
 import {
   applyLeafChange,
   discardMismatchedReviews,
@@ -169,26 +176,51 @@ export function BinderView({
   const [changingLeaf, setChangingLeaf] = useState(false)
   const [insertion, setInsertion] = useState<PageInsertion>()
   const [reviewsChecked, setReviewsChecked] = useState(false)
-  const reviewsBlocked = !reviewsChecked || insertion !== undefined
+  const [leafChange, setLeafChange] = useState<LeafChangeJournal>()
+  const reviewsBlocked =
+    !reviewsChecked ||
+    insertion !== undefined ||
+    leafChange !== undefined ||
+    changingLeaf
 
   const rows = binderPage?.layout.rows
   const columns = binderPage?.layout.columns
   useEffect(() => {
     setReviewsChecked(false)
-    if (!userId || !globalThis.indexedDB) {
+    if (!userId) {
+      setLeafChange(undefined)
       setReviewsChecked(true)
       return
     }
+    if (!globalThis.indexedDB) {
+      let current = true
+      void loadLeafChange({ userId, collectionId })
+        .catch(() => undefined)
+        .then((found) => {
+          if (!current) return
+          setLeafChange(found)
+          setReviewsChecked(true)
+        })
+      return () => {
+        current = false
+      }
+    }
     if (rows === undefined || columns === undefined) return
     let current = true
-    const show = (found: PageInsertion | undefined) => {
+    const show = async (found: PageInsertion | undefined) => {
+      const pendingLeaf = await loadLeafChange({ userId, collectionId }).catch(
+        () => undefined
+      )
       if (!current) return
+      setLeafChange(pendingLeaf)
       setInsertion(found)
       setReviewsChecked(true)
     }
     withPageReviewLock({ userId, collectionId }, async () => {
       const found = await loadPageInsertion({ userId, collectionId })
-      if (found) return found
+      const pendingLeaf = await loadLeafChange({ userId, collectionId })
+      if (current) setLeafChange(pendingLeaf)
+      if (found || pendingLeaf) return found
       const pages = await discardMismatchedReviews(
         { userId, collectionId },
         { rows, columns }
@@ -203,7 +235,7 @@ export function BinderView({
       return undefined
     }).then(show, () => {
       void loadPageInsertion({ userId, collectionId }).then(show, () => {
-        if (current) setReviewsChecked(true)
+        if (current) void show(undefined)
       })
     })
     return () => {
@@ -333,10 +365,45 @@ export function BinderView({
   }
 
   // Renumbers the stored reviews of this binder. Without IndexedDB there are none.
-  function moveReviews(change: LeafChange): Promise<number[]> {
-    if (userId === undefined) return Promise.resolve([])
-    if (!globalThis.indexedDB) return Promise.resolve([])
-    return applyLeafChange({ userId, collectionId }, change)
+  async function recoverLeafChange(verified?: "committed" | "refused") {
+    if (!leafChange || changingLeaf) return
+    setChangingLeaf(true)
+    setLeafError(null)
+    try {
+      await withPageReviewLock(leafChange, async () => {
+        let current = await loadLeafChange(leafChange)
+        if (!current || current.operationId !== leafChange.operationId) {
+          setLeafChange(current)
+          return
+        }
+        if (current.outcome === "unknown") {
+          if (!verified)
+            throw new PageReviewBlockedError(
+              "The Leaf result is not known. Verify whether the change saved before resolving it."
+            )
+          current = await setLeafChangeOutcome(current, verified)
+          if (!current || current.operationId !== leafChange.operationId) {
+            setLeafChange(current)
+            return
+          }
+        }
+        setLeafChange(current)
+        await applyLeafChange(current, current.change, current)
+        setLeafChange(undefined)
+        clearSlotMarks()
+      })
+      invalidateBinder(queryClient, collectionId)
+      setReviewsVersion((version) => version + 1)
+      void invalidatePendingReviews(queryClient)
+    } catch (reason) {
+      setLeafError(
+        reason instanceof PageReviewBlockedError
+          ? reason.message
+          : "Could not recover the Leaf change. Try again."
+      )
+    } finally {
+      setChangingLeaf(false)
+    }
   }
 
   async function addPage(placement: "before" | "after") {
@@ -458,10 +525,13 @@ export function BinderView({
     if (!userId) throw new PageReviewBlockedError()
     const scope = { userId, collectionId }
     let active: PageInsertion | undefined
+    let activeLeaf: LeafChangeJournal | undefined
     let revision: string | undefined
     let reviews: PendingPageReview[]
     try {
       active = await loadPageInsertion(scope)
+      activeLeaf = await loadLeafChange(scope)
+      setLeafChange(activeLeaf)
       revision = await loadPageReviewRevision(scope)
       reviews = await listPageReviews(userId, collectionId)
     } catch {
@@ -469,7 +539,7 @@ export function BinderView({
         "Browser storage is unavailable. Restore storage, then retry this Leaf change."
       )
     }
-    if (active || revision !== query.data?.revision)
+    if (active || activeLeaf || revision !== query.data?.revision)
       throw new PageReviewBlockedError()
     if (reviews.some((review) => review.confirmation))
       throw new PageReviewBlockedError(
@@ -477,38 +547,90 @@ export function BinderView({
       )
   }
 
+  async function prepareLeafChange(change: LeafChange) {
+    await checkLeafReviews()
+    if (!userId || queryClient.isMutating(slotWriteFilter) > 0)
+      throw new PageReviewBlockedError(
+        "Finish saving Slot changes before changing Leaves."
+      )
+    const prepared: LeafChangeJournal = {
+      userId,
+      collectionId,
+      page: -2,
+      operationId: crypto.randomUUID(),
+      change,
+      outcome: "prepared",
+    }
+    await saveLeafChange(prepared, query.data?.revision)
+    setLeafChange(prepared)
+    const pending = await setLeafChangeOutcome(prepared, "unknown")
+    if (!pending || pending.operationId !== prepared.operationId)
+      throw new PageReviewBlockedError()
+    setLeafChange(pending)
+    return pending
+  }
+
+  async function finishLeafChange(
+    journal: LeafChangeJournal,
+    outcome: "committed" | "refused"
+  ) {
+    setLeafChange({ ...journal, outcome })
+    const recorded = await setLeafChangeOutcome(journal, outcome)
+    if (!recorded || recorded.operationId !== journal.operationId) {
+      setLeafChange(recorded)
+      throw new PageReviewBlockedError()
+    }
+    const discarded = await applyLeafChange(recorded, recorded.change, recorded)
+    setLeafChange(undefined)
+    return discarded
+  }
+
   async function addLeaf(placement: "before" | "after") {
-    if (!binderPage || !userId) return
+    if (!binderPage || !userId || changingLeaf || addingPage || reviewsBlocked)
+      return
     setLeafError(null)
     setChangingLeaf(true)
     let saved = false
+    let owned = false
     try {
       await withPageReviewLock({ userId, collectionId }, async () => {
-        await checkLeafReviews()
+        owned = true
+        const leaf =
+          placement === "after" ? binderPage.leaf + 1 : binderPage.leaf
+        const journal = await prepareLeafChange({ kind: "add", leaf })
         const response = await addLeafMutation.mutateAsync({
           id: collectionId,
           data: { leaf: binderPage.leaf, placement },
         })
         if (response.status !== 201) {
-          toast.error(errorDetail(response, "Could not add a Leaf.") ?? "")
-          return
+          if (response.status >= 400 && response.status < 500) {
+            await finishLeafChange(journal, "refused")
+            toast.error(errorDetail(response, "Could not add a Leaf.") ?? "")
+            return
+          }
+          throw new PageReviewBlockedError(
+            "The Leaf result is not known. Verify whether the change saved before resolving it."
+          )
         }
         saved = true
         clearSlotMarks()
-        const leaf =
-          placement === "after" ? binderPage.leaf + 1 : binderPage.leaf
-        await moveReviews({ kind: "add", leaf })
+        await finishLeafChange(journal, "committed")
         setRequestedPage(pageOf(leaf, "front"))
         setReviewsVersion((version) => version + 1)
         void invalidatePendingReviews(queryClient)
       })
     } catch (reason) {
+      if (owned)
+        await loadLeafChange({ userId, collectionId }).then(
+          setLeafChange,
+          () => undefined
+        )
       setLeafError(
         saved
           ? "Leaf added, but pending scans could not move. Do not add it again."
           : reason instanceof PageReviewBlockedError
             ? reason.message
-            : NETWORK_ERROR
+            : "The Leaf result is not known. Verify whether the change saved before resolving it."
       )
     } finally {
       if (saved) invalidateBinder(queryClient, collectionId)
@@ -517,22 +639,34 @@ export function BinderView({
   }
 
   async function removeLeaf() {
-    if (!binderPage || !userId) return
+    if (!binderPage || !userId || changingLeaf || addingPage || reviewsBlocked)
+      return
     setLeafError(null)
     setChangingLeaf(true)
     let saved = false
+    let owned = false
     try {
       await withPageReviewLock({ userId, collectionId }, async () => {
-        await checkLeafReviews()
+        owned = true
+        const journal = await prepareLeafChange({
+          kind: "remove",
+          leaf: binderPage.leaf,
+        })
         const response = await removeLeafMutation.mutateAsync({
           id: collectionId,
           leaf: binderPage.leaf,
         })
         if (response.status !== 200) {
-          setLeafError(
-            errorDetail(response, "Could not remove this Leaf.") ?? null
+          if (response.status >= 400 && response.status < 500) {
+            await finishLeafChange(journal, "refused")
+            setLeafError(
+              errorDetail(response, "Could not remove this Leaf.") ?? null
+            )
+            return
+          }
+          throw new PageReviewBlockedError(
+            "The Leaf result is not known. Verify whether the change saved before resolving it."
           )
-          return
         }
         saved = true
         clearSlotMarks()
@@ -540,10 +674,7 @@ export function BinderView({
           pageOf(binderPage.leaf, "front"),
           pageOf(response.data.data.leafCount, "back")
         )
-        const pages = await moveReviews({
-          kind: "remove",
-          leaf: binderPage.leaf,
-        })
+        const pages = await finishLeafChange(journal, "committed")
         setRequestedPage(nextPage)
         if (pages.length > 0)
           toast.info(
@@ -553,12 +684,17 @@ export function BinderView({
         void invalidatePendingReviews(queryClient)
       })
     } catch (reason) {
+      if (owned)
+        await loadLeafChange({ userId, collectionId }).then(
+          setLeafChange,
+          () => undefined
+        )
       setLeafError(
         saved
           ? "Leaf removed, but pending scans could not move. Do not remove another Leaf."
           : reason instanceof PageReviewBlockedError
             ? reason.message
-            : NETWORK_ERROR
+            : "The Leaf result is not known. Verify whether the change saved before resolving it."
       )
     } finally {
       if (saved) invalidateBinder(queryClient, collectionId)
@@ -757,6 +893,42 @@ export function BinderView({
           </>
         )}
       </div>
+
+      {leafChange && (
+        <div role="alert" className="flex flex-col items-start gap-2">
+          <p>
+            Pending scans and Slot actions are blocked until the Leaf change
+            recovers. Do not repeat the Leaf request.
+          </p>
+          {leafChange.outcome === "unknown" ? (
+            <>
+              <p>
+                The Leaf result is not known. Check the saved binder before
+                choosing an outcome.
+              </p>
+              <Button
+                disabled={changingLeaf}
+                onClick={() => void recoverLeafChange("committed")}
+              >
+                I verified the Leaf change saved
+              </Button>
+              <Button
+                disabled={changingLeaf}
+                onClick={() => void recoverLeafChange("refused")}
+              >
+                I verified the Leaf change did not save
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={changingLeaf}
+              onClick={() => void recoverLeafChange()}
+            >
+              Recover Leaf change
+            </Button>
+          )}
+        </div>
+      )}
 
       {insertion && (
         <div role="alert" className="flex flex-col items-start gap-2">

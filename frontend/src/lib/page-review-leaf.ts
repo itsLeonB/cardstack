@@ -6,10 +6,11 @@
  */
 import {
   listPageReviews,
-  advancePageReviewRevision,
   removePageReview,
-  renamePageReview,
+  shiftLeafReviews,
 } from "@/lib/page-review-store"
+
+import type { LeafChangeJournal } from "@/lib/page-review-store"
 
 /** `leaf` is the Leaf number the new Leaf takes, or the removed Leaf's number. */
 export type LeafChange =
@@ -53,21 +54,10 @@ export function planPageReviewShift(
 /** Applies a Leaf change to the store. Resolves with the Pages whose reviews were discarded. */
 export async function applyLeafChange(
   scope: BinderScope,
-  change: LeafChange
+  change: LeafChange,
+  journal?: LeafChangeJournal
 ): Promise<number[]> {
-  const reviews = await listPageReviews(scope.userId, scope.collectionId)
-  const plan = planPageReviewShift(
-    reviews.map((review) => review.page),
-    change
-  )
-  for (const page of plan.discard) {
-    await removePageReview({ ...scope, page })
-  }
-  for (const { from, to } of plan.renames) {
-    await renamePageReview({ ...scope, page: from }, to)
-  }
-  await advancePageReviewRevision(scope)
-  return plan.discard
+  return shiftLeafReviews(scope, change, journal)
 }
 
 /** Discards reviews whose cells no longer fit the Layout. */

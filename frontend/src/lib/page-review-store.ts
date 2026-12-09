@@ -19,6 +19,8 @@ import type { BinderPageBody } from "@/generated/models"
 import type { PageCell } from "@/lib/use-page-scan"
 import type { Corners, Grid } from "@/lib/page-cut"
 import { transactStore } from "@/lib/indexed-db"
+import { planPageReviewShift } from "@/lib/page-review-leaf"
+import type { LeafChange } from "@/lib/page-review-leaf"
 
 const DB_NAME = "cardstack-page-reviews"
 const STORE = "reviews"
@@ -60,12 +62,19 @@ const keyOf = ({ userId, collectionId, page }: PageReviewKey) => [
 export async function savePageReview(review: PendingPageReview): Promise<void> {
   let blocked = false
   await transact("readwrite", (store) => {
-    const request = store.get(keyOf({ ...review, page: 0 }))
+    const request = store.getAll(
+      IDBKeyRange.bound(
+        [review.userId, review.collectionId, -2],
+        [review.userId, review.collectionId, 0]
+      )
+    )
     request.onsuccess = () => {
       const revision = store.get(keyOf({ ...review, page: -1 }))
       revision.onsuccess = () => {
         blocked =
-          !!request.result || revision.result?.revision !== review.revision
+          request.result.some(
+            (record) => record.page === 0 || record.page === -2
+          ) || revision.result?.revision !== review.revision
         const existing = store.get(keyOf(review))
         existing.onsuccess = () => {
           blocked ||=
@@ -312,16 +321,21 @@ export async function assertPageReviewReady(
   memoryOnly = false
 ): Promise<void> {
   if (!globalThis.indexedDB) {
-    if (memoryOnly) return
+    if (memoryOnly && !leafChangeCache().has(scopeKey(scope))) return
     throw new PageReviewBlockedError()
   }
   let insertion: PageInsertion | undefined
   let currentRevision: string | undefined
   try {
     insertion = await loadPageInsertion(scope)
+    if (await loadLeafChange(scope)) throw new PageReviewBlockedError()
     currentRevision = await loadPageReviewRevision(scope)
   } catch {
-    if (!memoryOnly || insertionCache().has(scopeKey(scope)))
+    if (
+      !memoryOnly ||
+      insertionCache().has(scopeKey(scope)) ||
+      leafChangeCache().has(scopeKey(scope))
+    )
       throw new PageReviewBlockedError()
     return
   }
@@ -415,6 +429,207 @@ export async function recoverPageInsertion(
   if (remaining) insertionCache().set(scopeKey(scope), remaining)
   else insertionCache().delete(scopeKey(scope))
   return remaining
+}
+
+// A Leaf request has no idempotency key. Unknown outcomes need the owner's verification.
+export interface LeafChangeJournal extends ReviewScope {
+  page: -2
+  operationId: string
+  change: LeafChange
+  outcome: "prepared" | "unknown" | "committed" | "refused"
+}
+
+const knownLeafChanges = new WeakMap<
+  IDBFactory,
+  Map<string, LeafChangeJournal>
+>()
+let lastLeafFactory: IDBFactory | undefined
+function leafChangeCache() {
+  const factory = globalThis.indexedDB ?? lastLeafFactory
+  if (!factory) return new Map<string, LeafChangeJournal>()
+  lastLeafFactory = factory
+  let cache = knownLeafChanges.get(factory)
+  if (!cache) {
+    cache = new Map<string, LeafChangeJournal>()
+    knownLeafChanges.set(factory, cache)
+  }
+  return cache
+}
+
+export async function loadLeafChange(
+  scope: ReviewScope
+): Promise<LeafChangeJournal | undefined> {
+  let found = await transact<LeafChangeJournal | undefined>(
+    "readonly",
+    (store) => store.get(keyOf({ ...scope, page: -2 }))
+  ).catch((reason: Error) => {
+    const known = leafChangeCache().get(scopeKey(scope))
+    if (known) return known
+    throw reason
+  })
+  const known = leafChangeCache().get(scopeKey(scope))
+  if (
+    found?.operationId === known?.operationId &&
+    found?.outcome === "unknown" &&
+    known &&
+    (known.outcome === "committed" || known.outcome === "refused")
+  )
+    found = { ...found, outcome: known.outcome }
+  if (found) leafChangeCache().set(scopeKey(scope), found)
+  else leafChangeCache().delete(scopeKey(scope))
+  return found
+}
+
+/** The caller holds the binder lock from preparation through reconciliation. */
+export async function saveLeafChange(
+  journal: LeafChangeJournal,
+  revision?: string
+): Promise<void> {
+  await transact("readwrite", (store) => {
+    const read = store.getAll(
+      IDBKeyRange.bound(
+        [journal.userId, journal.collectionId, -2],
+        [journal.userId, journal.collectionId, Infinity]
+      )
+    )
+    read.onsuccess = () => {
+      if (
+        read.result.some(
+          (record) =>
+            record.page === 0 ||
+            record.page === -2 ||
+            (record.page === -1 && record.revision !== revision) ||
+            record.confirmation
+        ) ||
+        (!read.result.some((record) => record.page === -1) &&
+          revision !== undefined)
+      ) {
+        store.transaction.abort()
+        return
+      }
+      store.add(journal)
+    }
+    return read
+  })
+  leafChangeCache().set(scopeKey(journal), journal)
+}
+
+/** Never recreate a consumed operation or overwrite another tab's operation. */
+export async function setLeafChangeOutcome(
+  expected: LeafChangeJournal,
+  outcome: LeafChangeJournal["outcome"]
+): Promise<LeafChangeJournal | undefined> {
+  let found: LeafChangeJournal | undefined
+  try {
+    await transact("readwrite", (store) => {
+      const read: IDBRequest<LeafChangeJournal | undefined> = store.get(
+        keyOf(expected)
+      )
+      read.onsuccess = () => {
+        found = read.result
+        if (!found || found.operationId !== expected.operationId) return
+        if (found.outcome !== "prepared" && found.outcome !== "unknown") return
+        if (found.outcome === "unknown" && outcome === "prepared") return
+        found = { ...found, outcome }
+        store.put(found)
+      }
+      return read
+    })
+  } catch (error) {
+    // An HTTP receipt must survive even if its durable write fails.
+    const known = leafChangeCache().get(scopeKey(expected))
+    if (
+      known?.operationId === expected.operationId &&
+      (known.outcome === "prepared" || known.outcome === "unknown")
+    )
+      leafChangeCache().set(scopeKey(expected), { ...known, outcome })
+    throw error
+  }
+  if (found) leafChangeCache().set(scopeKey(expected), found)
+  else leafChangeCache().delete(scopeKey(expected))
+  return found
+}
+
+/** Reads drafts, vacates keys, assigns destinations, advances revision and clears the same journal atomically. */
+export async function shiftLeafReviews(
+  scope: ReviewScope,
+  change: LeafChange,
+  expected?: LeafChangeJournal
+): Promise<number[]> {
+  let discarded: number[] = []
+  let remaining: LeafChangeJournal | undefined
+  await transact("readwrite", (store) => {
+    const read: IDBRequest<LeafChangeJournal | undefined> = store.get(
+      keyOf({ ...scope, page: -2 })
+    )
+    read.onsuccess = () => {
+      remaining = read.result
+      if (expected) {
+        if (!remaining) return
+        if (remaining.operationId !== expected.operationId) {
+          store.transaction.abort()
+          return
+        }
+        const outcome =
+          remaining.outcome === "unknown" &&
+          (expected.outcome === "committed" || expected.outcome === "refused")
+            ? expected.outcome
+            : remaining.outcome
+        if (outcome === "unknown") {
+          store.transaction.abort()
+          return
+        }
+        if (outcome === "prepared" || outcome === "refused") {
+          store.delete(keyOf(remaining))
+          remaining = undefined
+          return
+        }
+        change = remaining.change
+      } else if (remaining) {
+        store.transaction.abort()
+        return
+      }
+      const reviews: IDBRequest<PendingPageReview[]> = store.getAll(
+        IDBKeyRange.bound(
+          [scope.userId, scope.collectionId, 1],
+          [scope.userId, scope.collectionId, Infinity]
+        )
+      )
+      reviews.onsuccess = () => {
+        if (reviews.result.some((review) => review.confirmation)) {
+          store.transaction.abort()
+          return
+        }
+        const plan = planPageReviewShift(
+          reviews.result.map((review) => review.page),
+          change
+        )
+        discarded = plan.discard
+        const destinations = new Map(
+          plan.renames.map(({ from, to }) => [from, to])
+        )
+        const revision = expected?.operationId ?? crypto.randomUUID()
+        for (const review of reviews.result) store.delete(keyOf(review))
+        for (const review of reviews.result) {
+          if (!discarded.includes(review.page))
+            store.put({
+              ...review,
+              page: destinations.get(review.page) ?? review.page,
+              revision,
+            })
+        }
+        store.put({ ...scope, page: -1, revision })
+        if (expected) store.delete(keyOf(expected))
+        remaining = undefined
+      }
+    }
+    return read
+  })
+  if (expected) {
+    if (remaining) leafChangeCache().set(scopeKey(scope), remaining)
+    else leafChangeCache().delete(scopeKey(scope))
+  }
+  return discarded
 }
 
 export async function renamePageReview(
