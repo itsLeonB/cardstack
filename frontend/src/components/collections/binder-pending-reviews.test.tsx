@@ -163,6 +163,9 @@ describe("BinderView pending Page reviews", () => {
       expect(
         binder.requests.find((request) => request.method === "PUT")?.body
       ).toEqual({
+        operationId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+        ),
         slots: [
           { state: "card", cardId: "card-2" },
           { state: "empty" },
