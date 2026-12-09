@@ -1,5 +1,7 @@
 # Trades expose only their offered items, and received cards land in a flagged Collection
 
+[ADR-0032](0032-master-inventory-sharing-is-explicit-and-independent-of-trades.md) supersedes this decision's rejection of optional Master Inventory sharing. The Trade access and Trade Inbox rules below remain unchanged.
+
 A trade between two users shows each side only what the other put into it: Cardstack gets no per-user public inventory, and the Shared link of a Collection stays the only way a user shows their cards to someone. What a side receives lands in a Trade Inbox — an ordinary Collection carrying a flag, hidden from the owner's own Collections and shown on its own page — rather than in a staging table outside Collections, so that quantity keeps living in an Inventory Entry everywhere in the app.
 
 ## Considered Options

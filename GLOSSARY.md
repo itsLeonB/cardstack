@@ -143,7 +143,7 @@ A Card that shares its name and its art with another Card in a different Expansi
 _Avoid_: calling a card re-released with new art a Reprint — that is a different Card.
 
 **Master Inventory**:
-Not a stored entity. The aggregate of a user's Inventory Entries across *all* their Collections, grouped by Card — "how many of this card do I own in total, anywhere." Computed on read, not written to.
+The combined quantity of each **Card** a user owns across all **Collections**, including private Collections and **Trade Inbox**. Can be **Shared** independently of those Collections, revealing totals but not Collection names or locations.
 
 **Auth Identity**:
 The (auth provider, auth subject) pair that proves who a caller is, issued by the identity provider (Clerk, ADR-0015), never by Cardstack. A User row is the Cardstack-side record of one Auth Identity, plus an email; the User's profile owns Collections. Cardstack stores no passwords or sessions.
@@ -162,7 +162,7 @@ The separate web app where an Admin writes catalog content, on its own host and 
 _Avoid_: calling it the "admin page" or "admin area" — those named the old `/admin` inside the user app, which no longer exists.
 
 **Shared**:
-A Collection or a Wishlist its owner has made viewable by anyone who has its link, signed in or not (a Guest included). Sharing is off by default, and turning it off makes the link stop working at once. A shared page shows the owner's full name, never their email, and has no edit controls. A Collection that is not Shared is private to its owner.
+A **Collection**, **Wishlist**, or **Master Inventory** its owner has made viewable by anyone who has its link, signed in or not (a **Guest** included). Sharing is off by default, and turning it off makes the link stop working at once. A shared page shows the owner's full name, never their email, and has no edit controls. A Collection that is not Shared is private to its owner.
 _Avoid_: "public" for a Collection that merely has a link nobody has been given — Shared is the owner's explicit choice, and a Collection is either Shared or private, nothing in between. Filters in a Shared link set the starting view, not access limits; viewers can clear them.
 
 **Slug**:
