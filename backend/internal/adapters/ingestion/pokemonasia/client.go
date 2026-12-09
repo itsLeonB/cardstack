@@ -195,6 +195,35 @@ func (c *client) doGet(ctx context.Context, path string) (*goquery.Document, []b
 
 	if resp.StatusCode != http.StatusOK {
 		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
+		// Log only fixed body markers and selected headers, never cookies or raw HTML.
+		const bodyLimit = 8192
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+		lower := bytes.ToLower(raw)
+		var markers []string
+		for _, marker := range []string{
+			"access denied", "request blocked", "too many requests",
+			"cloudfront", "cloudflare", "captcha", "aws-waf",
+		} {
+			if bytes.Contains(lower, []byte(marker)) {
+				markers = append(markers, marker)
+			}
+		}
+		var headers []string
+		for _, name := range []string{
+			"Server", "Content-Type", "Retry-After", "Via", "X-Cache",
+			"X-Amz-Cf-Id", "Cf-Ray", "Cf-Mitigated",
+		} {
+			if value := resp.Header.Get(name); value != "" {
+				if len(value) > 256 {
+					value = value[:256]
+				}
+				headers = append(headers, fmt.Sprintf("%s=%q", name, value))
+			}
+		}
+		logger.Warnf(
+			"[DEBUG-asia-http] path=%q status=%d protocol=%q response_host=%q headers=%v markers=%v body_bytes=%d body_limit_reached=%t body_read_error=%t",
+			path, resp.StatusCode, resp.Proto, resp.Request.URL.Hostname(), headers, markers, len(raw), len(raw) == bodyLimit, readErr != nil,
+		)
 		return nil, nil, resp.StatusCode, retryAfter, fmt.Errorf("unexpected status %d for %s", resp.StatusCode, path)
 	}
 
