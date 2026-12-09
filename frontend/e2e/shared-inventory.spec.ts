@@ -159,6 +159,33 @@ async function stubInventory(page: Page, viewerSlug = PROFILE) {
   }
 }
 
+test("Guest retries a failed initial inventory load", async ({ page }) => {
+  const inventory = await stubInventory(page)
+  inventory.enable()
+  let failing = true
+  await page.route(
+    `**/shared/${PROFILE}/inventory/first-link/entries?*`,
+    (route) => {
+      if (route.request().method() === "OPTIONS") return reply(route, 204, {})
+      return failing
+        ? reply(route, 503, { detail: "Temporarily unavailable" })
+        : route.fallback()
+    }
+  )
+  await page.goto("/")
+  await visit(page, PATH)
+  const retry = page.getByRole("button", { name: "Retry", exact: true })
+  await expect(retry).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not load this Master Inventory."
+  )
+  failing = false
+  await retry.click()
+  await expect(page.getByText("Quantity: 9")).toBeVisible()
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await expect(retry).toHaveCount(0)
+})
+
 test("Guest sees read-only totals on every page, fresh quantities and empty holdings", async ({
   page,
 }) => {

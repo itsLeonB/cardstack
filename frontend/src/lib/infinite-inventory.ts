@@ -169,19 +169,18 @@ export function useInfiniteSharedInventoryEntries(
     params,
     {
       query: {
-        ...infinitePages(async (page, signal) => {
-          if (clerkAuth.currentSessionVersion() !== sessionVersion)
-            throw new SessionChangedError()
-          const response = await listSharedInventoryEntries(
-            profileSlug,
-            inventorySlug,
-            { ...params, page },
-            { signal, cache: "no-store" }
-          )
-          if (clerkAuth.currentSessionVersion() !== sessionVersion)
-            throw new SessionChangedError()
-          return response
-        }, "Could not load this Master Inventory."),
+        ...infinitePages(
+          (page, signal) =>
+            readInSession(sessionVersion, clerkAuth.currentSessionVersion, () =>
+              listSharedInventoryEntries(
+                profileSlug,
+                inventorySlug,
+                { ...params, page },
+                { signal, cache: "no-store" }
+              )
+            ),
+          "Could not load this Master Inventory."
+        ),
         queryKey: [
           ...getListSharedInventoryEntriesInfiniteQueryKey(
             profileSlug,

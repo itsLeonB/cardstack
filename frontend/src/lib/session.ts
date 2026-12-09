@@ -59,8 +59,8 @@ export class SessionChangedError extends Error {
 }
 
 export async function readInSession<T>(
-  sessionId: string,
-  currentSessionId: () => string | null,
+  sessionId: string | number,
+  currentSessionId: () => string | number | null,
   read: () => Promise<T>
 ): Promise<T> {
   if (currentSessionId() !== sessionId) throw new SessionChangedError()

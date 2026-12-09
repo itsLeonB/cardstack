@@ -90,6 +90,18 @@ func TestSharedInventoryComparisonIsPrivateToVerifiedViewer(t *testing.T) {
 			}
 		}
 	}
+	collection := shareCollection(t, api, owner, stock)
+	for _, path := range []string{
+		"/inventory/cards",
+		"/collections/" + owned + "/entries",
+		sharedPath(api.profileSlug(t, owner.email), *collection.Data.Slug) + "/entries",
+	} {
+		t.Run(path, func(t *testing.T) {
+			resp := api.Get(path, bearer(viewer.token))
+			require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+			assert.NotContains(t, resp.Body.String(), "viewerNeededQuantity")
+		})
+	}
 	// Pagination applies after the comparison filter, including its total.
 	page := api.Get(base+"?onMyWishlist=true&limit=1&page=2", bearer(viewer.token))
 	require.Equal(t, http.StatusOK, page.Code, page.Body.String())

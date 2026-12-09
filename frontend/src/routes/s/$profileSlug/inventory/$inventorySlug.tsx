@@ -6,7 +6,7 @@ import {
   useGetProfile,
 } from "@/generated/endpoints/profile/profile"
 import { clerkAuth } from "@/lib/clerk-auth"
-import { SessionChangedError, useSession } from "@/lib/session"
+import { readInSession, SessionChangedError, useSession } from "@/lib/session"
 import { CatalogFilterPanel } from "@/components/catalog/filter-panel"
 import {
   sharedCatalogSearchSchema,
@@ -109,14 +109,10 @@ function SharedInventoryList({
       enabled: isAuthenticated,
       retry: (failureCount, error) =>
         !(error instanceof SessionChangedError) && failureCount < 3,
-      queryFn: async ({ signal }) => {
-        if (clerkAuth.currentSessionVersion() !== sessionVersion)
-          throw new SessionChangedError()
-        const response = await getProfile({ signal, cache: "no-store" })
-        if (clerkAuth.currentSessionVersion() !== sessionVersion)
-          throw new SessionChangedError()
-        return response
-      },
+      queryFn: ({ signal }) =>
+        readInSession(sessionVersion, clerkAuth.currentSessionVersion, () =>
+          getProfile({ signal, cache: "no-store" })
+        ),
     },
   })
   const showComparison =
@@ -221,6 +217,16 @@ function SharedInventoryList({
             )
           }}
         />
+        {results.isError && !results.loginRequired && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={entries.isFetching}
+            onClick={() => void entries.refetch()}
+          >
+            Retry
+          </Button>
+        )}
       </section>
     </PageContainer>
   )

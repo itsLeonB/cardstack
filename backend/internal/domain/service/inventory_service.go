@@ -178,7 +178,7 @@ func (s *inventoryService) List(ctx context.Context, req dto.InventoryListReques
 		return nil, dto.PaginationMeta{}, err
 	}
 
-	items := ezutil.MapSlice(results, func(r repository.CardResult) dto.InventoryItem { return mapper.ToInventoryItem(s.images, r) })
+	items := ezutil.MapSlice(results, func(r repository.CardResult) dto.InventoryItem { return mapper.ToInventoryItem(s.images, r, false) })
 	// Only a binder has Slots, so a plain Collection's list finds none and omits positions.
 	if len(items) > 0 {
 		cardIDs := ezutil.MapSlice(items, func(i dto.InventoryItem) uuid.UUID { return i.Card.ID })
@@ -228,12 +228,7 @@ func (s *inventoryService) ListMasterInventory(ctx context.Context, req dto.Mast
 	}
 
 	items := ezutil.MapSlice(results, func(r repository.CardResult) dto.InventoryItem {
-		item := mapper.ToInventoryItem(s.images, r)
-		if req.ViewerProfileID != uuid.Nil {
-			quantity := r.ViewerNeededQuantity
-			item.ViewerNeededQuantity = &quantity
-		}
-		return item
+		return mapper.ToInventoryItem(s.images, r, req.ViewerProfileID != uuid.Nil)
 	})
 	return items, dto.PaginationMeta{Total: int(total), Page: page, Limit: limit}, nil
 }
