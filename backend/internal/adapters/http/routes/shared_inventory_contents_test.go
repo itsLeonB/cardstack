@@ -39,9 +39,9 @@ func TestSharedInventoryLiveTotalsPrivacyAndPublication(t *testing.T) {
 	// Holdings can outlive a set's publication or become an unfinished Admin draft.
 	hidden := seedSharedSet(t, api, false, "Hidden", "inventory-hidden-"+uuid.NewString(), 1).cards[0]
 	draft := seedSharedSet(t, api, true, "Draft", "inventory-draft-"+uuid.NewString(), 1).cards[0]
-	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", draft).Updates(map[string]any{"updated_by": entity.SourceAdmin, "image_key": ""}).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.Card{}).Where("id = ?", draft).Updates(map[string]any{"updated_by": entity.SourceAdmin, "image_key": ""}).Error)
 	for _, card := range []uuid.UUID{hidden, draft} {
-		require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(private), CardID: card, Quantity: 90}).Error)
+		require.NoError(t, api.db.WithContext(t.Context()).Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(private), CardID: card, Quantity: 90}).Error)
 	}
 
 	share := shareInventory(t, api, owner)
@@ -99,7 +99,7 @@ func TestSharedInventoryFacetsExposeOnlyPublishedOwnerHoldings(t *testing.T) {
 	addSharedEntry(t, api, owner, private, owned.cards[0], 3)
 	other := createCollection(t, api, visitor, "Visitor collection")
 	addSharedEntry(t, api, visitor, other, outside.cards[0], 1)
-	require.NoError(t, api.db.Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(private), CardID: hidden.cards[0], Quantity: 1}).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Create(&entity.InventoryEntry{CollectionID: uuid.MustParse(private), CardID: hidden.cards[0], Quantity: 1}).Error)
 	base := inventorySharedPath(shareInventory(t, api, owner))
 	for name, auth := range map[string][]any{"guest": nil, "visitor": {bearer(visitor.token)}} {
 		t.Run(name, func(t *testing.T) {

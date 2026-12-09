@@ -65,7 +65,7 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
       })
   }
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin
+  const origin = window.location.origin
   const link = `${origin}/s/${sharing.profileSlug}/inventory/${sharing.slug}`
   const currentViewSearch = stringifySharedCatalogSearch(search)
   return (

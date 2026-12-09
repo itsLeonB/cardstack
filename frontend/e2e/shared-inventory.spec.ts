@@ -1,5 +1,6 @@
 import { test, expect } from "playwright/test"
 import type { Page, Route } from "playwright/test"
+import { defaultStringifySearch } from "@tanstack/react-router"
 import {
   SIGNED_IN_TAG,
   signInAsTestUser,
@@ -49,7 +50,20 @@ const entry = (index: number, quantity = 9, viewerNeededQuantity?: number) => ({
   quantity,
 })
 
-function reply(route: Route, status: number, body: unknown) {
+type FixtureResponse =
+  | { detail: string }
+  | {
+      data: ReturnType<typeof entry>[]
+      meta: { total: number; page: number; limit: number }
+    }
+  | { data: typeof FACETS.data }
+  | { data: { slug: string; name: string } }
+  | { data: { profileSlug: string; slug: string } }
+  | { data: { ownerName: string } }
+  | { data: { series: []; ungroupedExpansionSets: [] } }
+  | null
+
+function reply(route: Route, status: number, body: FixtureResponse) {
   return route.fulfill({
     status,
     contentType: "application/json",
@@ -83,7 +97,7 @@ async function stubInventory(page: Page, viewerSlug = PROFILE) {
   const requests: URL[] = []
   await page.route("**/inventory/share", (route) => {
     const method = route.request().method()
-    if (method === "OPTIONS") return reply(route, 204, {})
+    if (method === "OPTIONS") return reply(route, 204, null)
     if (method === "POST" && !slug)
       slug = ++generation === 1 ? "first-link" : "second-link"
     if (method === "DELETE") slug = ""
@@ -92,7 +106,7 @@ async function stubInventory(page: Page, viewerSlug = PROFILE) {
     })
   })
   const readShared = (route: Route) => {
-    if (route.request().method() === "OPTIONS") return reply(route, 204, {})
+    if (route.request().method() === "OPTIONS") return reply(route, 204, null)
     const url = new URL(route.request().url())
     const segments = url.pathname.split("/")
     if (!slug || segments[4] !== slug)
@@ -171,7 +185,8 @@ for (const failedPage of [1, 2]) {
     await page.route(
       `**/shared/${PROFILE}/inventory/first-link/entries?*`,
       (route) => {
-        if (route.request().method() === "OPTIONS") return reply(route, 204, {})
+        if (route.request().method() === "OPTIONS")
+          return reply(route, 204, null)
         const number = new URL(route.request().url()).searchParams.get("page")
         return failing && number === String(failedPage)
           ? reply(route, 503, { detail: "Temporarily unavailable" })
@@ -429,6 +444,53 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
     await expect(page.getByText("1 of 1 cards loaded")).toBeVisible()
   })
 
+  test("opening another shared inventory resets the Wishlist filter", async ({
+    page,
+  }) => {
+    const inventory = await stubInventory(page, "visitor-profile")
+    inventory.enable()
+    inventory.setRows([entry(1, 1, 1), entry(2, 1, 0)])
+    const nextPath = "/s/another-profile/inventory/another-link"
+    await page.route(
+      "**/shared/another-profile/inventory/another-link**",
+      (route) => {
+        if (route.request().method() === "OPTIONS")
+          return reply(route, 204, null)
+        const path = new URL(route.request().url()).pathname
+        if (path.endsWith("/facets")) return reply(route, 200, FACETS)
+        if (path.endsWith("/entries")) {
+          const filtering =
+            new URL(route.request().url()).searchParams.get("onMyWishlist") ===
+            "true"
+          return reply(route, 200, {
+            data: filtering
+              ? [entry(3, 1, 1)]
+              : [entry(3, 1, 1), entry(4, 1, 0)],
+            meta: { total: filtering ? 1 : 2, page: 1, limit: 100 },
+          })
+        }
+        return reply(route, 200, { data: { ownerName: "Another Owner" } })
+      }
+    )
+    await signInAsTestUser(page)
+    await page.goto("/")
+    await visit(page, PATH)
+    const filter = page.getByRole("button", {
+      name: "On my Wishlist",
+      exact: true,
+    })
+    await filter.click()
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByText("1 of 1 cards loaded")).toBeVisible()
+    await visit(page, nextPath)
+    await expect(page.getByText("Shared by Another Owner")).toBeVisible()
+    await expect(filter).toHaveAttribute("aria-pressed", "false")
+    await expect(page.getByText("2 of 2 cards loaded")).toBeVisible()
+    await expect(
+      page.getByRole("link", { name: "Inventory Card 4", exact: true })
+    ).toBeVisible()
+  })
+
   test("changing session hides personal results and rejects an in-flight comparison", async ({
     page,
   }) => {
@@ -470,11 +532,9 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
     await pending
     // Use real Clerk to leave this session without reloading the page.
     await page.evaluate(async () => {
-      const clerk = (
-        window as unknown as {
-          Clerk: { setActive: (options: { session: null }) => Promise<void> }
-        }
-      ).Clerk
+      const clerk: {
+        setActive: (options: { session: null }) => Promise<void>
+      } = window.Clerk
       await clerk.setActive({ session: null })
     })
     await expect(
@@ -520,18 +580,21 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
     })
     await signInAsTestUser(page)
     await page.goto("/")
-    const filters = new URLSearchParams({
-      name: "Inventory",
-      localId: "1",
-      page: "8",
-      viewerFilter: "have",
-      onMyWishlist: "true",
-      expansionSetId: JSON.stringify([SET, OTHER_SET]),
-      rarityId: JSON.stringify([RARITY, OTHER_RARITY]),
-      category: '["Pokémon","Trainer"]',
-      tag: '["Basic","2"]',
-    })
+    const filters = new URLSearchParams(
+      defaultStringifySearch({
+        name: "Inventory",
+        localId: "1",
+        page: "8",
+        viewerFilter: "have",
+        onMyWishlist: "true",
+        expansionSetId: [SET, OTHER_SET],
+        rarityId: [RARITY, OTHER_RARITY],
+        category: ["Pokémon", "Trainer"],
+        tag: ["Basic", "2"],
+      })
+    )
     await visit(page, `/inventory?${filters}`)
+    await expect(page.getByLabel("Card number")).toHaveValue("1")
     const trigger = page.getByRole("button", { name: "Shared", exact: true })
     await trigger.click()
     const dialog = page.getByRole("dialog", { name: "Share", exact: true })

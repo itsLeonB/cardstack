@@ -66,6 +66,7 @@ export const Route = createFileRoute(
 })
 
 function SharedInventoryPage() {
+  const { profileSlug, inventorySlug } = Route.useParams()
   const shared = Route.useLoaderData()
   const router = useRouter()
   const sessionVersion = useSyncExternalStore(
@@ -86,7 +87,7 @@ function SharedInventoryPage() {
     )
   return (
     <SharedInventoryList
-      key={sessionVersion}
+      key={`${profileSlug}/${inventorySlug}/${sessionVersion}`}
       ownerName={shared.ownerName}
       sessionVersion={sessionVersion}
     />
