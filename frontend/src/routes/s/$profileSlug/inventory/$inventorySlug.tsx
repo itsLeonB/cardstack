@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react"
-import { createFileRoute, useRouter } from "@tanstack/react-router"
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import {
   getProfile,
   getGetProfileQueryKey,
@@ -7,7 +7,17 @@ import {
 } from "@/generated/endpoints/profile/profile"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { SessionChangedError, useSession } from "@/lib/session"
-import { getGetSharedInventoryQueryOptions } from "@/generated/endpoints/shared/shared"
+import { CatalogFilterPanel } from "@/components/catalog/filter-panel"
+import {
+  sharedCatalogSearchSchema,
+  hasActiveFilters,
+} from "@/lib/catalog-search"
+import type { CatalogFilters } from "@/lib/catalog-search"
+import {
+  getGetSharedInventoryQueryOptions,
+  useListSharedInventoryFacets,
+} from "@/generated/endpoints/shared/shared"
+import { useListCatalogSeries } from "@/generated/endpoints/catalog/catalog"
 import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
@@ -20,6 +30,7 @@ import { NOINDEX_META, pageHead } from "@/lib/site"
 export const Route = createFileRoute(
   "/s/$profileSlug/inventory/$inventorySlug"
 )({
+  validateSearch: sharedCatalogSearchSchema,
   staleTime: 0,
   gcTime: 0,
   headers: () => ({
@@ -114,14 +125,39 @@ function SharedInventoryList({
     profile.data?.status === 200 &&
     profile.data.data.data.slug !== profileSlug
   const filteringWishlist = showComparison && onMyWishlist
+  // Strip unknown URL values before making API requests.
+  const { filtersRemoved, ...search } = sharedCatalogSearchSchema.parse(
+    Route.useSearch()
+  )
+  const navigate = useNavigate({ from: Route.fullPath })
+  async function changeSearch(next: CatalogFilters) {
+    await navigate({ search: next })
+    window.scrollTo({ top: 0, behavior: "instant" })
+  }
   const entries = useInfiniteSharedInventoryEntries(
     profileSlug,
     inventorySlug,
-    {},
+    search,
     filteringWishlist
   )
   const results = useInfiniteCardResultsProps(entries)
   const quantities = entries.data?.quantities ?? {}
+  const facetsQuery = useListSharedInventoryFacets(
+    profileSlug,
+    inventorySlug,
+    search,
+    {
+      query: { staleTime: 0, gcTime: 0, refetchOnMount: "always" },
+      request: { cache: "no-store" },
+    }
+  )
+  const seriesQuery = useListCatalogSeries()
+  const facets =
+    facetsQuery.data?.status === 200 ? facetsQuery.data.data.data : undefined
+  const series =
+    seriesQuery.data?.status === 200
+      ? (seriesQuery.data.data.data?.series ?? [])
+      : []
   return (
     <PageContainer>
       <PageHeader
@@ -132,6 +168,18 @@ function SharedInventoryList({
         className="flex flex-col gap-6"
         aria-label="Master Inventory contents"
       >
+        {filtersRemoved && (
+          <p role="status" className="text-sm">
+            Some filters were removed because they could not be used.
+          </p>
+        )}
+        <CatalogFilterPanel
+          search={search}
+          facets={facets}
+          series={series}
+          onChange={(patch) => void changeSearch({ ...search, ...patch })}
+          onClear={() => void changeSearch({})}
+        />
         {showComparison && (
           <div className="flex flex-wrap gap-2">
             <Button
@@ -153,7 +201,9 @@ function SharedInventoryList({
           emptyMessage={
             filteringWishlist
               ? "No Cards match your unmet Wishlist wants."
-              : "This Master Inventory has no Cards yet."
+              : hasActiveFilters(search)
+                ? "No Cards in this Master Inventory match these filters."
+                : "This Master Inventory has no Cards yet."
           }
           renderControl={(card) => {
             const needed = entries.data?.viewerNeededQuantities[card.id] ?? 0

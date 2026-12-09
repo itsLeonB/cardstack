@@ -29,8 +29,15 @@ type sharedInventoryEntriesInput struct {
 	ProfileSlug   string `path:"profileSlug" doc:"The owner's profile Slug."`
 	InventorySlug string `path:"inventorySlug" doc:"The current inventory sharing identity."`
 	OnMyWishlist  bool   `query:"onMyWishlist" doc:"For authenticated non-owner viewers, only Cards with positive unmet Wishlist quantity."`
-	Page          int    `query:"page" default:"1" minimum:"1" doc:"1-indexed page number."`
-	Limit         int    `query:"limit" default:"24" minimum:"1" maximum:"100" doc:"Page size."`
+	CardFilterParams
+	Page  int `query:"page" default:"1" minimum:"1" doc:"1-indexed page number."`
+	Limit int `query:"limit" default:"24" minimum:"1" maximum:"100" doc:"Page size."`
+}
+
+type sharedInventoryFacetsInput struct {
+	ProfileSlug   string `path:"profileSlug" doc:"The owner's profile Slug."`
+	InventorySlug string `path:"inventorySlug" doc:"The current inventory sharing identity."`
+	CardFilterParams
 }
 
 func (h *SharedInventoryHandler) state(ctx context.Context, _ inventoryShareInput) (dto.InventoryShareState, error) {
@@ -62,11 +69,27 @@ func (h *SharedInventoryHandler) get(ctx context.Context, in sharedInventoryInpu
 }
 
 func (h *SharedInventoryHandler) listEntries(ctx context.Context, in sharedInventoryEntriesInput) ([]dto.InventoryItem, dto.PaginationMeta, error) {
+	filter, err := buildCardFilter(in.CardFilterParams)
+	if err != nil {
+		return nil, dto.PaginationMeta{}, err
+	}
+	filter.Page, filter.Limit = in.Page, in.Limit
 	return h.sharedSvc.ListEntries(ctx, dto.SharedInventoryListRequest{
 		Lookup:          dto.SharedInventoryLookup{ProfileSlug: in.ProfileSlug, InventorySlug: in.InventorySlug},
-		Filter:          dto.CardFilter{Page: in.Page, Limit: in.Limit},
+		Filter:          filter,
 		ViewerProfileID: authpkg.CallerFrom(ctx).ProfileID,
 		OnMyWishlist:    in.OnMyWishlist,
+	})
+}
+
+func (h *SharedInventoryHandler) listFacets(ctx context.Context, in sharedInventoryFacetsInput) (dto.CatalogFacets, error) {
+	filter, err := buildCardFilter(in.CardFilterParams)
+	if err != nil {
+		return dto.CatalogFacets{}, err
+	}
+	return h.sharedSvc.ListFacets(ctx, dto.SharedInventoryListRequest{
+		Lookup: dto.SharedInventoryLookup{ProfileSlug: in.ProfileSlug, InventorySlug: in.InventorySlug},
+		Filter: filter,
 	})
 }
 
@@ -119,10 +142,19 @@ func (h *SharedInventoryHandler) ReadRoutes() []endpoint.Registrable {
 			OperationID: "list-shared-inventory-entries",
 			Method:      http.MethodGet,
 			Path:        "/shared/{profileSlug}/inventory/{inventorySlug}/entries",
-			Summary:     "Page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can read every page",
+			Summary:     "Search/page live Card totals across every Collection, including private Collections and Trade Inbox, without storage details; Guests can use every filter and page",
 			Tags:        []string{"shared"},
 			SuccessCode: http.StatusOK,
 			HandlerFunc: h.listEntries,
+		}),
+		endpoint.New(endpoint.Endpoint[sharedInventoryFacetsInput, dto.CatalogFacets]{
+			OperationID: "list-shared-inventory-facets",
+			Method:      http.MethodGet,
+			Path:        "/shared/{profileSlug}/inventory/{inventorySlug}/facets",
+			Summary:     "List filter options from published Cards in the Shared Master Inventory; any viewer, a Guest included",
+			Tags:        []string{"shared"},
+			SuccessCode: http.StatusOK,
+			HandlerFunc: h.listFacets,
 		}),
 	}
 }
