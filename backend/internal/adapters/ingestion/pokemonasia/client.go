@@ -31,12 +31,9 @@ const baseURL = sourceScheme + "://" + sourceHost + "/id"
 // block ingestion forever (the CLI passes context.Background()).
 const requestTimeout = 15 * time.Second
 
-// requestInterval paces every outgoing request through a single shared
-// rate.Limiter, regardless of how many workers are fetching concurrently
-// (see ingest.go's maxConcurrency) — this is a real consumer website, not a
-// service built for scraping. See the plan's "bounded concurrency + a small
-// per-request delay" decision.
-const requestInterval = 500 * time.Millisecond
+// requestInterval shares page and image pacing within each client.
+// Two-second pacing avoided CloudFront 403s in the bounded page replay.
+const requestInterval = 2 * time.Second
 
 // maxRetries bounds how many extra attempts get makes for a 429/5xx
 // response before giving up. retryBaseWait backs off exponentially when the
