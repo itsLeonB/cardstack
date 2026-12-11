@@ -20,9 +20,9 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/d
 
 See `docs/git.md`.
 
-### Test environment
+### Verification and server probes
 
-Agents and CI share one compose stack (database, API, apps, tooling) and one set of verification scripts, never a hand-provisioned Postgres or a host toolchain. See `docs/agents/testing.md`.
+For test setup, completion gates, or a probe on a server, read `docs/agents/testing.md`.
 
 ### Deployment
 

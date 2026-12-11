@@ -1,6 +1,6 @@
 # Test environment: the compose stack
 
-One compose stack (`compose.yaml` at the repository root) gives agents and CI the same database, API, apps and tooling. A host toolchain (`go`, `gofmt`, `bun`) is fine for the inner loop, because it is faster. Before a checkpoint commit, pass the affected package's fast checks through `scripts/verification/<component>.sh`: generated-contract checks for affected components; frontend/admin lint, format and typecheck; backend format, vet and lint. Run the affected tests and report their results, including failures. Before merge, the full component verification gate, including required authenticated end-to-end tests, must pass on the final source. A checkpoint commit records work; it does not mean the change is ready to merge. Never install a toolchain or provision a database of your own: for the gate, and for anything needing Postgres, use the stack (`docker compose exec`, or the script that brings up what the step needs). How to write the tests (mocking, real Postgres, repository interfaces) lives in `docs/agents/conventions/backend.md`, under "Testing".
+One compose stack (`compose.yaml` at the repository root) gives agents and CI the same database, API, apps and tooling. A host toolchain (`go`, `gofmt`, `bun`) is fine for quick checks. Never install a toolchain or provision a database of your own: for verification gates and anything needing Postgres, use the stack (`docker compose exec`, or the script that brings up what the step needs). Test-writing conventions live in `docs/agents/conventions/backend.md`, under "Testing".
 
 ## The stack
 
@@ -15,9 +15,11 @@ One compose stack (`compose.yaml` at the repository root) gives agents and CI th
 
 Each worktree gets its own stack (the built images carry fixed tags such as `cardstack-web:local`, shared by every worktree: each script run rebuilds its own, so a bare `docker compose up` without `--build` may pick up another worktree's image): the project name is the directory's name, and no host port is published, so containers reach each other by service name (`db`, `api:8080`, `web:3000`, `admin:3001`) and two worktrees can run at once. `docker compose down` leaves nothing behind but the named package caches (`cardstack-go-cache`, `cardstack-bun-cache`, shared by every worktree).
 
-## Checkpoint commits and merge readiness
+## Checkpoint commits and completion
 
-The pre-commit hook and `docs/git.md` define the fast commit checks. A failing full browser suite does not prohibit a checkpoint commit when those checks pass. Include failed commands and log locations in the handoff; do not claim that the gate passed or merge with required checks red. Never bypass the pre-commit hook.
+The pre-commit hook and `docs/git.md` define the fast commit checks. Run affected tests and report failures. A checkpoint commit or push records work; it does not mean the work is complete. Never bypass the pre-commit hook.
+
+Before declaring code or configuration work complete or ready to merge, run the full verification script for each affected component on the final source, including required authenticated end-to-end tests. Fast checks or a focused package test alone do not meet this gate. If a check fails, skips required coverage or cannot run, report the work as incomplete with the command, cause or missing prerequisite, and log location. A failed or blocked full gate does not prohibit a checkpoint commit when the fast checks pass.
 
 When a broad check fails outside the changed flow, keep the result red until you establish its cause. Inspect the first failure and run a focused reproduction. If you suspect an existing failure, compare with the unchanged base in a separate prepared checkout. Do not loop over the full suite hoping for a green result, weaken assertions or disable required checks. Report whether the cause is confirmed, unresolved, or tied to the change.
 
@@ -39,6 +41,16 @@ The frontend `test` step is the only step under the host-wide lock in `scripts/v
 The first run on a machine pulls images and takes several minutes; a warm run adds a few seconds of image checks. Calls to the stack by hand: `docker compose exec backend-tools go test ./internal/domain/repository/...`. The `DB_*` values the tests read are already set in `backend-tools`.
 
 If Docker is unavailable, fall back to a Postgres 18 with the `vector` extension reachable through the `DB_*` variables of `backend/.env.example`; the schema relies on PostgreSQL 18's native `uuidv7()`, so an older major version does not work.
+
+## Server probes
+
+Use this procedure when diagnosis needs a probe on a server, including a user-run probe over SSH.
+
+1. Verify the target host, running container, source revision, runtime and CPU type. Agree on the allowed requests and side effects before making live calls; keep the probe read-only unless the user approves writes or paid operations.
+2. Define the workload before choosing the request cap: include setup/listing requests, phase order, inputs, concurrency and shared or separate client limiters. Match the failing client's HTTP behavior and network where relevant. The cap must reach the suspected failing phase; a shorter successful run does not rule it out.
+3. Set a total request budget and deadline; count setup calls, retries and redirects. Check the cap and error cancellation locally before the live run. Stop scheduling requests on the first error and account for requests already in flight.
+4. Run independently of the SSH session. For Docker, use a named detached container without `--rm`; retain its logs and exit status until collection. After a disconnect, inspect that same run before starting another. If its result is lost, report it as unknown and get approval before repeating live requests.
+5. Collect the final exit status, request count, phase and first failure before cleanup. Report the verdict with the tested workload and omitted behavior; a bounded pass is not proof that the full workflow will pass.
 
 ## Frontend: driving a headless browser (Playwright) for manual UI verification
 
