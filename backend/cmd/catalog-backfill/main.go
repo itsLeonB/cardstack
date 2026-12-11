@@ -70,7 +70,7 @@ func run(ctx context.Context, path string, apply bool, output io.Writer) error {
 		return err
 	}
 	defer cleanup()
-	ingestion := provider.ProvideCardIngestionService(ds, nil)
+	ingestion := provider.ProvideCardIngestionService(ds, nil, provider.ProvideImageHost())
 	operation := ingestion.PreviewBackfill
 	if apply {
 		operation = ingestion.ApplyBackfill

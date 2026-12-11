@@ -63,6 +63,7 @@ type CardSourceResolution struct {
 }
 
 type CardSourceRecord struct {
+	AcceptedCard           *AdminCard                      `json:"acceptedCard,omitempty"`
 	RarityID               uuid.UUID                       `json:"-"`
 	ReviewVersion          string                          `json:"reviewVersion"`
 	Decision               string                          `json:"decision"`

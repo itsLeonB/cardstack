@@ -33,6 +33,117 @@ function renderReviews() {
   )
 }
 
+it("reopens a saved decision held by changed identity before resolving it", async () => {
+  const record = {
+    id: "changed-saved",
+    expansionSetId: "set-1",
+    source: "pokemon-asia",
+    upstreamId: "saved-asia",
+    number: "002",
+    name: "Changed observation",
+    cardId: "accepted",
+    acceptedExpansionSetId: "set-1",
+    acceptedNumber: "001",
+    decision: "same",
+    reason: "source-identity-changed",
+    work: "review",
+    reviewVersion: "changed-version",
+    candidates: [],
+  }
+  const decisions: string[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body))
+        expect(body.reviewVersion).toBe(record.reviewVersion)
+        decisions.push(body.decision)
+        if (body.decision === "reopen") {
+          record.decision = "pending"
+          record.reason = "review-pending"
+          record.reviewVersion = "reopened-version"
+        } else {
+          expect(body.decision).toBe("same")
+          expect(body.cardId).toBe("accepted")
+          record.decision = "same"
+          record.reason = ""
+          record.work = "final"
+        }
+        return json(record)
+      }
+      return json([record])
+    })
+  )
+  renderReviews()
+  fireEvent.change(await screen.findByLabelText("View"), {
+    target: { value: "saved" },
+  })
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reopen decision" })
+  )
+  await screen.findByRole("option", { name: "Saved decisions (0)" })
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "pending" },
+  })
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Confirm correction to accepted Card",
+    })
+  )
+  await screen.findByText("No pending Card Match Reviews match these filters.")
+  expect(decisions).toEqual(["reopen", "same"])
+})
+
+it("compares a changed source with the accepted Card even without candidates", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      json([
+        {
+          id: "changed",
+          expansionSetId: "set-1",
+          source: "pokemon-asia",
+          upstreamId: "asia-one",
+          number: "002",
+          name: "Changed observation",
+          imageUrl: "https://cards.test/new.webp",
+          cardId: "accepted",
+          acceptedExpansionSetId: "set-1",
+          acceptedNumber: "001",
+          reason: "source-identity-changed",
+          work: "review",
+          candidates: [],
+          acceptedCard: {
+            id: "accepted",
+            expansionSetId: "set-1",
+            localId: "001",
+            name: "Accepted printing",
+            imageUrl: "https://cards.test/accepted.webp",
+          },
+        },
+      ])
+    )
+  )
+  renderReviews()
+  const evidence = await screen.findByRole("region", {
+    name: "Accepted Card evidence",
+  })
+  expect(within(evidence).getByText("001: Accepted printing")).toBeTruthy()
+  expect(
+    within(evidence)
+      .getByRole("img", { name: "001: Accepted printing" })
+      .getAttribute("src")
+  ).toBe("https://cards.test/accepted.webp")
+  expect(
+    screen
+      .getByRole("img", { name: "Asia 002: Changed observation" })
+      .getAttribute("src")
+  ).toBe("https://cards.test/new.webp")
+  expect(
+    screen.getByRole("button", { name: "Confirm correction to accepted Card" })
+  ).toBeTruthy()
+})
+
 it.each(["same", "different"])(
   "reopens a saved %s decision without changing its Card link",
   async (decision) => {

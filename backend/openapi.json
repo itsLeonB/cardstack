@@ -1294,6 +1294,9 @@
       "CardSourceRecord": {
         "additionalProperties": false,
         "properties": {
+          "acceptedCard": {
+            "$ref": "#/components/schemas/AdminCard"
+          },
           "acceptedExpansionSetId": {
             "type": "string"
           },

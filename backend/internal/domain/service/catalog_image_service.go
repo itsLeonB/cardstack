@@ -36,6 +36,10 @@ func NewCatalogImageService(tx crud.Transactor, cards repository.CardRepository,
 	return &CatalogImageService{tx, cards, host, sources}
 }
 
+func (s *CatalogImageService) CountWithoutHostedImage(ctx context.Context) (int, error) {
+	return s.cards.CountWithoutHostedImage(ctx)
+}
+
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
 	_, err := s.Repair(ctx, dto.CatalogImagesRepair{})

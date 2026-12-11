@@ -39,10 +39,11 @@ type cardIngestionService struct {
 	reader     CardImageReader
 	embeddings crud.Repository[entity.CardEmbedding]
 	store      objectstore.ObjectStore
+	images     mapper.ImageHost
 }
 
-func NewCardIngestionService(transactor crud.Transactor, sets crud.Repository[entity.ExpansionSet], cards repository.CardRepository, sources repository.CardSourceRepository, reader CardImageReader, embeddings crud.Repository[entity.CardEmbedding], store objectstore.ObjectStore) CardIngestionService {
-	return &cardIngestionService{transactor: transactor, sets: sets, cards: cards, sources: sources, reader: reader, embeddings: embeddings, store: store}
+func NewCardIngestionService(transactor crud.Transactor, sets crud.Repository[entity.ExpansionSet], cards repository.CardRepository, sources repository.CardSourceRepository, reader CardImageReader, embeddings crud.Repository[entity.CardEmbedding], store objectstore.ObjectStore, images mapper.ImageHost) CardIngestionService {
+	return &cardIngestionService{transactor: transactor, sets: sets, cards: cards, sources: sources, reader: reader, embeddings: embeddings, store: store, images: images}
 }
 
 type sourceAssessment struct {
@@ -499,6 +500,10 @@ func (s *cardIngestionService) listSourceEvidence(ctx context.Context, req dto.C
 	out := ezutil.MapSlice(records, mapper.ToCardSourceRecord)
 	for i := range out {
 		out[i].ReviewVersion = version
+		if !req.Routine && records[i].Card != nil && !records[i].Card.IsZero() {
+			accepted := mapper.ToAdminCard(s.images, *records[i].Card)
+			out[i].AcceptedCard = &accepted
+		}
 	}
 	finalCards := map[uuid.UUID]bool{}
 	for _, record := range out {

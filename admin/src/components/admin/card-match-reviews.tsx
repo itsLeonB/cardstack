@@ -34,18 +34,11 @@ export function httpsURL(value?: string) {
 export function Evidence({
   evidence,
 }: {
-  evidence: Pick<
-    CardDuplicateCandidate,
-    | "source"
-    | "number"
-    | "name"
-    | "imageUrl"
-    | "referenceUrl"
-    | "upstreamId"
-    | "reason"
-  >
+  evidence: Pick<CardDuplicateCandidate, "number" | "name"> &
+    Partial<CardDuplicateCandidate>
 }) {
-  const label = `${sourceName(evidence.source)} ${evidence.number}: ${evidence.name}`
+  const label =
+    `${sourceName(evidence.source ?? "")} ${evidence.number}: ${evidence.name}`.trim()
   const image = httpsURL(evidence.imageUrl)
   const [failedImage, setFailedImage] = useState<string>()
   const reference = httpsURL(evidence.referenceUrl)
@@ -73,12 +66,20 @@ export function Evidence({
         <p>Image unavailable.</p>
       )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt>Source ID</dt>
-        <dd className="break-all">{evidence.upstreamId}</dd>
+        {evidence.upstreamId ? (
+          <>
+            <dt>Source ID</dt>
+            <dd className="break-all">{evidence.upstreamId}</dd>
+          </>
+        ) : null}
         <dt>Printed number</dt>
         <dd>{evidence.number}</dd>
-        <dt>Reason</dt>
-        <dd className="break-words">{evidence.reason}</dd>
+        {evidence.reason ? (
+          <>
+            <dt>Reason</dt>
+            <dd className="break-words">{evidence.reason}</dd>
+          </>
+        ) : null}
       </dl>
       {reference?.hostname === sourceHost ? (
         <a
@@ -87,7 +88,7 @@ export function Evidence({
           rel="noopener noreferrer"
           className="text-foreground underline"
         >
-          Source page: {sourceName(evidence.source)} {evidence.upstreamId}
+          Source page: {sourceName(evidence.source ?? "")} {evidence.upstreamId}
         </a>
       ) : null}
     </figure>
@@ -195,8 +196,7 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
     query.data?.filter(
       (record) =>
         (record.decision === "same" || record.decision === "different") &&
-        record.reason !== "card-merge-required" &&
-        record.work !== "review"
+        record.reason !== "card-merge-required"
     ) ?? []
   const allPending =
     query.data?.filter((record) => record.work === "review") ?? []
@@ -317,6 +317,29 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
                         <Evidence evidence={record} />
                       </div>
                       <div className="flex flex-col gap-4">
+                        {record.acceptedCard ? (
+                          <section
+                            aria-label="Accepted Card evidence"
+                            className="flex flex-col gap-3"
+                          >
+                            <h3>Accepted Card evidence</h3>
+                            <p>
+                              Current catalog Card, before applying this source
+                              observation.
+                            </p>
+                            <p>
+                              Expansion Set:{" "}
+                              {setName(record.acceptedCard.expansionSetId)}
+                            </p>
+                            <Evidence
+                              evidence={{
+                                number: record.acceptedCard.localId,
+                                name: record.acceptedCard.name,
+                                imageUrl: record.acceptedCard.imageUrl,
+                              }}
+                            />
+                          </section>
+                        ) : null}
                         <h3>Candidate evidence</h3>
                         {record.candidates?.length ? (
                           record.candidates.map((candidate, index) => (
@@ -427,9 +450,8 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
                       </div>
                     ) : (
                       <p>
-                        {record.reason === "metadata-unavailable"
-                          ? "Identity approved; source metadata needs a retry."
-                          : "A same-Card proposal needs a guarded Card Merge; it will not move source links."}
+                        Reopen the saved decision in Saved decisions before
+                        reviewing changed evidence.
                       </p>
                     )}
                     {resolution.isError &&

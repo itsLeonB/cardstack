@@ -9,6 +9,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
@@ -87,7 +88,7 @@ func TestCatalogIngestionCountsCardsApartFromSourceImageGaps(t *testing.T) {
 	})
 	base := crud.NewRepository[entity.Card](api.db)
 	sources := repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))
-	identity := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(base), sources, pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+	identity := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(base), sources, pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store, mapper.ImageHost{})
 	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(base), pokemonasia.NewIngester(api.db, api.store, 0), sources)
 	outcomes, err := service.NewCardIngestionRunService(identity, nil, images).RepairFirst(t.Context())
 	require.NoError(t, err)

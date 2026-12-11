@@ -117,7 +117,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 				outcomes.InvalidSourceImages++
 			}
 		}
-		missing, countErr := s.images.cards.CountWithoutHostedImage(ctx)
+		missing, countErr := s.images.CountWithoutHostedImage(ctx)
 		if countErr != nil {
 			err = errors.Join(err, countErr)
 			return
