@@ -17,7 +17,7 @@ func NewCardSourcesHandler(sources service.CardIngestionService) *CardSourcesHan
 }
 
 type cardSourcesInput struct {
-	ExpansionSetID uuid.UUID `query:"expansionSetId" required:"true"`
+	ExpansionSetID uuid.UUID `query:"expansionSetId" doc:"Omit to list source evidence across all current Expansion Sets."`
 }
 
 func (h *CardSourcesHandler) list(ctx context.Context, in cardSourcesInput) ([]dto.CardSourceRecord, error) {
@@ -39,5 +39,5 @@ func (h *CardSourcesHandler) resolve(ctx context.Context, in resolveCardSourceIn
 }
 
 func (h *CardSourcesHandler) Routes() []endpoint.Registrable {
-	return []endpoint.Registrable{endpoint.New(endpoint.Endpoint[resolveCardSourceInput, dto.CardSourceRecord]{OperationID: "resolve-admin-card-source-record", Method: http.MethodPost, Path: "/admin/card-source-records/{id}/resolve", Summary: "Resolve current source evidence as same Card, different Card or pending; existing Cards require a guarded Card Merge", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.resolve}), endpoint.New(endpoint.Endpoint[cardSourcesInput, []dto.CardSourceRecord]{OperationID: "list-admin-card-source-records", Method: http.MethodGet, Path: "/admin/card-source-records", Summary: "List linked and unresolved source identity evidence in an Expansion Set", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.list})}
+	return []endpoint.Registrable{endpoint.New(endpoint.Endpoint[resolveCardSourceInput, dto.CardSourceRecord]{OperationID: "resolve-admin-card-source-record", Method: http.MethodPost, Path: "/admin/card-source-records/{id}/resolve", Summary: "Resolve current source evidence as same Card, different Card or pending; existing Cards require a guarded Card Merge", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.resolve}), endpoint.New(endpoint.Endpoint[cardSourcesInput, []dto.CardSourceRecord]{OperationID: "list-admin-card-source-records", Method: http.MethodGet, Path: "/admin/card-source-records", Summary: "List linked and unresolved source identity evidence across all current Expansion Sets or one set", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.list})}
 }

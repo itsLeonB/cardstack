@@ -230,6 +230,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	warnings := run("/admin/catalog-runs")
 	warningView := catalogView(t, api, c.bearerHeader, warnings.Run.ID).Selected
 	assert.Equal(t, "success", warningView.State)
-	assert.Positive(t, warningView.Outcomes.MissingImages, "legacy Cards without source records still need missing-image warnings")
+	require.NotNil(t, warningView.Outcomes.CardsWithoutHostedImage)
+	assert.Positive(t, *warningView.Outcomes.CardsWithoutHostedImage, "legacy Cards without source records still need missing-image warnings")
 	assert.Empty(t, api.cardRow(t, missing.ID).ImageKey)
 }

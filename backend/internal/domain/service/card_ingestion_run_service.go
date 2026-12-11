@@ -8,7 +8,6 @@ import (
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
-	"github.com/google/uuid"
 	"github.com/itsLeonB/ungerr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
@@ -41,13 +40,11 @@ type cardDiscovery struct {
 	mu       sync.Mutex
 	pending  []dto.IngestCardRequest
 	outcomes map[string]string
-	sets     map[uuid.UUID]bool
 }
 
 func (d *cardDiscovery) Save(_ context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.sets[req.Card.ExpansionSetID] = true
 	d.pending = append(d.pending, req)
 	return dto.IngestCardResult{State: "deferred"}, nil
 }
@@ -70,9 +67,6 @@ func (d *cardDiscovery) ListSources(ctx context.Context, req dto.CardSourceListR
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if req.ExpansionSetID != uuid.Nil {
-		d.sets[req.ExpansionSetID] = true
-	}
 	for _, record := range records {
 		switch record.Work {
 		case "final":
@@ -93,7 +87,7 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 }
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
-	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}, sets: map[uuid.UUID]bool{}}
+	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
 	defer func() {
 		for _, outcome := range discovery.outcomes {
 			switch outcome {
@@ -107,26 +101,28 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 				outcomes.PendingReview++
 			}
 		}
-		seen := map[uuid.UUID]bool{}
-		for setID := range discovery.sets {
-			records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: setID, Routine: true})
-			if readErr != nil {
-				err = errors.Join(err, readErr)
-				return
+		records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{Routine: true})
+		if readErr != nil {
+			err = errors.Join(err, readErr)
+			return
+		}
+		for _, record := range records {
+			if record.Work == "hosting-only" {
+				outcomes.HostingOnly++
 			}
-			for _, record := range records {
-				if seen[record.ID] {
-					continue
-				}
-				seen[record.ID] = true
-				if record.Work == "hosting-only" {
-					outcomes.HostingOnly++
-				}
-				if record.ImageState == "missing" || record.ImageState == "invalid" {
-					outcomes.MissingImages++
-				}
+			switch record.ImageState {
+			case "missing":
+				outcomes.MissingSourceImages++
+			case "invalid":
+				outcomes.InvalidSourceImages++
 			}
 		}
+		missing, countErr := s.images.cards.CountWithoutHostedImage(ctx)
+		if countErr != nil {
+			err = errors.Join(err, countErr)
+			return
+		}
+		outcomes.CardsWithoutHostedImage = &missing
 	}()
 	var failures error
 	for _, source := range s.sources {
@@ -164,7 +160,6 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	// Resolve both sources before hosting so Asia wins and Collector remains a fallback.
 	imageRepairs, err := s.images.Repair(ctx, dto.CatalogImagesRepair{})
 	outcomes.ImageRepairs = imageRepairs.Repaired
-	outcomes.MissingImages = imageRepairs.MissingLegacy
 	if err != nil {
 		if !apperr.IsCatalogPartial(err) {
 			return outcomes, errors.Join(failures, err)
@@ -199,7 +194,6 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	if len(created) > 0 {
 		repaired, repairErr := s.images.Repair(ctx, dto.CatalogImagesRepair{Cards: created})
 		outcomes.ImageRepairs += repaired.Repaired
-		outcomes.MissingImages += repaired.MissingLegacy
 		if repairErr != nil {
 			if !apperr.IsCatalogPartial(repairErr) {
 				return outcomes, errors.Join(failures, repairErr)

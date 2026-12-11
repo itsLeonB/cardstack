@@ -9,6 +9,7 @@
 export interface CardDuplicateCandidate {
   cardId?: string;
   comparedImageVersion: string;
+  expansionSetId?: string;
   imageUrl: string;
   imageVersion: string;
   method: string;

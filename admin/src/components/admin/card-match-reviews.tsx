@@ -1,3 +1,7 @@
+import { useState } from "react"
+import { SELECT_CLASS } from "@/components/admin/form-shared"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { useListCatalogSeries } from "@/generated/endpoints/catalog/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import {
@@ -43,6 +47,7 @@ export function Evidence({
 }) {
   const label = `${sourceName(evidence.source)} ${evidence.number}: ${evidence.name}`
   const image = httpsURL(evidence.imageUrl)
+  const [failedImage, setFailedImage] = useState<string>()
   const reference = httpsURL(evidence.referenceUrl)
   const sourceHost =
     evidence.source === "pokemon-asia"
@@ -53,9 +58,10 @@ export function Evidence({
   return (
     <figure className="flex min-w-0 flex-col gap-2">
       <figcaption className="font-medium">{label}</figcaption>
-      {image ? (
+      {image && failedImage !== image.href ? (
         <img
           src={image.href}
+          onError={() => setFailedImage(image.href)}
           alt={label}
           width={240}
           height={336}
@@ -129,7 +135,21 @@ function DecisionHistory({ record }: { record: CardSourceRecord }) {
   )
 }
 
-export function CardMatchReviews({ setId }: { setId: string }) {
+export function CardMatchReviews({ setId }: { setId?: string }) {
+  const [expansionSet, setExpansionSet] = useState("")
+  const [reason, setReason] = useState("")
+  const [view, setView] = useState("pending")
+  const setsQuery = useListCatalogSeries({ query: { enabled: !setId } })
+  const browse =
+    setsQuery.data?.status === 200 ? setsQuery.data.data.data : undefined
+  const sets = [
+    ...(browse?.series ?? []).flatMap((series) => series.expansionSets ?? []),
+    ...(browse?.ungroupedExpansionSets ?? []),
+  ]
+  const setName = (id: string) => {
+    const set = sets.find((item) => item.id === id)
+    return set ? `${set.name} (${set.code})` : id
+  }
   const queryClient = useQueryClient()
   const resolution = useMutation({
     mutationFn: async ({
@@ -163,7 +183,7 @@ export function CardMatchReviews({ setId }: { setId: string }) {
     queryKey: ["card-source-records", setId],
     queryFn: async ({ signal }) => {
       const response = await listAdminCardSourceRecords(
-        { expansionSetId: setId },
+        setId ? { expansionSetId: setId } : undefined,
         { signal }
       )
       if (response.status !== 200)
@@ -175,32 +195,92 @@ export function CardMatchReviews({ setId }: { setId: string }) {
     query.data?.filter(
       (record) =>
         (record.decision === "same" || record.decision === "different") &&
-        record.reason !== "card-merge-required"
+        record.reason !== "card-merge-required" &&
+        record.work !== "review"
     ) ?? []
-  const pending =
-    query.data?.filter(
-      (record) =>
-        !saved.includes(record) &&
-        (record.reason ||
-          !record.cardId ||
-          (!record.decision &&
-            record.candidates?.some(
-              (candidate) =>
-                candidate.cardId && candidate.cardId !== record.cardId
-            )))
-    ) ?? []
-  const reviewCount = pending.filter(
-    (record) => record.work === "review"
-  ).length
+  const allPending =
+    query.data?.filter((record) => record.work === "review") ?? []
+  const matchesSet = (record: CardSourceRecord) =>
+    !expansionSet || record.expansionSetId === expansionSet
+  const pending = allPending.filter(
+    (record) => matchesSet(record) && (!reason || record.reason === reason)
+  )
+  const decisions = saved.filter(matchesSet)
+  const reasons = [
+    ...new Set(
+      [reason, ...allPending.map((record) => record.reason)].filter(Boolean)
+    ),
+  ].sort()
 
   return (
     <section aria-label="Card Match Reviews" className="flex flex-col gap-4">
-      <h3 className="text-lg font-medium">Card Match Reviews</h3>
+      <h2 className="text-lg font-medium">Card Match Reviews</h2>
       <p>
         Confirm a link, create a distinct Card, or leave the source pending.
         Existing Cards need a guarded Card Merge; this action never moves
         holdings.
       </p>
+      <FieldGroup className="sm:flex-row">
+        {!setId ? (
+          <Field>
+            <FieldLabel htmlFor="review-expansion-set">
+              Expansion Set
+            </FieldLabel>
+            <select
+              id="review-expansion-set"
+              className={SELECT_CLASS}
+              value={expansionSet}
+              onChange={(event) => setExpansionSet(event.target.value)}
+            >
+              <option value="">All Expansion Sets</option>
+              {sets.map((set) => (
+                <option key={set.id} value={set.id}>
+                  {set.name} ({set.code})
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        <Field>
+          <FieldLabel htmlFor="review-reason">Hold reason</FieldLabel>
+          <select
+            id="review-reason"
+            disabled={view === "saved"}
+            className={SELECT_CLASS}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          >
+            <option value="">All hold reasons</option>
+            {reasons.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="review-view">View</FieldLabel>
+          <select
+            id="review-view"
+            className={SELECT_CLASS}
+            value={view}
+            onChange={(event) => setView(event.target.value)}
+          >
+            <option value="pending">Pending reviews ({pending.length})</option>
+            <option value="saved">Saved decisions ({decisions.length})</option>
+          </select>
+        </Field>
+      </FieldGroup>
+      {!setId &&
+      (setsQuery.isError ||
+        (setsQuery.data && setsQuery.data.status !== 200)) ? (
+        <div role="alert">
+          Could not load Expansion Set names.{" "}
+          <Button variant="outline" onClick={() => void setsQuery.refetch()}>
+            Retry Expansion Sets
+          </Button>
+        </div>
+      ) : null}
       {resolution.isSuccess ? <p role="status">Decision saved.</p> : null}
       {query.isPending ? (
         <p role="status">Loading Card Match Reviews...</p>
@@ -209,153 +289,165 @@ export function CardMatchReviews({ setId }: { setId: string }) {
       ) : (
         <>
           <p role="status">
-            {pending.length} pending records: {reviewCount} for review,{" "}
-            {pending.length - reviewCount} awaiting retry.
+            {pending.length} pending reviews remaining ({allPending.length}{" "}
+            across all sets in this queue).
           </p>
-          {pending.length === 0 ? (
-            <p>No pending source records in this set.</p>
-          ) : (
-            <ul className="flex flex-col gap-6">
-              {pending.map((record) => (
-                <li
-                  key={record.id}
-                  className="flex flex-col gap-4 rounded-lg border p-4"
-                >
-                  <p className="font-medium">
-                    {record.work === "review"
-                      ? "Awaiting Admin review"
-                      : "Awaiting comparison or metadata retry"}
-                  </p>
-                  {record.cardId ? (
-                    <p>
-                      Accepted Card: {record.cardId}; set:{" "}
-                      {record.acceptedExpansionSetId}; number:{" "}
-                      {record.acceptedNumber}.
-                    </p>
-                  ) : null}
-                  <div className="grid gap-6 sm:grid-cols-2">
-                    <Evidence evidence={record} />
-                    <div className="flex flex-col gap-4">
-                      {record.candidates?.length ? (
-                        record.candidates.map((candidate, index) => (
-                          <div
-                            key={`${candidate.source}-${candidate.upstreamId}-${index}`}
-                            className="flex flex-col gap-3"
-                          >
-                            <Evidence evidence={candidate} />
-                            {candidate.cardId &&
-                            candidate.cardId !== record.cardId &&
-                            record.reason !== "card-merge-required" &&
-                            (!record.cardId ||
-                              !record.decision ||
-                              record.decision === "pending") ? (
-                              <Button
-                                type="button"
-                                disabled={
-                                  resolution.isPending || query.isFetching
-                                }
-                                onClick={() =>
-                                  resolution.mutate({
-                                    record,
-                                    decision: "same",
-                                    cardId: candidate.cardId,
-                                  })
-                                }
-                              >
-                                Confirm same Card
-                              </Button>
-                            ) : !candidate.cardId ? (
+          {view === "pending" &&
+            (pending.length === 0 ? (
+              <p>No pending Card Match Reviews match these filters.</p>
+            ) : (
+              <ul className="flex flex-col gap-6">
+                {pending.map((record) => (
+                  <li
+                    key={record.id}
+                    className="flex flex-col gap-4 rounded-lg border p-4"
+                  >
+                    <p className="font-medium">Awaiting Admin review</p>
+                    {record.cardId ? (
+                      <p>
+                        Accepted Card: {record.cardId}; set:{" "}
+                        {record.acceptedExpansionSetId}; number:{" "}
+                        {record.acceptedNumber}.
+                      </p>
+                    ) : null}
+                    <p>Expansion Set: {setName(record.expansionSetId)}</p>
+                    <div className="grid gap-6 sm:grid-cols-2">
+                      <div className="flex flex-col gap-3">
+                        <h3>Source evidence</h3>
+                        <Evidence evidence={record} />
+                      </div>
+                      <div className="flex flex-col gap-4">
+                        <h3>Candidate evidence</h3>
+                        {record.candidates?.length ? (
+                          record.candidates.map((candidate, index) => (
+                            <div
+                              key={`${candidate.source}-${candidate.upstreamId}-${index}`}
+                              className="flex flex-col gap-3"
+                            >
                               <p>
-                                Resolve this candidate as a distinct Card first
-                                if it is the match.
+                                Expansion Set:{" "}
+                                {candidate.expansionSetId
+                                  ? setName(candidate.expansionSetId)
+                                  : "Not recorded"}
                               </p>
-                            ) : null}
-                          </div>
-                        ))
-                      ) : (
-                        <p>No likely candidate evidence is available yet.</p>
-                      )}
+                              <Evidence evidence={candidate} />
+                              {candidate.cardId &&
+                              candidate.cardId !== record.cardId &&
+                              record.reason !== "card-merge-required" &&
+                              (!record.cardId ||
+                                !record.decision ||
+                                record.decision === "pending") ? (
+                                <Button
+                                  type="button"
+                                  disabled={
+                                    resolution.isPending || query.isFetching
+                                  }
+                                  onClick={() =>
+                                    resolution.mutate({
+                                      record,
+                                      decision: "same",
+                                      cardId: candidate.cardId,
+                                    })
+                                  }
+                                >
+                                  Confirm same Card
+                                </Button>
+                              ) : !candidate.cardId ? (
+                                <p>
+                                  Resolve this candidate as a distinct Card
+                                  first if it is the match.
+                                </p>
+                              ) : null}
+                            </div>
+                          ))
+                        ) : (
+                          <p>No likely candidate evidence is available yet.</p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <DecisionHistory record={record} />
-                  {record.reason === "card-merge-required" ? (
-                    <div className="flex flex-col gap-2">
-                      <p role="status">
-                        Card Merge required. Both Cards and their holdings stay
-                        unchanged.
-                      </p>
-                      <p className="break-all">
-                        Merge pair: {record.cardId} and {record.decisionCardId}.
-                      </p>
-                      <a
-                        href="/cards#merge-card-heading"
-                        className="text-foreground underline"
-                      >
-                        Open Card merge
-                      </a>
-                    </div>
-                  ) : !record.cardId ||
-                    record.decision === "pending" ||
-                    (!record.decision && record.work === "review") ? (
-                    <div className="flex flex-wrap gap-3">
-                      {record.cardId &&
-                      record.acceptedExpansionSetId ===
-                        record.expansionSetId ? (
+                    <DecisionHistory record={record} />
+                    {record.reason === "card-merge-required" ? (
+                      <div className="flex flex-col gap-2">
+                        <p role="status">
+                          Card Merge required. Both Cards and their holdings
+                          stay unchanged.
+                        </p>
+                        <p className="break-all">
+                          Merge pair: {record.cardId} and{" "}
+                          {record.decisionCardId}.
+                        </p>
+                        <a
+                          href="/cards#merge-card-heading"
+                          className="text-foreground underline"
+                        >
+                          Open Card merge
+                        </a>
+                      </div>
+                    ) : !record.cardId ||
+                      record.decision === "pending" ||
+                      (!record.decision && record.work === "review") ? (
+                      <div className="flex flex-wrap gap-3">
+                        {record.cardId &&
+                        record.acceptedExpansionSetId ===
+                          record.expansionSetId ? (
+                          <Button
+                            type="button"
+                            disabled={resolution.isPending || query.isFetching}
+                            onClick={() =>
+                              resolution.mutate({
+                                record,
+                                decision: "same",
+                                cardId: record.cardId,
+                              })
+                            }
+                          >
+                            Confirm correction to accepted Card
+                          </Button>
+                        ) : null}
                         <Button
                           type="button"
+                          variant="outline"
                           disabled={resolution.isPending || query.isFetching}
                           onClick={() =>
-                            resolution.mutate({
-                              record,
-                              decision: "same",
-                              cardId: record.cardId,
-                            })
+                            resolution.mutate({ record, decision: "different" })
                           }
                         >
-                          Confirm correction to accepted Card
+                          Create a different Card
                         </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={resolution.isPending || query.isFetching}
-                        onClick={() =>
-                          resolution.mutate({ record, decision: "different" })
-                        }
-                      >
-                        Create a different Card
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={resolution.isPending || query.isFetching}
-                        onClick={() =>
-                          resolution.mutate({ record, decision: "pending" })
-                        }
-                      >
-                        Leave pending
-                      </Button>
-                    </div>
-                  ) : (
-                    <p>
-                      {record.reason === "metadata-unavailable"
-                        ? "Identity approved; source metadata needs a retry."
-                        : "A same-Card proposal needs a guarded Card Merge; it will not move source links."}
-                    </p>
-                  )}
-                  {resolution.isError &&
-                  resolution.variables.record.id === record.id ? (
-                    <p role="alert">{resolution.error.message}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          {saved.length ? (
-            <details>
-              <summary>Saved decisions ({saved.length})</summary>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={resolution.isPending || query.isFetching}
+                          onClick={() =>
+                            resolution.mutate({ record, decision: "pending" })
+                          }
+                        >
+                          Leave pending
+                        </Button>
+                      </div>
+                    ) : (
+                      <p>
+                        {record.reason === "metadata-unavailable"
+                          ? "Identity approved; source metadata needs a retry."
+                          : "A same-Card proposal needs a guarded Card Merge; it will not move source links."}
+                      </p>
+                    )}
+                    {resolution.isError &&
+                    resolution.variables.record.id === record.id ? (
+                      <p role="alert">{resolution.error.message}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ))}
+          {view === "saved" ? (
+            <section aria-label="Saved decisions">
+              <h3>Saved decisions ({decisions.length})</h3>
+              {decisions.length === 0 ? (
+                <p>No saved decisions match these filters.</p>
+              ) : null}
               <ul className="flex flex-col gap-6">
-                {saved.map((record) => (
+                {decisions.map((record) => (
                   <li
                     key={record.id}
                     className="flex flex-col gap-4 rounded-lg border p-4"
@@ -367,6 +459,7 @@ export function CardMatchReviews({ setId }: { setId: string }) {
                         : "different Card"}
                       .
                     </p>
+                    <p>Expansion Set: {setName(record.expansionSetId)}</p>
                     <Evidence evidence={record} />
                     <DecisionHistory record={record} />
                     <p>
@@ -390,7 +483,7 @@ export function CardMatchReviews({ setId }: { setId: string }) {
                   </li>
                 ))}
               </ul>
-            </details>
+            </section>
           ) : null}
         </>
       )}

@@ -364,6 +364,26 @@ func sourceCardTarget(set entity.ExpansionSet, cards []entity.Card, req dto.Inge
 }
 
 func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSourceListRequest) ([]dto.CardSourceRecord, error) {
+	if req.ExpansionSetID == uuid.Nil && req.Source == "" {
+		sets, err := s.sets.FindAll(ctx, crud.Specification[entity.ExpansionSet]{})
+		if err != nil {
+			return nil, err
+		}
+		out := []dto.CardSourceRecord{}
+		for _, set := range sets {
+			records, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID, Routine: req.Routine})
+			if err != nil {
+				return nil, err
+			}
+			for _, record := range records {
+				// Moved observations also appear with their accepted Card; list each only in its current set.
+				if record.ExpansionSetID == set.ID {
+					out = append(out, record)
+				}
+			}
+		}
+		return out, nil
+	}
 	records, err := s.listSourceEvidence(ctx, req)
 	if err != nil {
 		return nil, err
@@ -434,6 +454,42 @@ func (s *cardIngestionService) listSourceEvidence(ctx context.Context, req dto.C
 		cards, err := s.cards.FindAll(ctx, crud.Specification[entity.Card]{Model: entity.Card{ExpansionSetID: req.ExpansionSetID}})
 		if err != nil {
 			return nil, err
+		}
+		cardSets := map[uuid.UUID]uuid.UUID{}
+		for _, card := range cards {
+			cardSets[card.ID] = card.ExpansionSetID
+		}
+		for _, record := range records {
+			if record.Card != nil {
+				cardSets[record.Card.ID] = record.Card.ExpansionSetID
+			}
+		}
+		for i := range records {
+			for j := range records[i].Candidates {
+				candidate := &records[i].Candidates[j]
+				if candidate.CardID != nil {
+					setID, found := cardSets[*candidate.CardID]
+					if !found {
+						card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *candidate.CardID}}})
+						if err != nil {
+							return nil, err
+						}
+						setID = card.ExpansionSetID
+						cardSets[*candidate.CardID] = setID
+					}
+					if setID != uuid.Nil {
+						candidate.ExpansionSetID = &setID
+					}
+				} else if candidate.SourceRecordID != nil {
+					for _, source := range records {
+						if source.ID == *candidate.SourceRecordID {
+							setID := source.ExpansionSetID
+							candidate.ExpansionSetID = &setID
+							break
+						}
+					}
+				}
+			}
 		}
 		version, err = sourceReviewVersion(records, cards)
 		if err != nil {

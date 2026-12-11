@@ -86,12 +86,20 @@ function CatalogWorkflowPage() {
         title="Catalog workflow"
         description="Run ingestion, image hosting, and image embeddings in order. Accepted work continues when you close this page."
         actions={
-          <Button
-            disabled={query.isError || !view || Boolean(view.active) || busy}
-            onClick={() => start.mutate()}
-          >
-            {start.isPending ? "Starting…" : "Start"}
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              render={<Link to="/card-match-reviews" />}
+            >
+              Review Card Matches
+            </Button>
+            <Button
+              disabled={query.isError || !view || Boolean(view.active) || busy}
+              onClick={() => start.mutate()}
+            >
+              {start.isPending ? "Starting…" : "Start"}
+            </Button>
+          </>
         }
       />
       <p>
@@ -133,7 +141,11 @@ function CatalogWorkflowPage() {
           </Link>
           <p role="status">
             {selected.state.replaceAll("-", " ")}
-            {selected.state === "success" && selected.outcomes.missingImages > 0
+            {selected.state === "success" &&
+            ((selected.outcomes.cardsWithoutHostedImage ??
+              selected.outcomes.missingImages) > 0 ||
+              selected.outcomes.missingSourceImages > 0 ||
+              selected.outcomes.invalidSourceImages > 0)
               ? " with warnings"
               : ""}{" "}
             · {steps.get(selected.step) ?? selected.step}
@@ -144,7 +156,28 @@ function CatalogWorkflowPage() {
             className="flex flex-col gap-2"
           >
             <h2>Latest ingestion attempt</h2>
-            <p>Missing source images: {selected.outcomes.missingImages}</p>
+            {selected.outcomes.cardsWithoutHostedImage !== undefined ? (
+              <>
+                <p>
+                  Cards without a usable hosted image:{" "}
+                  {selected.outcomes.cardsWithoutHostedImage}
+                </p>
+                <p>
+                  Source records with missing images:{" "}
+                  {selected.outcomes.missingSourceImages}
+                </p>
+                <p>
+                  Source records with invalid images:{" "}
+                  {selected.outcomes.invalidSourceImages}
+                </p>
+              </>
+            ) : (
+              <p>
+                Legacy image-gap count: {selected.outcomes.missingImages}. This
+                saved run mixed source records and Cards; its Card count is not
+                available.
+              </p>
+            )}
             <p>Hosting only: {selected.outcomes.hostingOnly}</p>
             <p>Retryable error groups: {selected.outcomes.retryableErrors}</p>
             <p>Image repairs: {selected.outcomes.imageRepairs}</p>
@@ -158,9 +191,11 @@ function CatalogWorkflowPage() {
               count failed source, image, or embedding operations; they are not
               a count of failed Cards.
             </p>
-            <Link to="/expansion-sets" className="text-foreground underline">
-              Open Expansion Sets for Card Match Reviews
-            </Link>
+            <p>
+              A source-image gap does not mean a Card lacks a hosted image. A
+              working image from either source keeps the Card out of the
+              missing-Card count.
+            </p>
           </section>
           {selected.state !== "success" && (
             <>
