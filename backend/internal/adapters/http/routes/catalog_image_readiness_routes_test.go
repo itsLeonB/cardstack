@@ -63,7 +63,7 @@ func readinessRecords(t *testing.T, api testAPI, c adminCatalog) []map[string]an
 func TestCatalogImageReadinessKeepsFallbackUntilAsiaHostingSucceeds(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Collector", Category: "Pokémon", SourceImageURL: "https://static.tcgcollector.com/collector.png"}
 	saved, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "collector-1", Number: "001"}})
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestCatalogImageReadinessKeepsFallbackUntilAsiaHostingSucceeds(t *testing.T
 		_, writeErr := w.Write(collectorBody)
 		assert.NoError(t, writeErr)
 	})
-	host := pokemonasia.NewIngester(api.db, api.store)
+	host := pokemonasia.NewIngester(api.db, api.store, 0)
 	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	// Source-limited ingestion must not gain Collector access from the shared image policy.
 	_, err = service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))).Refresh(t.Context(), dto.CardImageRefresh{CardID: saved.Card.ID, Source: entity.SourcePokemonAsia})
@@ -174,7 +174,7 @@ func TestCatalogImageReadinessRejectsUnprovenAsiaImages(t *testing.T) {
 			c := api.seedAdminCatalog(t)
 			card := seedCatalogCard(t, api, c, "001", "cards/legacy-hosted")
 			require.NoError(t, api.db.Model(&card).Update("source_image_url", tc.url).Error)
-			ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+			ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 			card.SourceImageURL = tc.url
 			_, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "asia-1", Number: "001"}})
 			require.NoError(t, err)
@@ -183,7 +183,7 @@ func TestCatalogImageReadinessRejectsUnprovenAsiaImages(t *testing.T) {
 				_, writeErr := w.Write(tc.body)
 				assert.NoError(t, writeErr)
 			})
-			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
+			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store, 0), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 			err = images.Refresh(t.Context())
 			if tc.state == "fetch-failed" {
 				require.Error(t, err)
@@ -206,7 +206,7 @@ func TestCatalogLinkedImageWorkPreservesConcurrentAdminUpload(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			api := catalogTestAPI(t)
 			c := api.seedAdminCatalog(t)
-			ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+			ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 			result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Asia", Category: "Pokémon", SourceImageURL: "https://asia.pokemon-card.com/image.png"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "asia-1", Number: "001"}})
 			require.NoError(t, err)
 			body := readinessPNG(t, 90)
@@ -226,7 +226,7 @@ func TestCatalogLinkedImageWorkPreservesConcurrentAdminUpload(t *testing.T) {
 			if stage == "PUT" {
 				api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).RunAndReturn(func(context.Context, string, string, []byte) error { close(entered); <-release; return nil }).Once()
 			}
-			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
+			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), pokemonasia.NewIngester(api.db, api.store, 0), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 			done := make(chan error, 1)
 			go func() { done <- images.Refresh(t.Context()) }()
 			select {

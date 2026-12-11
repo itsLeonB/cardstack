@@ -90,7 +90,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	oldClient := http.DefaultClient
 	http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
 	t.Cleanup(func() { http.DefaultClient = oldClient })
-	steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, tcgcollector.NewDirSource(dir))
+	steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, tcgcollector.NewDirSource(dir), 0)
 	require.NoError(t, err)
 	var selected []catalogrunner.Step
 	for _, step := range steps {
@@ -135,7 +135,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	// Legacy keys are not receipts. Retryable records and review-only records can have no Card.
 	legacy := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Legacy", Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, ImageKey: "legacy-key", Raw: "legacy raw"}
 	require.NoError(t, api.db.Create(&legacy).Error)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
 	for _, item := range []struct {
 		id, number string
 		review     bool
@@ -174,7 +174,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	collector, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: confirmed, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "1", Number: "005/100", ReferenceURL: "https://www.tcgcollector.com/cards/1/fixture"}})
 	require.NoError(t, err)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", body).Return(assert.AnError).Once()
-	imageService := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
+	imageService := service.NewCardImageService(crud.NewTransactor(api.db), crud.NewRepository[entity.Card](api.db), pokemonasia.NewIngester(api.db, api.store, 0), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
 	_, err = imageService.Refresh(t.Context(), dto.CardImageRefresh{CardID: collector.Card.ID})
 	require.Error(t, err)
 	// The saved valid observation, not a changed listing or a cached detail page, owns the upload retry.

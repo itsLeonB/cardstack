@@ -57,7 +57,7 @@ func transferDB(t *testing.T) (*gorm.DB, *atomic.Int64) {
 
 func TestAsiaSaveCardTransferDoesNotIncludeUnrelatedSourcePages(t *testing.T) {
 	db, received := transferDB(t)
-	in := NewIngester(db, nil)
+	in := NewIngester(db, nil, 0)
 	ctx := t.Context()
 	game, err := in.upsertGame(ctx)
 	require.NoError(t, err)

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
@@ -200,7 +201,9 @@ func (in *Ingester) hostCardImage(ctx context.Context, card entity.Card, expansi
 }
 
 // NewCardImageReader uses the same host allowlists and placeholder checks as hosting.
-func NewCardImageReader() service.CardImageReader { return newClient() }
+func NewCardImageReader(requestInterval time.Duration) service.CardImageReader {
+	return newClient(requestInterval)
+}
 
 func (in *Ingester) FetchCardImage(ctx context.Context, card entity.Card) (dto.SourceCardImage, error) {
 	return in.client.FetchCardImage(ctx, card)

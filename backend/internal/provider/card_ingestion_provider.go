@@ -10,5 +10,5 @@ import (
 )
 
 func ProvideCardIngestionService(ds *DataSources, store objectstore.ObjectStore) service.CardIngestionService {
-	return service.NewCardIngestionService(crud.NewTransactor(ds.Gorm), crud.NewRepository[entity.ExpansionSet](ds.Gorm), repository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](ds.Gorm)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](ds.Gorm), store)
+	return service.NewCardIngestionService(crud.NewTransactor(ds.Gorm), crud.NewRepository[entity.ExpansionSet](ds.Gorm), repository.NewCardRepository(crud.NewRepository[entity.Card](ds.Gorm)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](ds.Gorm)), pokemonasia.NewCardImageReader(pokemonasia.DefaultRequestInterval), crud.NewRepository[entity.CardEmbedding](ds.Gorm), store)
 }

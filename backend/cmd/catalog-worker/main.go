@@ -13,6 +13,7 @@ import (
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/imagetool"
 
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/objectstore"
@@ -97,7 +98,7 @@ func run() error {
 			logger.Errorf("closing catalog database: %v", err)
 		}
 	}()
-	steps, err := catalogrunner.Operations(ctx, db, objectstore.NewR2Store(config.Global.R2), pages)
+	steps, err := catalogrunner.Operations(ctx, db, objectstore.NewR2Store(config.Global.R2), pages, pokemonasia.DefaultRequestInterval)
 	if err != nil {
 		return err
 	}

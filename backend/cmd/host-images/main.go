@@ -38,7 +38,7 @@ func main() {
 	}
 	defer cleanup()
 
-	ingester := pokemonasia.NewIngester(providers.Gorm, objectstore.NewR2Store(config.Global.R2))
+	ingester := pokemonasia.NewIngester(providers.Gorm, objectstore.NewR2Store(config.Global.R2), pokemonasia.DefaultRequestInterval)
 	summary, err := ingester.HostMissingImages(context.Background(), *set)
 	if err != nil {
 		logger.Error(err)

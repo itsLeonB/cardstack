@@ -49,7 +49,7 @@ type Ingester struct {
 
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore, pages PageSource) *Ingester {
 	return &Ingester{
-		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(), crud.NewRepository[entity.CardEmbedding](db), store),
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(pokemonasia.DefaultRequestInterval), crud.NewRepository[entity.CardEmbedding](db), store),
 		games:      crud.NewRepository[entity.Game](db),
 		sets:       repository.NewExpansionSetRepository(crud.NewRepository[entity.ExpansionSet](db)),
 		cards:      repository.NewCardRepository(crud.NewRepository[entity.Card](db)),

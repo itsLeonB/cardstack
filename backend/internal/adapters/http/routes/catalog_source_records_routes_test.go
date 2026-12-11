@@ -189,7 +189,7 @@ func TestCatalogSourcesShareSafeIdentitiesAndHoldUnprovenOnes(t *testing.T) {
 				require.NoError(t, api.db.Create(&target).Error)
 			}
 			asiaFixtureClient(t, map[string]string{"101": tc.number})
-			asia := pokemonasia.NewIngester(api.db, nil)
+			asia := pokemonasia.NewIngester(api.db, nil, 0)
 			worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: "ingest-asia", Run: func(ctx context.Context) error {
 				summary, err := asia.Run(ctx, "", "AS4D")
 				if err != nil {
@@ -371,7 +371,7 @@ func TestCatalogAsiaHoldsAllReusedNumbersBeforeCreatingCards(t *testing.T) {
 	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: "reused-test"})
 	c := api.seedAdminCatalog(t)
 	asiaFixtureClient(t, map[string]string{"101": "389", "102": "389", "103": "390"})
-	asia := pokemonasia.NewIngester(api.db, nil)
+	asia := pokemonasia.NewIngester(api.db, nil, 0)
 	worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: "ingest-asia", Run: func(ctx context.Context) error {
 		summary, err := asia.Run(ctx, "", "AS4D")
 		if err != nil {

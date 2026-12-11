@@ -65,7 +65,7 @@ func main() {
 	if config.Global.Configured() {
 		store = objectstore.NewR2Store(config.Global.R2)
 	}
-	ingester := pokemonasia.NewIngester(providers.Gorm, store)
+	ingester := pokemonasia.NewIngester(providers.Gorm, store, pokemonasia.DefaultRequestInterval)
 
 	if *cleanupStaleRarities {
 		results, err := ingester.CleanupStaleRarities(ctx)
