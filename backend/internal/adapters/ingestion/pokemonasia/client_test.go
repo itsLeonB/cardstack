@@ -126,7 +126,10 @@ func TestClient_Get_FailureDiagnostics(t *testing.T) {
 				assert.Empty(t, logs.String())
 				return
 			}
-			require.EqualError(t, err, "unexpected status 403 for /card-search/detail/20007/")
+			require.ErrorContains(t, err, "unexpected status 403 for /card-search/detail/20007/")
+			require.Empty(t, logs.String(), "the client must return diagnostics without logging the failure")
+			ingester := &Ingester{}
+			ingester.recordFailure(IngestFailure{CardID: "20007", Stage: "fetching card detail", Err: err})
 			var output struct {
 				Message string `json:"message"`
 			}
