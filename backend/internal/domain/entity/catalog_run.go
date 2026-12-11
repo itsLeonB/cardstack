@@ -6,14 +6,18 @@ import (
 )
 
 type CatalogIngestionOutcomes struct {
-	MissingImages     int `json:"missingImages"`
-	HostingOnly       int `json:"hostingOnly"`
-	RetryableErrors   int `json:"retryableErrors"`
-	ImageRepairs      int `json:"imageRepairs"`
-	MetadataTakeovers int `json:"metadataTakeovers"`
-	NewCards          int `json:"newCards"`
-	Skipped           int `json:"skipped"`
-	PendingReview     int `json:"pendingReview"`
+	// MissingImages retains the mixed source-record/legacy-Card count from old runs.
+	MissingImages           int  `json:"missingImages"`
+	CardsWithoutHostedImage *int `json:"cardsWithoutHostedImage,omitempty"`
+	MissingSourceImages     int  `json:"missingSourceImages"`
+	InvalidSourceImages     int  `json:"invalidSourceImages"`
+	HostingOnly             int  `json:"hostingOnly"`
+	RetryableErrors         int  `json:"retryableErrors"`
+	ImageRepairs            int  `json:"imageRepairs"`
+	MetadataTakeovers       int  `json:"metadataTakeovers"`
+	NewCards                int  `json:"newCards"`
+	Skipped                 int  `json:"skipped"`
+	PendingReview           int  `json:"pendingReview"`
 }
 
 // CatalogRun keeps the next operation, its last safe failure and ingestion outcomes.

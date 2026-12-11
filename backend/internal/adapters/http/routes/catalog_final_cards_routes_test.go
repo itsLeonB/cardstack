@@ -18,6 +18,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
@@ -135,7 +136,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	// Legacy keys are not receipts. Retryable records and review-only records can have no Card.
 	legacy := entity.Card{ExpansionSetID: set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Legacy", Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, ImageKey: "legacy-key", Raw: "legacy raw"}
 	require.NoError(t, api.db.Create(&legacy).Error)
-	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+	ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store, mapper.ImageHost{})
 	for _, item := range []struct {
 		id, number string
 		review     bool
@@ -230,6 +231,7 @@ func TestCatalogWorkerSkipsFinalAndRetriesHostingWithoutDetails(t *testing.T) {
 	warnings := run("/admin/catalog-runs")
 	warningView := catalogView(t, api, c.bearerHeader, warnings.Run.ID).Selected
 	assert.Equal(t, "success", warningView.State)
-	assert.Positive(t, warningView.Outcomes.MissingImages, "legacy Cards without source records still need missing-image warnings")
+	require.NotNil(t, warningView.Outcomes.CardsWithoutHostedImage)
+	assert.Positive(t, *warningView.Outcomes.CardsWithoutHostedImage, "legacy Cards without source records still need missing-image warnings")
 	assert.Empty(t, api.cardRow(t, missing.ID).ImageKey)
 }

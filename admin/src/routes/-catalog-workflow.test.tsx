@@ -30,6 +30,8 @@ const run = {
   error: "",
   outcomes: {
     missingImages: 0,
+    missingSourceImages: 0,
+    invalidSourceImages: 0,
     hostingOnly: 0,
     retryableErrors: 0,
     imageRepairs: 0,
@@ -98,6 +100,187 @@ function renderAdminAt(path: string) {
   return router
 }
 
+it("keeps old saved image counts distinct from the new Card count", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "success",
+      outcomes: { ...run.outcomes, missingImages: 7 },
+    },
+  }
+  renderAdminAt(`/catalog-workflow?run=${runID}`)
+  expect(await screen.findByText(/Legacy image-gap count: 7/)).toBeTruthy()
+  expect(screen.queryByText(/Cards without a usable hosted image:/)).toBeNull()
+})
+
+it("opens the global identity queue, filters evidence, saves and reopens a decision", async () => {
+  const records = [
+    {
+      id: "asia-one",
+      expansionSetId: "set-one",
+      source: "pokemon-asia",
+      upstreamId: "1",
+      number: "001",
+      name: "First Card",
+      work: "review",
+      reason: "number-reused-by-source",
+      reviewVersion: "one",
+      decision: "",
+      candidates: [],
+    },
+    {
+      id: "asia-two",
+      expansionSetId: "set-two",
+      source: "pokemon-asia",
+      upstreamId: "2",
+      number: "DAR",
+      name: "Held energy",
+      work: "review",
+      reason: "likely-image-match",
+      reviewVersion: "two",
+      decision: "",
+      imageUrl: "https://asia.pokemon-card.com/energy.png",
+      referenceUrl: "https://asia.pokemon-card.com/id/card-search/detail/2/",
+      candidates: [
+        {
+          cardId: "existing",
+          source: "tcgcollector",
+          upstreamId: "22",
+          number: "100",
+          name: "Candidate energy",
+          imageUrl: "https://static.tcgcollector.com/energy.png",
+          referenceUrl: "https://www.tcgcollector.com/cards/22/energy",
+          reason: "similar-image",
+        },
+      ],
+    },
+    {
+      id: "retry",
+      expansionSetId: "set-two",
+      source: "pokemon-asia",
+      upstreamId: "3",
+      number: "003",
+      name: "Retry only",
+      work: "unfinished",
+      reason: "comparison-image-unavailable",
+      reviewVersion: "retry",
+      decision: "",
+      candidates: [],
+    },
+    {
+      id: "metadata",
+      expansionSetId: "set-one",
+      source: "pokemon-asia",
+      upstreamId: "4",
+      number: "004",
+      name: "Metadata only",
+      work: "unfinished",
+      reason: "metadata-unavailable",
+      reviewVersion: "metadata",
+      decision: "",
+      candidates: [],
+    },
+  ]
+  const originalFetch = globalThis.fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://localhost")
+      if (url.pathname === "/catalog/series")
+        return Response.json({
+          data: {
+            series: [
+              {
+                id: "series",
+                expansionSets: [
+                  { id: "set-one", code: "ONE", name: "First Set" },
+                ],
+              },
+            ],
+            ungroupedExpansionSets: [
+              { id: "set-two", code: "TWO", name: "Second Set" },
+            ],
+          },
+        })
+      if (url.pathname === "/admin/card-source-records") {
+        expect(url.searchParams.has("expansionSetId")).toBe(false)
+        return Response.json({ data: records })
+      }
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body))
+        expect(body).toEqual(
+          body.decision === "reopen"
+            ? {
+                expansionSetId: "set-two",
+                reviewVersion: "two",
+                decision: "reopen",
+              }
+            : {
+                expansionSetId: "set-two",
+                reviewVersion: "two",
+                decision: "same",
+                cardId: "existing",
+              }
+        )
+        const record = records[1]
+        record.decision = body.decision === "reopen" ? "pending" : "same"
+        record.work = body.decision === "reopen" ? "review" : "final"
+        record.reason = body.decision === "reopen" ? "review-pending" : ""
+        return Response.json({ data: record })
+      }
+      return originalFetch(input, init)
+    })
+  )
+  renderAdminAt("/catalog-workflow")
+  fireEvent.click(
+    await screen.findByRole("link", { name: "Review Card Matches" })
+  )
+  await screen.findByText(
+    "2 pending reviews remaining (2 across all sets in this queue)."
+  )
+  expect(screen.queryByText(/Retry only|Metadata only/)).toBeNull()
+  fireEvent.change(screen.getByLabelText("Expansion Set"), {
+    target: { value: "set-two" },
+  })
+  expect(screen.queryByText("Asia 001: First Card")).toBeNull()
+  await screen.findAllByText("Expansion Set: Second Set (TWO)")
+  fireEvent.change(screen.getByLabelText("Hold reason"), {
+    target: { value: "number-reused-by-source" },
+  })
+  expect(screen.queryByText("Asia DAR: Held energy")).toBeNull()
+  fireEvent.change(screen.getByLabelText("Hold reason"), {
+    target: { value: "likely-image-match" },
+  })
+  expect(
+    screen.getByRole("img", { name: "Asia DAR: Held energy" })
+  ).toBeTruthy()
+  expect(
+    screen.getByRole("img", { name: "Collector 100: Candidate energy" })
+  ).toBeTruthy()
+  expect(
+    screen
+      .getByRole("link", { name: "Source page: Asia 2" })
+      .getAttribute("href")
+  ).toContain("/detail/2/")
+  fireEvent.click(screen.getByRole("button", { name: "Confirm same Card" }))
+  await screen.findByText(
+    "0 pending reviews remaining (1 across all sets in this queue)."
+  )
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "saved" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Reopen decision" }))
+  await screen.findByRole("option", { name: "Saved decisions (0)" })
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "pending" },
+  })
+  fireEvent.change(screen.getByLabelText("Hold reason"), {
+    target: { value: "" },
+  })
+  expect(await screen.findByText("Asia DAR: Held energy")).toBeTruthy()
+})
+
 it("starts a run and opens its saved link", async () => {
   const router = renderAdminAt("/catalog-workflow")
   await screen.findByText(/No catalog run yet/)
@@ -153,7 +336,10 @@ it("shows saved outcomes without offering Restart for a finished run", async () 
       ...run,
       state: "success",
       outcomes: {
-        missingImages: 2,
+        missingImages: 0,
+        cardsWithoutHostedImage: 0,
+        missingSourceImages: 2,
+        invalidSourceImages: 1,
         hostingOnly: 1,
         retryableErrors: 0,
         imageRepairs: 2,
@@ -168,7 +354,15 @@ it("shows saved outcomes without offering Restart for a finished run", async () 
   expect((await screen.findByRole("status")).textContent).toContain("success")
   expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
   const outcomes = screen.getByRole("region", { name: "Ingestion outcomes" })
-  expect(outcomes.textContent).toContain("Missing source images: 2")
+  expect(outcomes.textContent).toContain(
+    "Cards without a usable hosted image: 0"
+  )
+  expect(outcomes.textContent).toContain(
+    "Source records with missing images: 2"
+  )
+  expect(outcomes.textContent).toContain(
+    "Source records with invalid images: 1"
+  )
   expect(outcomes.textContent).toContain("Hosting only: 1")
   expect(outcomes.textContent).toContain("Retryable error groups: 0")
   expect(outcomes.textContent).toContain("Image repairs: 2")

@@ -106,7 +106,7 @@ export type listAdminCardSourceRecordsResponseError = (listAdminCardSourceRecord
 
 export type listAdminCardSourceRecordsResponse = (listAdminCardSourceRecordsResponseSuccess | listAdminCardSourceRecordsResponseError)
 
-export const getListAdminCardSourceRecordsUrl = (params: ListAdminCardSourceRecordsParams,) => {
+export const getListAdminCardSourceRecordsUrl = (params?: ListAdminCardSourceRecordsParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -122,9 +122,9 @@ export const getListAdminCardSourceRecordsUrl = (params: ListAdminCardSourceReco
 }
 
 /**
- * @summary List linked and unresolved source identity evidence in an Expansion Set
+ * @summary List linked and unresolved source identity evidence across all current Expansion Sets or one set
  */
-export const listAdminCardSourceRecords = async (params: ListAdminCardSourceRecordsParams, options?: Parameters<typeof customFetch>[1]): Promise<listAdminCardSourceRecordsResponse> => {
+export const listAdminCardSourceRecords = async (params?: ListAdminCardSourceRecordsParams, options?: Parameters<typeof customFetch>[1]): Promise<listAdminCardSourceRecordsResponse> => {
 
   return customFetch<listAdminCardSourceRecordsResponse>(getListAdminCardSourceRecordsUrl(params),
   {
@@ -146,7 +146,7 @@ export const getListAdminCardSourceRecordsQueryKey = (params?: ListAdminCardSour
     }
 
 
-export const getListAdminCardSourceRecordsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getListAdminCardSourceRecordsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(params?: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -169,7 +169,7 @@ export type ListAdminCardSourceRecordsQueryError = ErrorModel
 
 
 export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
- params: ListAdminCardSourceRecordsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>> & Pick<
+ params: undefined |  ListAdminCardSourceRecordsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAdminCardSourceRecords>>,
           TError,
@@ -179,7 +179,7 @@ export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
- params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>> & Pick<
+ params?: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAdminCardSourceRecords>>,
           TError,
@@ -189,15 +189,15 @@ export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
- params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List linked and unresolved source identity evidence in an Expansion Set
+ * @summary List linked and unresolved source identity evidence across all current Expansion Sets or one set
  */
 
 export function useListAdminCardSourceRecords<TData = Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError = ErrorModel>(
- params: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: ListAdminCardSourceRecordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardSourceRecords>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 

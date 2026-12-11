@@ -7,5 +7,8 @@
  */
 
 export type ListAdminCardSourceRecordsParams = {
-expansionSetId: string;
+/**
+ * Omit to list source evidence across all current Expansion Sets.
+ */
+expansionSetId?: string;
 };

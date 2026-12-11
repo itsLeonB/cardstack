@@ -9,6 +9,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
@@ -18,7 +19,7 @@ import (
 )
 
 func resolutionIngester(api testAPI) service.CardIngestionService {
-	return service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store)
+	return service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store, mapper.ImageHost{})
 }
 
 func TestCatalogResolveSameSourceRetainsIdentityAndReusesApproval(t *testing.T) {
@@ -148,6 +149,7 @@ func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
 				code, _ := updateCard(t, api, c, first.Card.ID, c.editBody("Admin name", "Trainer"))
 				require.Equal(t, http.StatusOK, code)
 			}
+			require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", first.Card.ID).Update("image_key", "accepted-hosted-image").Error)
 			request.Observation.Number, request.Card.LocalID = "1", "1"
 			formatted, err := ingestion.Save(t.Context(), request)
 			require.NoError(t, err)
@@ -163,12 +165,19 @@ func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
 			assert.Equal(t, &first.Card.ID, record.CardID)
 			assert.Equal(t, "1", record.AcceptedNumber)
 			assert.Equal(t, "002/100", record.Number)
+			require.NotNil(t, record.AcceptedCard)
+			assert.Equal(t, first.Card.ID, record.AcceptedCard.ID)
+			assert.Equal(t, "001", record.AcceptedCard.LocalID)
+			assert.Equal(t, map[bool]string{false: "Accepted printing", true: "Admin name"}[protected], record.AcceptedCard.Name)
+			assert.Equal(t, "Changed observation", record.Name)
 			response := api.Get("/admin/cards?expansionSetId="+c.set.ID.String()+"&localId=001", c.bearerHeader)
 			var before struct {
 				Data dto.AdminCard `json:"data"`
 			}
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &before))
 			assert.Equal(t, "001", before.Data.LocalID)
+			require.NotEmpty(t, before.Data.ImageURL)
+			assert.Equal(t, before.Data.ImageURL, record.AcceptedCard.ImageURL)
 			response = api.Post("/admin/card-source-records/"+record.ID.String()+"/resolve", c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "reviewVersion": record.ReviewVersion, "decision": "same", "cardId": first.Card.ID})
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			saved, err := ingestion.Save(t.Context(), request)

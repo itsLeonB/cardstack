@@ -796,6 +796,9 @@
           "comparedImageVersion": {
             "type": "string"
           },
+          "expansionSetId": {
+            "type": "string"
+          },
           "imageUrl": {
             "type": "string"
           },
@@ -1291,6 +1294,9 @@
       "CardSourceRecord": {
         "additionalProperties": false,
         "properties": {
+          "acceptedCard": {
+            "$ref": "#/components/schemas/AdminCard"
+          },
           "acceptedExpansionSetId": {
             "type": "string"
           },
@@ -1502,6 +1508,10 @@
       "CatalogIngestionOutcomes": {
         "additionalProperties": false,
         "properties": {
+          "cardsWithoutHostedImage": {
+            "format": "int64",
+            "type": "integer"
+          },
           "hostingOnly": {
             "format": "int64",
             "type": "integer"
@@ -1510,11 +1520,19 @@
             "format": "int64",
             "type": "integer"
           },
+          "invalidSourceImages": {
+            "format": "int64",
+            "type": "integer"
+          },
           "metadataTakeovers": {
             "format": "int64",
             "type": "integer"
           },
           "missingImages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missingSourceImages": {
             "format": "int64",
             "type": "integer"
           },
@@ -1537,6 +1555,8 @@
         },
         "required": [
           "missingImages",
+          "missingSourceImages",
+          "invalidSourceImages",
           "hostingOnly",
           "retryableErrors",
           "imageRepairs",
@@ -4094,11 +4114,12 @@
         "operationId": "list-admin-card-source-records",
         "parameters": [
           {
+            "description": "Omit to list source evidence across all current Expansion Sets.",
             "explode": false,
             "in": "query",
             "name": "expansionSetId",
-            "required": true,
             "schema": {
+              "description": "Omit to list source evidence across all current Expansion Sets.",
               "type": "string"
             }
           }
@@ -4140,7 +4161,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "List linked and unresolved source identity evidence in an Expansion Set",
+        "summary": "List linked and unresolved source identity evidence across all current Expansion Sets or one set",
         "tags": [
           "admin"
         ]

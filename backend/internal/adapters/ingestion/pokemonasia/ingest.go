@@ -17,6 +17,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
@@ -143,7 +144,7 @@ type rarityCacheKey struct {
 // image key.
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore, requestInterval time.Duration) *Ingester {
 	return &Ingester{
-		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(requestInterval), crud.NewRepository[entity.CardEmbedding](db), store),
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(requestInterval), crud.NewRepository[entity.CardEmbedding](db), store, mapper.ImageHost{}),
 		store:      store,
 		transactor: crud.NewTransactor(db),
 		games:      crud.NewRepository[entity.Game](db),

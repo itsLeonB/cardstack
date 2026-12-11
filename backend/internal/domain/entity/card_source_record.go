@@ -41,6 +41,7 @@ type CardSourceRecord struct {
 
 // CardDuplicateCandidate stores review evidence, not an approved identity link.
 type CardDuplicateCandidate struct {
+	ExpansionSetID       *uuid.UUID `json:"expansionSetId,omitempty"`
 	CardID               *uuid.UUID `json:"cardId,omitempty"`
 	SourceRecordID       *uuid.UUID `json:"sourceRecordId,omitempty"`
 	Source               string     `json:"source"`

@@ -19,6 +19,7 @@ type CardRepository interface {
 	// ListImageStatesInSet locks identity and image-source fields, without source pages.
 	ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error)
 	ListImageIDs(context.Context) ([]entity.Card, error)
+	CountWithoutHostedImage(context.Context) (int, error)
 	// FindForDisplay omits Raw; use FindFirst for read-modify-write operations.
 	FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error)
 	// CountsByExpansionSet returns the Card count and the count without a
@@ -75,6 +76,18 @@ func (r *cardRepository) ListImageIDs(ctx context.Context) ([]entity.Card, error
 		return nil, ungerr.Wrap(err, "listing Card image work")
 	}
 	return cards, nil
+}
+
+func (r *cardRepository) CountWithoutHostedImage(ctx context.Context) (int, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	if err := db.Model(&entity.Card{}).Where("image_key = '' OR (image_upload_pending AND image_key = 'cards/' || id::text)").Count(&count).Error; err != nil {
+		return 0, ungerr.Wrap(err, "counting Cards without a usable hosted image")
+	}
+	return int(count), nil
 }
 
 func (r *cardRepository) ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error) {

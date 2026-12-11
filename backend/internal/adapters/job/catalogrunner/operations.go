@@ -36,7 +36,7 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 	embeddings := service.NewEmbeddingService(repository.NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db)), embedder, embeddingadapter.NewHTTPImageFetcher(), mapper.NewImageHost(config.Global.BaseURL), config.Global.Model)
 	images := service.NewCatalogImageService(crud.NewTransactor(db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), source, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)))
 	assets := service.NewCatalogAssetService(crud.NewTransactor(db), crud.NewRepository[entity.Series](db), crud.NewRepository[entity.ExpansionSet](db), service.NewAssetImageService(store, imagetool.Resize), source)
-	identity := service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(asiaRequestInterval), crud.NewRepository[entity.CardEmbedding](db), store)
+	identity := service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(asiaRequestInterval), crud.NewRepository[entity.CardEmbedding](db), store, mapper.NewImageHost(config.Global.BaseURL))
 	ingestion := service.NewCardIngestionRunService(identity, []service.CardDiscoverySource{source, collector}, images)
 	return []Step{
 		{Name: "ingest-asia", ResumeFrom: "ingest-collector", Ingest: ingestion.RepairFirst},

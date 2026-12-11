@@ -54,7 +54,7 @@ _Avoid_: treating Source priority as permission to overwrite Admin metadata, or 
 
 **Card Source Record**:
 A **Source**'s description of a **Card**, with its own record identifier and displayed Card number. That number can differ from the Card's printed number, and several confirmed Card Source Records can describe one **Card**.
-_Avoid_: treating a Source's record identifier or displayed number as a universal Card identity.
+_Avoid_: treating a Source's record identifier or displayed number as a universal Card identity, or treating a missing source image as proof that the **Card** has no usable image. Another confirmed **Source** can supply the Card image.
 
 **Final Card**:
 A **Card** with a confirmed Pokémon Asia **Card Source Record** and a validated Pokémon Asia image hosted for the catalog. A validated Asia image awaiting hosting needs hosting, not another source ingestion.
@@ -62,7 +62,7 @@ _Avoid_: using metadata ownership or an image URL alone as proof that a Card is 
 
 **Card Match Review**:
 An **Admin** review of whether **Card Source Records** describe the same **Card**, retaining both confirmed matches and confirmed differences. An unresolved review holds suspect source records out of the catalog without blocking unrelated catalog work.
-_Avoid_: treating a pending review as another Card or as a failed catalog run.
+_Avoid_: treating a pending review as another **Card**, a failed catalog run, or an automatic retry for unavailable images or metadata.
 
 **Card Merge**:
 A confirmed correction that unites duplicate catalog records for one **Card**, moving stored references to the survivor and preserving combined recorded quantities. Former Card identifiers no longer resolve to a Card.

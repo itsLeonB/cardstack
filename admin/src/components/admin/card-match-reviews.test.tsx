@@ -33,6 +33,117 @@ function renderReviews() {
   )
 }
 
+it("reopens a saved decision held by changed identity before resolving it", async () => {
+  const record = {
+    id: "changed-saved",
+    expansionSetId: "set-1",
+    source: "pokemon-asia",
+    upstreamId: "saved-asia",
+    number: "002",
+    name: "Changed observation",
+    cardId: "accepted",
+    acceptedExpansionSetId: "set-1",
+    acceptedNumber: "001",
+    decision: "same",
+    reason: "source-identity-changed",
+    work: "review",
+    reviewVersion: "changed-version",
+    candidates: [],
+  }
+  const decisions: string[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body))
+        expect(body.reviewVersion).toBe(record.reviewVersion)
+        decisions.push(body.decision)
+        if (body.decision === "reopen") {
+          record.decision = "pending"
+          record.reason = "review-pending"
+          record.reviewVersion = "reopened-version"
+        } else {
+          expect(body.decision).toBe("same")
+          expect(body.cardId).toBe("accepted")
+          record.decision = "same"
+          record.reason = ""
+          record.work = "final"
+        }
+        return json(record)
+      }
+      return json([record])
+    })
+  )
+  renderReviews()
+  fireEvent.change(await screen.findByLabelText("View"), {
+    target: { value: "saved" },
+  })
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reopen decision" })
+  )
+  await screen.findByRole("option", { name: "Saved decisions (0)" })
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "pending" },
+  })
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Confirm correction to accepted Card",
+    })
+  )
+  await screen.findByText("No pending Card Match Reviews match these filters.")
+  expect(decisions).toEqual(["reopen", "same"])
+})
+
+it("compares a changed source with the accepted Card even without candidates", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      json([
+        {
+          id: "changed",
+          expansionSetId: "set-1",
+          source: "pokemon-asia",
+          upstreamId: "asia-one",
+          number: "002",
+          name: "Changed observation",
+          imageUrl: "https://cards.test/new.webp",
+          cardId: "accepted",
+          acceptedExpansionSetId: "set-1",
+          acceptedNumber: "001",
+          reason: "source-identity-changed",
+          work: "review",
+          candidates: [],
+          acceptedCard: {
+            id: "accepted",
+            expansionSetId: "set-1",
+            localId: "001",
+            name: "Accepted printing",
+            imageUrl: "https://cards.test/accepted.webp",
+          },
+        },
+      ])
+    )
+  )
+  renderReviews()
+  const evidence = await screen.findByRole("region", {
+    name: "Accepted Card evidence",
+  })
+  expect(within(evidence).getByText("001: Accepted printing")).toBeTruthy()
+  expect(
+    within(evidence)
+      .getByRole("img", { name: "001: Accepted printing" })
+      .getAttribute("src")
+  ).toBe("https://cards.test/accepted.webp")
+  expect(
+    screen
+      .getByRole("img", { name: "Asia 002: Changed observation" })
+      .getAttribute("src")
+  ).toBe("https://cards.test/new.webp")
+  expect(
+    screen.getByRole("button", { name: "Confirm correction to accepted Card" })
+  ).toBeTruthy()
+})
+
 it.each(["same", "different"])(
   "reopens a saved %s decision without changing its Card link",
   async (decision) => {
@@ -99,8 +210,15 @@ it.each(["same", "different"])(
       })
     )
     renderReviews()
-    fireEvent.click(await screen.findByText("Saved decisions (1)"))
+    await screen.findByRole("option", { name: "Saved decisions (1)" })
+    fireEvent.change(screen.getByLabelText("View"), {
+      target: { value: "saved" },
+    })
     fireEvent.click(screen.getByRole("button", { name: "Reopen decision" }))
+    await screen.findByRole("option", { name: "Saved decisions (0)" })
+    fireEvent.change(screen.getByLabelText("View"), {
+      target: { value: "pending" },
+    })
     expect(await screen.findByText("Awaiting Admin review")).toBeTruthy()
     fireEvent.click(screen.getByText("Decision history (1)"))
     expect(screen.getByText("Asia 0001: Prior energy")).toBeTruthy()
@@ -116,7 +234,9 @@ it.each(["same", "different"])(
       })
     )
     expect(
-      await screen.findByText("No pending source records in this set.")
+      await screen.findByText(
+        "No pending Card Match Reviews match these filters."
+      )
     ).toBeTruthy()
   }
 )
@@ -170,7 +290,9 @@ it("resolves a moved observation from the accepted Card's set without redefining
   ).toBeNull()
   fireEvent.click(different)
   expect(
-    await screen.findByText("No pending source records in this set.")
+    await screen.findByText(
+      "No pending Card Match Reviews match these filters."
+    )
   ).toBeTruthy()
 })
 
@@ -188,7 +310,7 @@ it("records a same-Card proposal between existing Cards as merge-required", asyn
         cardId: "original-card",
         decision: proposed ? "same" : "",
         reason: proposed ? "card-merge-required" : "",
-        work: proposed ? "review" : "unfinished",
+        work: "review",
         reviewVersion: "existing-evidence",
         candidates: [
           {
@@ -356,11 +478,15 @@ it.each([
   renderReviews()
   fireEvent.click(await screen.findByRole("button", { name: label }))
   if (decision === "pending") {
-    expect(await screen.findByText("review-pending")).toBeTruthy()
+    expect(
+      await screen.findByText("review-pending", { selector: "dd" })
+    ).toBeTruthy()
     expect(screen.getByText("Asia DAR: Energy")).toBeTruthy()
   } else {
     expect(
-      await screen.findByText("No pending source records in this set.")
+      await screen.findByText(
+        "No pending Card Match Reviews match these filters."
+      )
     ).toBeTruthy()
   }
   const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST")
@@ -382,8 +508,8 @@ it("renders upstream text without HTML and rejects unsafe image and source links
           upstreamId: "untrusted",
           number: "001",
           name,
-          reason: "comparison-unavailable",
-          work: "unfinished",
+          reason: "review-pending",
+          work: "review",
           imageUrl: "javascript:alert(1)",
           referenceUrl: "https://untrusted.test/",
           candidates: [],
@@ -413,7 +539,9 @@ it("lets an Admin retry a failed queue read", async () => {
   failed = false
   fireEvent.click(screen.getByRole("button", { name: "Retry reviews" }))
   expect(
-    await screen.findByText("No pending source records in this set.")
+    await screen.findByText(
+      "No pending Card Match Reviews match these filters."
+    )
   ).toBeTruthy()
 })
 
@@ -483,7 +611,7 @@ it("shows held source evidence and candidate images", async () => {
   renderReviews()
   expect(
     await screen.findByText(
-      "2 pending records: 1 for review, 1 awaiting retry."
+      "1 pending reviews remaining (1 across all sets in this queue)."
     )
   ).toBeTruthy()
   const queue = screen.getByRole("region", { name: "Card Match Reviews" })
@@ -491,7 +619,9 @@ it("shows held source evidence and candidate images", async () => {
   expect(within(queue).getByText("DAR")).toBeTruthy()
   expect(within(queue).getByText("123")).toBeTruthy()
   expect(within(queue).getByText("456")).toBeTruthy()
-  expect(within(queue).getByText("likely-image-match")).toBeTruthy()
+  expect(
+    within(queue).getByText("likely-image-match", { selector: "dd" })
+  ).toBeTruthy()
   expect(within(queue).getByText("local-image-similarity")).toBeTruthy()
   expect(
     within(queue)
@@ -503,6 +633,9 @@ it("shows held source evidence and candidate images", async () => {
       .getByRole("img", { name: "Asia DAR: Energi Dasar" })
       .getAttribute("src")
   ).toBe("https://cards.test/asia.webp")
+  fireEvent.error(
+    within(queue).getByRole("img", { name: "Asia DAR: Energi Dasar" })
+  )
   expect(within(queue).getByText("Image unavailable.")).toBeTruthy()
   expect(within(queue).queryByText("Ready Card")).toBeNull()
   expect(

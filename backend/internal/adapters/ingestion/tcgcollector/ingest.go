@@ -15,6 +15,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
@@ -49,7 +50,7 @@ type Ingester struct {
 
 func NewIngester(db *gorm.DB, store objectstore.ObjectStore, pages PageSource) *Ingester {
 	return &Ingester{
-		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(pokemonasia.DefaultRequestInterval), crud.NewRepository[entity.CardEmbedding](db), store),
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(pokemonasia.DefaultRequestInterval), crud.NewRepository[entity.CardEmbedding](db), store, mapper.ImageHost{}),
 		games:      crud.NewRepository[entity.Game](db),
 		sets:       repository.NewExpansionSetRepository(crud.NewRepository[entity.ExpansionSet](db)),
 		cards:      repository.NewCardRepository(crud.NewRepository[entity.Card](db)),
