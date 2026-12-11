@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
@@ -140,9 +141,9 @@ type rarityCacheKey struct {
 // NewIngester builds an Ingester backed by the given *gorm.DB. A nil store
 // turns image hosting off: the run logs a warning and rows keep an empty
 // image key.
-func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
+func NewIngester(db *gorm.DB, store objectstore.ObjectStore, requestInterval time.Duration) *Ingester {
 	return &Ingester{
-		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(), crud.NewRepository[entity.CardEmbedding](db), store),
+		identity:   service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), newClient(requestInterval), crud.NewRepository[entity.CardEmbedding](db), store),
 		store:      store,
 		transactor: crud.NewTransactor(db),
 		games:      crud.NewRepository[entity.Game](db),
@@ -151,7 +152,7 @@ func NewIngester(db *gorm.DB, store objectstore.ObjectStore) *Ingester {
 		sets:       crud.NewRepository[entity.ExpansionSet](db),
 		rarities:   crud.NewRepository[entity.Rarity](db),
 		cards:      repository.NewCardRepository(crud.NewRepository[entity.Card](db)),
-		client:     newClient(),
+		client:     newClient(requestInterval),
 		admission:  repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](db)),
 	}
 }

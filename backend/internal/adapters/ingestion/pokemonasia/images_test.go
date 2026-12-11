@@ -74,7 +74,7 @@ func servePNG(w http.ResponseWriter, _ *http.Request) {
 }
 
 func TestClient_FetchImage_ReturnsBytesAndSniffedType(t *testing.T) {
-	c := newClient()
+	c := newClient(0)
 	c.limiter = rate.NewLimiter(rate.Inf, 0)
 	c.imageClient.Transport = &sourceHostTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream") // the declared type is not trusted
@@ -89,7 +89,7 @@ func TestClient_FetchImage_ReturnsBytesAndSniffedType(t *testing.T) {
 }
 
 func TestClient_FetchImage_ResolvesRelativeAddressOnSourceHost(t *testing.T) {
-	c := newClient()
+	c := newClient(0)
 	c.limiter = rate.NewLimiter(rate.Inf, 0)
 	rt := &sourceHostTransport{handler: http.HandlerFunc(servePNG)}
 	c.imageClient.Transport = rt
@@ -114,7 +114,7 @@ func TestClient_FetchImage_RejectsBeforeRequesting(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := newClient()
+			c := newClient(0)
 			c.limiter = rate.NewLimiter(rate.Inf, 0)
 			rt := &sourceHostTransport{handler: http.HandlerFunc(servePNG)}
 			c.imageClient.Transport = rt
@@ -128,7 +128,7 @@ func TestClient_FetchImage_RejectsBeforeRequesting(t *testing.T) {
 }
 
 func TestClient_FetchImage_RefusesRedirectOffSourceHost(t *testing.T) {
-	c := newClient()
+	c := newClient(0)
 	c.limiter = rate.NewLimiter(rate.Inf, 0)
 	rt := &sourceHostTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://evil.example.test/x.png", http.StatusFound)
@@ -162,7 +162,7 @@ func TestClient_FetchImage_RejectsBadResponses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := newClient()
+			c := newClient(0)
 			c.limiter = rate.NewLimiter(rate.Inf, 0)
 			c.imageClient.Transport = &sourceHostTransport{handler: tt.handler}
 
@@ -174,7 +174,7 @@ func TestClient_FetchImage_RejectsBadResponses(t *testing.T) {
 }
 
 func TestClient_FetchImage_RejectsDeclaredLengthOverLimit(t *testing.T) {
-	c := newClient()
+	c := newClient(0)
 	c.limiter = rate.NewLimiter(rate.Inf, 0)
 	c.imageClient.Transport = &sourceHostTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", fmt.Sprint(maxImageBytes+1))
@@ -396,7 +396,7 @@ func TestIngester_HostSetLogo_HostsOnceUnderLogoNamespace(t *testing.T) {
 }
 
 func TestClient_FetchTCGCollector_RejectsHostsOtherThanTCGCollector(t *testing.T) {
-	c := newClient()
+	c := newClient(0)
 	rt := &sourceHostTransport{handler: http.HandlerFunc(servePNG)}
 	c.logoClient.Transport = rt
 
@@ -496,7 +496,7 @@ func newCrawlIngester(t *testing.T, server *httptest.Server, setCode string, sto
 	// Evolusi Mega is a real target Series; remove the fake set (cards cascade)
 	// so the shared test DB does not accumulate it.
 	t.Cleanup(func() { db.Where("code = ?", setCode).Delete(&entity.ExpansionSet{}) }) //nolint:errcheck
-	in := NewIngester(db, store)
+	in := NewIngester(db, store, 0)
 	in.client.limiter = rate.NewLimiter(rate.Inf, 0)
 	in.client.baseURL = server.URL
 	return in
@@ -588,7 +588,7 @@ func TestIngester_Run_WithoutObjectStoreSkipsHostingAndStillIngests(t *testing.T
 // Only tests can do this: production always uses the https source host.
 func newHTTPImageClient(t *testing.T, source *httptest.Server) *client {
 	t.Helper()
-	c := newClient()
+	c := newClient(0)
 	c.limiter = rate.NewLimiter(rate.Inf, 0)
 	c.baseURL = source.URL
 	c.imageHost = strings.TrimPrefix(source.URL, "http://")

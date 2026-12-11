@@ -387,7 +387,7 @@ func TestCatalogRunBlocksManualCommands(t *testing.T) {
 	api := catalogTestAPI(t)
 	token := bearer(api.tokenFor(t, adminEmail))
 	startCatalogRun(t, api, token, "/admin/catalog-runs")
-	ingester := pokemonasia.NewIngester(api.db, api.store)
+	ingester := pokemonasia.NewIngester(api.db, api.store, 0)
 	_, err := ingester.HostMissingImages(t.Context(), "")
 	require.Error(t, err)
 	_, err = ingester.Run(t.Context(), "", "")

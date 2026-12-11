@@ -20,7 +20,7 @@ import (
 
 func testIngester(t *testing.T) *Ingester {
 	t.Helper()
-	in := NewIngester(testDB(t), nil)
+	in := NewIngester(testDB(t), nil, 0)
 	in.client.limiter = rate.NewLimiter(rate.Inf, 0)
 	return in
 }
@@ -419,7 +419,7 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 		db.Where("code = ?", setCode).Delete(&entity.ExpansionSet{}) //nolint:errcheck
 	})
 
-	in := NewIngester(db, nil)
+	in := NewIngester(db, nil, 0)
 	in.client.limiter = rate.NewLimiter(rate.Inf, 0)
 	in.client.baseURL = server.URL
 
@@ -879,7 +879,7 @@ func TestIngester_SyncExpansionSets_ListingOnly(t *testing.T) {
 		db.Where("code = ?", setCode).Delete(&entity.ExpansionSet{}) //nolint:errcheck
 	})
 
-	in := NewIngester(db, nil)
+	in := NewIngester(db, nil, 0)
 	in.client.limiter = rate.NewLimiter(rate.Inf, 0)
 	in.client.baseURL = server.URL
 

@@ -31,9 +31,9 @@ const baseURL = sourceScheme + "://" + sourceHost + "/id"
 // block ingestion forever (the CLI passes context.Background()).
 const requestTimeout = 15 * time.Second
 
-// requestInterval shares page and image pacing within each client.
+// DefaultRequestInterval shares page and image pacing within each client.
 // Two-second pacing avoided CloudFront 403s in the bounded page replay.
-const requestInterval = 2 * time.Second
+const DefaultRequestInterval = 2 * time.Second
 
 // maxRetries bounds how many extra attempts get makes for a 429/5xx
 // response before giving up. retryBaseWait backs off exponentially when the
@@ -62,11 +62,11 @@ type client struct {
 	logoClient *http.Client
 }
 
-func newClient() *client {
+func newClient(interval time.Duration) *client {
 	return &client{
 		baseURL:     baseURL,
 		httpClient:  http.DefaultClient,
-		limiter:     rate.NewLimiter(rate.Every(requestInterval), 1),
+		limiter:     rate.NewLimiter(rate.Every(interval), 1),
 		imageHost:   sourceHost,
 		imageScheme: sourceScheme,
 		imageClient: newImageClient(sourceScheme, sourceHost),

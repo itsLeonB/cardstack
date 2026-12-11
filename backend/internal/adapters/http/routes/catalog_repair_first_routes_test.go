@@ -216,7 +216,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				mu.Unlock()
 				return []byte(collectorFixture(t, "catalog-collector-sets.html")), nil
 			})
-			steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, pages)
+			steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, pages, 0)
 			require.NoError(t, err)
 			var selected []catalogrunner.Step
 			for _, step := range steps {
@@ -497,7 +497,7 @@ func TestCatalogWorkerDiscoversNewCollectorSet(t *testing.T) {
 	config.Global = &config.Config{Gemini: config.Gemini{APIKey: "unused-fixture-key"}}
 	t.Cleanup(func() { config.Global = previous })
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-	steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, tcgcollector.NewDirSource(dir))
+	steps, err := catalogrunner.Operations(t.Context(), api.db, api.store, tcgcollector.NewDirSource(dir), 0)
 	require.NoError(t, err)
 	var selected []catalogrunner.Step
 	for _, step := range steps {
@@ -573,7 +573,7 @@ func TestCatalogManualComparisonKeepsSourceScope(t *testing.T) {
 				http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
 				t.Cleanup(func() { http.DefaultClient = oldClient })
 				if source == entity.SourcePokemonAsia {
-					summary, err := pokemonasia.NewIngester(api.db, api.store).Run(t.Context(), "", "AS4D")
+					summary, err := pokemonasia.NewIngester(api.db, api.store, 0).Run(t.Context(), "", "AS4D")
 					require.NoError(t, err)
 					require.Empty(t, summary.Failures)
 				} else {
@@ -652,7 +652,7 @@ func TestCatalogManualSourceRunsKeepTheirScope(t *testing.T) {
 				oldClient := http.DefaultClient
 				http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
 				t.Cleanup(func() { http.DefaultClient = oldClient })
-				in := pokemonasia.NewIngester(api.db, api.store)
+				in := pokemonasia.NewIngester(api.db, api.store, 0)
 				for _, code := range []string{"NO-SUCH-SET", "AS4D"} {
 					summary, err := in.Run(t.Context(), "", code)
 					require.NoError(t, err)

@@ -185,7 +185,7 @@ func TestCatalogBackfillEnergyPairsReuseMergedLinks(t *testing.T) {
 				require.Empty(t, merge.BlockedReasons)
 				response := api.Post("/admin/cards/merge/confirm", c.bearerHeader, mergeConfirmation(pair, merge))
 				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-				asia := pokemonasia.NewIngester(api.db, api.store)
+				asia := pokemonasia.NewIngester(api.db, api.store, 0)
 				collector := tcgcollector.NewIngester(api.db, api.store, tcgcollector.NewDirSource(dir))
 				initialImages, initialDetails := 0, 0
 				verify()
