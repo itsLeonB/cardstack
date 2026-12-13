@@ -18,4 +18,6 @@ export interface CatalogIngestionOutcomes {
   pendingReview: number;
   retryableErrors: number;
   skipped: number;
+  sourceCountsAvailable?: boolean;
+  version?: number;
 }

@@ -21,6 +21,7 @@ import (
 )
 
 type CardIngestionService interface {
+	ListReviews(context.Context, dto.CardReviewListRequest) ([]dto.CardSourceRecord, dto.CardReviewMeta, error)
 	TrackSource(context.Context, dto.CardSourceDiscovery) error
 	PreviewBackfill(context.Context, dto.CardBackfillRequest) (dto.CardBackfillPreview, error)
 	ApplyBackfill(context.Context, dto.CardBackfillRequest) (dto.CardBackfillPreview, error)
@@ -364,26 +365,68 @@ func sourceCardTarget(set entity.ExpansionSet, cards []entity.Card, req dto.Inge
 	return target, ""
 }
 
-func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSourceListRequest) ([]dto.CardSourceRecord, error) {
-	if req.ExpansionSetID == uuid.Nil && req.Source == "" {
-		sets, err := s.sets.FindAll(ctx, crud.Specification[entity.ExpansionSet]{})
+func (s *cardIngestionService) ListReviews(ctx context.Context, req dto.CardReviewListRequest) ([]dto.CardSourceRecord, dto.CardReviewMeta, error) {
+	out := []dto.CardSourceRecord{}
+	var meta dto.CardReviewMeta
+	if req.View == "" {
+		req.View = "pending"
+	}
+	if req.View != "pending" && req.View != "saved" {
+		return nil, meta, ungerr.ValidationError("choose pending or saved card reviews")
+	}
+	req.Page, req.Limit = normalizePagination(req.Page, req.Limit)
+	err := s.sources.WithReadSnapshot(ctx, func(ctx context.Context) error {
+		selected, counts, err := s.sources.ListReviewPage(ctx, req)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out := []dto.CardSourceRecord{}
-		for _, set := range sets {
-			records, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID, Routine: req.Routine})
-			if err != nil {
-				return nil, err
+		meta = counts
+		contexts := map[uuid.UUID][]dto.CardSourceRecord{}
+		for _, selection := range selected {
+			records, found := contexts[selection.ExpansionSetID]
+			if !found {
+				// Review versions and duplicate evidence use the complete set, never just this page.
+				records, err = s.listSourceEvidence(ctx, dto.CardSourceListRequest{ExpansionSetID: selection.ExpansionSetID})
+				if err != nil {
+					return err
+				}
+				contexts[selection.ExpansionSetID] = records
 			}
 			for _, record := range records {
-				// Moved observations also appear with their accepted Card; list each only in its current set.
-				if record.ExpansionSetID == set.ID {
+				if record.ID == selection.ID {
 					out = append(out, record)
+					break
 				}
 			}
 		}
-		return out, nil
+		return nil
+	})
+	return out, meta, err
+}
+
+func (s *cardIngestionService) ListSources(ctx context.Context, req dto.CardSourceListRequest) ([]dto.CardSourceRecord, error) {
+	if req.ExpansionSetID == uuid.Nil && req.Source == "" {
+		out := []dto.CardSourceRecord{}
+		err := s.sources.WithReadSnapshot(ctx, func(ctx context.Context) error {
+			sets, err := s.sets.FindAll(ctx, crud.Specification[entity.ExpansionSet]{})
+			if err != nil {
+				return err
+			}
+			for _, set := range sets {
+				records, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID, Routine: req.Routine})
+				if err != nil {
+					return err
+				}
+				for _, record := range records {
+					// Moved observations also appear with their accepted Card; list each only in its current set.
+					if record.ExpansionSetID == set.ID {
+						out = append(out, record)
+					}
+				}
+			}
+			return nil
+		})
+		return out, err
 	}
 	records, err := s.listSourceEvidence(ctx, req)
 	if err != nil {

@@ -12,6 +12,8 @@ import (
 )
 
 type CardSourceRepository interface {
+	WithReadSnapshot(context.Context, func(context.Context) error) error
+	ListReviewPage(context.Context, dto.CardReviewListRequest) ([]entity.CardSourceRecord, dto.CardReviewMeta, error)
 	ListForSelection(context.Context, dto.CardSourceListRequest) ([]entity.CardSourceRecord, error)
 	ListNumberIdentities(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	crud.Repository[entity.CardSourceRecord]
@@ -26,6 +28,85 @@ type cardSourceRepository struct {
 
 func NewCardSourceRepository(base crud.Repository[entity.CardSourceRecord]) CardSourceRepository {
 	return &cardSourceRepository{base}
+}
+
+// All statements, including enrichment, must see the same source identities.
+func (r *cardSourceRepository) WithReadSnapshot(ctx context.Context, read func(context.Context) error) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	return crud.NewTransactor(db).WithinTransaction(ctx, func(ctx context.Context) error {
+		tx, err := r.GetGormInstance(ctx)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").Error; err != nil {
+			return ungerr.Wrap(err, "starting source evidence snapshot")
+		}
+		return read(ctx)
+	})
+}
+
+func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardReviewListRequest) ([]entity.CardSourceRecord, dto.CardReviewMeta, error) {
+	meta := dto.CardReviewMeta{PaginationMeta: dto.PaginationMeta{Page: req.Page, Limit: req.Limit}, Reasons: []string{}}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, meta, err
+	}
+	// Keep this predicate aligned with CardSourceRecord.HoldReason and RoutineWork.
+	const holdReason = "COALESCE(NULLIF(reason, ''), CASE WHEN card_id IS NULL AND accepted_expansion_set_id IS NOT NULL THEN 'linked-card-deleted' ELSE '' END)"
+	const pending = holdReason + " NOT IN ('', 'metadata-unavailable', 'comparison-image-unavailable', 'comparison-image-failed')"
+	const saved = "decision IN ('same', 'different') AND reason <> 'card-merge-required'"
+	base := db.Model(&entity.CardSourceRecord{})
+	var all int64
+	if err := base.Where(pending).Count(&all).Error; err != nil {
+		return nil, meta, ungerr.Wrap(err, "counting all card reviews")
+	}
+	meta.PendingAll = int(all)
+	scope := func() *gorm.DB {
+		query := db.Model(&entity.CardSourceRecord{})
+		if req.ExpansionSetID != uuid.Nil {
+			query = query.Where("expansion_set_id = ? OR accepted_expansion_set_id = ?", req.ExpansionSetID, req.ExpansionSetID)
+		}
+		return query
+	}
+	var reasons []struct {
+		Reason string
+		Count  int
+	}
+	if err := scope().Select(holdReason + " AS reason, count(*) AS count").Where(pending).Group(holdReason).Order("reason").Scan(&reasons).Error; err != nil {
+		return nil, meta, ungerr.Wrap(err, "counting card review reasons")
+	}
+	for _, reason := range reasons {
+		meta.Reasons = append(meta.Reasons, reason.Reason)
+		if req.Reason == "" || req.Reason == reason.Reason {
+			meta.Pending += reason.Count
+		}
+	}
+	var savedCount int64
+	if err := scope().Where(saved).Count(&savedCount).Error; err != nil {
+		return nil, meta, ungerr.Wrap(err, "counting saved card decisions")
+	}
+	meta.Saved = int(savedCount)
+	query := scope()
+	if req.View == "saved" {
+		meta.Total = meta.Saved
+		query = query.Where(saved)
+	} else {
+		meta.Total = meta.Pending
+		query = query.Where(pending)
+		if req.Reason != "" {
+			query = query.Where(holdReason+" = ?", req.Reason)
+		}
+	}
+	last := max(1, (meta.Total+req.Limit-1)/req.Limit)
+	meta.Page = min(meta.Page, last)
+	records := []entity.CardSourceRecord{}
+	if err := query.Select("id", "expansion_set_id").Order("source, upstream_id, id").Limit(req.Limit).Offset((meta.Page - 1) * req.Limit).Find(&records).Error; err != nil {
+		return nil, meta, ungerr.Wrap(err, "reading card review page")
+	}
+	return records, meta, nil
 }
 
 func (r *cardSourceRepository) ListNumberIdentities(ctx context.Context, setID uuid.UUID) ([]entity.CardSourceRecord, error) {

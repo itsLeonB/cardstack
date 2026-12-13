@@ -100,6 +100,66 @@ function renderAdminAt(path: string) {
   return router
 }
 
+it("shows unavailable source counts without hiding an available hosted Card count", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      outcomes: {
+        ...run.outcomes,
+        version: 1,
+        sourceCountsAvailable: false,
+        cardsWithoutHostedImage: 3,
+      },
+    },
+  }
+  renderAdminAt(`/catalog-workflow?run=${runID}`)
+  expect(
+    await screen.findByText("Cards without a usable hosted image: 3")
+  ).toBeTruthy()
+  expect(
+    screen.getByText(
+      "Source records with missing images: Unavailable for this attempt"
+    )
+  ).toBeTruthy()
+  expect(
+    screen.getByText(
+      "Source records with invalid images: Unavailable for this attempt"
+    )
+  ).toBeTruthy()
+  expect(
+    screen.getByText("Hosting only: Unavailable for this attempt")
+  ).toBeTruthy()
+  expect(screen.queryByText(/Legacy image-gap count/)).toBeNull()
+})
+
+it("shows new source counts when the hosted Card count is unavailable", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      outcomes: {
+        ...run.outcomes,
+        version: 1,
+        sourceCountsAvailable: true,
+        missingSourceImages: 2,
+        invalidSourceImages: 1,
+      },
+    },
+  }
+  renderAdminAt(`/catalog-workflow?run=${runID}`)
+  expect(
+    await screen.findByText(
+      "Cards without a usable hosted image: Unavailable for this attempt"
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Source records with missing images: 2")).toBeTruthy()
+  expect(screen.getByText("Source records with invalid images: 1")).toBeTruthy()
+  expect(screen.queryByText(/Legacy image-gap count/)).toBeNull()
+})
+
 it("keeps old saved image counts distinct from the new Card count", async () => {
   current = {
     active: null,
@@ -203,9 +263,33 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
             ],
           },
         })
-      if (url.pathname === "/admin/card-source-records") {
-        expect(url.searchParams.has("expansionSetId")).toBe(false)
-        return Response.json({ data: records })
+      if (url.pathname === "/admin/card-match-reviews") {
+        const allPending = records.filter((record) => record.work === "review")
+        const set = url.searchParams.get("expansionSetId")
+        const scoped = records.filter(
+          (record) => !set || record.expansionSetId === set
+        )
+        const reason = url.searchParams.get("reason")
+        const pending = scoped.filter(
+          (record) =>
+            record.work === "review" && (!reason || record.reason === reason)
+        )
+        const saved = scoped.filter((record) => record.decision === "same")
+        return Response.json({
+          data: url.searchParams.get("view") === "saved" ? saved : pending,
+          meta: {
+            total:
+              url.searchParams.get("view") === "saved"
+                ? saved.length
+                : pending.length,
+            page: 1,
+            limit: 20,
+            pending: pending.length,
+            pendingAll: allPending.length,
+            saved: saved.length,
+            reasons: [...new Set(allPending.map((record) => record.reason))],
+          },
+        })
       }
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body))
@@ -253,7 +337,7 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
     target: { value: "likely-image-match" },
   })
   expect(
-    screen.getByRole("img", { name: "Asia DAR: Held energy" })
+    await screen.findByRole("img", { name: "Asia DAR: Held energy" })
   ).toBeTruthy()
   expect(
     screen.getByRole("img", { name: "Collector 100: Candidate energy" })
@@ -263,6 +347,13 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
       .getByRole("link", { name: "Source page: Asia 2" })
       .getAttribute("href")
   ).toContain("/detail/2/")
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Confirm same Card" })
+        .hasAttribute("disabled")
+    ).toBe(false)
+  )
   fireEvent.click(screen.getByRole("button", { name: "Confirm same Card" }))
   await screen.findByText(
     "0 pending reviews remaining (1 across all sets in this queue)."
@@ -270,7 +361,9 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
   fireEvent.change(screen.getByLabelText("View"), {
     target: { value: "saved" },
   })
-  fireEvent.click(screen.getByRole("button", { name: "Reopen decision" }))
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reopen decision" })
+  )
   await screen.findByRole("option", { name: "Saved decisions (0)" })
   fireEvent.change(screen.getByLabelText("View"), {
     target: { value: "pending" },

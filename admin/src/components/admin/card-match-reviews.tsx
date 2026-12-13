@@ -5,7 +5,7 @@ import { useListCatalogSeries } from "@/generated/endpoints/catalog/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import {
-  listAdminCardSourceRecords,
+  listAdminCardMatchReviews,
   resolveAdminCardSourceRecord,
 } from "@/generated/endpoints/admin/admin"
 import type {
@@ -139,7 +139,8 @@ function DecisionHistory({ record }: { record: CardSourceRecord }) {
 export function CardMatchReviews({ setId }: { setId?: string }) {
   const [expansionSet, setExpansionSet] = useState("")
   const [reason, setReason] = useState("")
-  const [view, setView] = useState("pending")
+  const [view, setView] = useState<"pending" | "saved">("pending")
+  const [page, setPage] = useState(1)
   const setsQuery = useListCatalogSeries({ query: { enabled: !setId } })
   const browse =
     setsQuery.data?.status === 200 ? setsQuery.data.data.data : undefined
@@ -181,36 +182,41 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
       }),
   })
   const query = useQuery({
-    queryKey: ["card-source-records", setId],
+    queryKey: ["card-source-records", setId, expansionSet, reason, view, page],
     queryFn: async ({ signal }) => {
-      const response = await listAdminCardSourceRecords(
-        setId ? { expansionSetId: setId } : undefined,
+      const response = await listAdminCardMatchReviews(
+        {
+          expansionSetId: setId || expansionSet || undefined,
+          reason: reason || undefined,
+          view,
+          page,
+          limit: 20,
+        },
         { signal }
       )
       if (response.status !== 200)
         throw new Error("Could not load Card Match Reviews.")
-      return response.data.data
+      return response.data
     },
   })
-  const saved =
-    query.data?.filter(
-      (record) =>
-        (record.decision === "same" || record.decision === "different") &&
-        record.reason !== "card-merge-required"
-    ) ?? []
-  const allPending =
-    query.data?.filter((record) => record.work === "review") ?? []
-  const matchesSet = (record: CardSourceRecord) =>
-    !expansionSet || record.expansionSetId === expansionSet
-  const pending = allPending.filter(
-    (record) => matchesSet(record) && (!reason || record.reason === reason)
-  )
-  const decisions = saved.filter(matchesSet)
+  const meta = query.data?.meta
+  const records = query.data?.data ?? []
+  const pending = view === "pending" ? records : []
+  const decisions = view === "saved" ? records : []
+  const pendingCount = meta?.pending ?? 0
+  const savedCount = meta?.saved ?? 0
   const reasons = [
-    ...new Set(
-      [reason, ...allPending.map((record) => record.reason)].filter(Boolean)
-    ),
+    ...new Set([reason, ...(meta?.reasons ?? [])].filter(Boolean)),
   ].sort()
+  const pages = Math.max(1, Math.ceil((meta?.total ?? 0) / (meta?.limit ?? 20)))
+  if (
+    meta &&
+    page !== meta.page &&
+    query.isFetchedAfterMount &&
+    query.isSuccess &&
+    !query.isFetching
+  )
+    setPage(meta.page)
 
   return (
     <section aria-label="Card Match Reviews" className="flex flex-col gap-4">
@@ -230,7 +236,10 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
               id="review-expansion-set"
               className={SELECT_CLASS}
               value={expansionSet}
-              onChange={(event) => setExpansionSet(event.target.value)}
+              onChange={(event) => {
+                setExpansionSet(event.target.value)
+                setPage(1)
+              }}
             >
               <option value="">All Expansion Sets</option>
               {sets.map((set) => (
@@ -248,7 +257,10 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
             disabled={view === "saved"}
             className={SELECT_CLASS}
             value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            onChange={(event) => {
+              setReason(event.target.value)
+              setPage(1)
+            }}
           >
             <option value="">All hold reasons</option>
             {reasons.map((item) => (
@@ -264,10 +276,13 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
             id="review-view"
             className={SELECT_CLASS}
             value={view}
-            onChange={(event) => setView(event.target.value)}
+            onChange={(event) => {
+              setView(event.target.value === "saved" ? "saved" : "pending")
+              setPage(1)
+            }}
           >
-            <option value="pending">Pending reviews ({pending.length})</option>
-            <option value="saved">Saved decisions ({decisions.length})</option>
+            <option value="pending">Pending reviews ({pendingCount})</option>
+            <option value="saved">Saved decisions ({savedCount})</option>
           </select>
         </Field>
       </FieldGroup>
@@ -289,7 +304,7 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
       ) : (
         <>
           <p role="status">
-            {pending.length} pending reviews remaining ({allPending.length}{" "}
+            {pendingCount} pending reviews remaining ({meta?.pendingAll ?? 0}{" "}
             across all sets in this queue).
           </p>
           {view === "pending" &&
@@ -462,9 +477,29 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
                 ))}
               </ul>
             ))}
+          <nav
+            aria-label="Card Match Review pages"
+            className="flex items-center gap-3"
+          >
+            <Button
+              variant="outline"
+              disabled={page <= 1 || query.isFetching}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </Button>
+            <span>{`Page ${page} of ${pages}`}</span>
+            <Button
+              variant="outline"
+              disabled={page >= pages || query.isFetching}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </Button>
+          </nav>
           {view === "saved" ? (
             <section aria-label="Saved decisions">
-              <h3>Saved decisions ({decisions.length})</h3>
+              <h3>Saved decisions ({savedCount})</h3>
               {decisions.length === 0 ? (
                 <p>No saved decisions match these filters.</p>
               ) : null}

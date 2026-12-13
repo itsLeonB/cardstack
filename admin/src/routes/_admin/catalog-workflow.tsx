@@ -56,6 +56,10 @@ function CatalogWorkflowPage() {
   })
   const view = query.data?.status === 200 ? query.data.data.data : undefined
   const selected = view?.selected
+  const sourceCountsAvailable =
+    selected?.outcomes.sourceCountsAvailable ??
+    (!selected?.outcomes.version ||
+      selected?.outcomes.cardsWithoutHostedImage !== undefined)
   async function accept(response: Awaited<ReturnType<typeof startCatalogRun>>) {
     if (response.status !== 200) {
       setError(response.data.detail ?? "Could not start the run.")
@@ -156,19 +160,25 @@ function CatalogWorkflowPage() {
             className="flex flex-col gap-2"
           >
             <h2>Latest ingestion attempt</h2>
-            {selected.outcomes.cardsWithoutHostedImage !== undefined ? (
+            {selected.outcomes.version ||
+            selected.outcomes.cardsWithoutHostedImage !== undefined ? (
               <>
                 <p>
                   Cards without a usable hosted image:{" "}
-                  {selected.outcomes.cardsWithoutHostedImage}
+                  {selected.outcomes.cardsWithoutHostedImage ??
+                    "Unavailable for this attempt"}
                 </p>
                 <p>
                   Source records with missing images:{" "}
-                  {selected.outcomes.missingSourceImages}
+                  {sourceCountsAvailable
+                    ? selected.outcomes.missingSourceImages
+                    : "Unavailable for this attempt"}
                 </p>
                 <p>
                   Source records with invalid images:{" "}
-                  {selected.outcomes.invalidSourceImages}
+                  {sourceCountsAvailable
+                    ? selected.outcomes.invalidSourceImages
+                    : "Unavailable for this attempt"}
                 </p>
               </>
             ) : (
@@ -178,7 +188,12 @@ function CatalogWorkflowPage() {
                 available.
               </p>
             )}
-            <p>Hosting only: {selected.outcomes.hostingOnly}</p>
+            <p>
+              Hosting only:{" "}
+              {sourceCountsAvailable
+                ? selected.outcomes.hostingOnly
+                : "Unavailable for this attempt"}
+            </p>
             <p>Retryable error groups: {selected.outcomes.retryableErrors}</p>
             <p>Image repairs: {selected.outcomes.imageRepairs}</p>
             <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
