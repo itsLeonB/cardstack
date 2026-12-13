@@ -54,6 +54,22 @@ type CardSourceListRequest struct {
 	ExpansionSetID uuid.UUID
 }
 
+type CardReviewListRequest struct {
+	ExpansionSetID uuid.UUID
+	View           string
+	Reason         string
+	Page           int
+	Limit          int
+}
+
+type CardReviewMeta struct {
+	PaginationMeta
+	Pending    int      `json:"pending"`
+	PendingAll int      `json:"pendingAll"`
+	Saved      int      `json:"saved"`
+	Reasons    []string `json:"reasons"`
+}
+
 type CardSourceResolution struct {
 	ID             uuid.UUID
 	ExpansionSetID uuid.UUID

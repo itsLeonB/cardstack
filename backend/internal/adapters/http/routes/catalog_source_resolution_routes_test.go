@@ -149,7 +149,7 @@ func TestCatalogIdentityChangeHoldsAndConfirmsCorrection(t *testing.T) {
 				code, _ := updateCard(t, api, c, first.Card.ID, c.editBody("Admin name", "Trainer"))
 				require.Equal(t, http.StatusOK, code)
 			}
-			require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", first.Card.ID).Update("image_key", "accepted-hosted-image").Error)
+			require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.Card{}).Where("id = ?", first.Card.ID).Update("image_key", "accepted-hosted-image").Error)
 			request.Observation.Number, request.Card.LocalID = "1", "1"
 			formatted, err := ingestion.Save(t.Context(), request)
 			require.NoError(t, err)

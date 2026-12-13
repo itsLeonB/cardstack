@@ -18,4 +18,5 @@ export interface CatalogIngestionOutcomes {
   pendingReview: number;
   retryableErrors: number;
   skipped: number;
+  version?: number;
 }

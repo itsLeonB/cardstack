@@ -5,9 +5,11 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { CardMatchReviews } from "./card-match-reviews"
+import type { CardSourceRecord } from "@/generated/models"
 
 afterEach(() => {
   cleanup()
@@ -18,6 +20,48 @@ function json<T>(data: T, status = 200) {
   return new Response(JSON.stringify({ data }), {
     status,
     headers: { "content-type": "application/json" },
+  })
+}
+
+// Existing flow fixtures describe a full queue; serve them through the paged API contract.
+function reviewServer(
+  handler: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await handler(input, init)
+    if (init?.method === "POST" || !response.ok) return response
+    const body: { data: CardSourceRecord[] } = await response.json()
+    const url = new URL(String(input))
+    const pending = body.data.filter((record) => record.work === "review")
+    const saved = body.data.filter(
+      (record) =>
+        ["same", "different"].includes(record.decision) &&
+        record.reason !== "card-merge-required"
+    )
+    const reason = url.searchParams.get("reason")
+    const filtered = pending.filter(
+      (record) => !reason || record.reason === reason
+    )
+    const records = url.searchParams.get("view") === "saved" ? saved : filtered
+    const limit = Number(url.searchParams.get("limit") ?? 20)
+    const page = Math.min(
+      Number(url.searchParams.get("page") ?? 1),
+      Math.max(1, Math.ceil(records.length / limit))
+    )
+    return Response.json({
+      data: records.slice((page - 1) * limit, page * limit),
+      meta: {
+        total: records.length,
+        page,
+        limit,
+        pending: filtered.length,
+        pendingAll: pending.length,
+        saved: saved.length,
+        reasons: [
+          ...new Set(pending.map((record) => record.reason).filter(Boolean)),
+        ].sort(),
+      },
+    })
   })
 }
 
@@ -32,6 +76,120 @@ function renderReviews() {
     </QueryClientProvider>
   )
 }
+
+it.each(["pending", "saved"])(
+  "pages the %s queue, resets filters, and clamps after its last decision",
+  async (view) => {
+    let resolved = false
+    const requests: URL[] = []
+    const record = (index: number) => ({
+      id: String(index),
+      expansionSetId: "set-1",
+      source: "pokemon-asia",
+      upstreamId: String(index),
+      number: String(index),
+      name: `Printing ${index}`,
+      work: "review",
+      reason: "review-pending",
+      decision: view === "saved" ? "same" : "pending",
+      reviewVersion: "full-set-version",
+      candidates: [],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          expect(JSON.parse(String(init.body))).toEqual({
+            expansionSetId: "set-1",
+            reviewVersion: "full-set-version",
+            decision: view === "saved" ? "reopen" : "different",
+          })
+          resolved = true
+          return json({})
+        }
+        const url = new URL(String(input))
+        expect(url.pathname).toBe("/admin/card-match-reviews")
+        expect(url.searchParams.get("limit")).toBe("20")
+        expect(url.searchParams.get("expansionSetId")).toBe("set-1")
+        requests.push(url)
+        const page = resolved ? 1 : Number(url.searchParams.get("page"))
+        return Response.json({
+          data:
+            page === 2
+              ? [record(21)]
+              : Array.from({ length: 20 }, (_, i) => record(i + 1)),
+          meta: {
+            page,
+            limit: 20,
+            total: resolved ? 20 : 21,
+            pending: resolved ? 20 : 21,
+            pendingAll: resolved ? 20 : 21,
+            saved: resolved ? 20 : 21,
+            reasons: ["review-pending", "source-identity-changed"],
+          },
+        })
+      })
+    )
+    renderReviews()
+    await screen.findByText("Page 1 of 2")
+    if (view === "saved") {
+      fireEvent.change(screen.getByLabelText("View"), {
+        target: { value: "saved" },
+      })
+      await screen.findByRole("button", { name: "Next" })
+    }
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")
+      ).toBe(false)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    await screen.findByText("Page 2 of 2")
+    expect(await screen.findByText("Asia 21: Printing 21")).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("View"), {
+      target: { value: view === "saved" ? "pending" : "saved" },
+    })
+    await screen.findByText("Page 1 of 2")
+    fireEvent.change(screen.getByLabelText("View"), { target: { value: view } })
+    await screen.findByText("Page 1 of 2")
+    if (view === "pending") {
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")
+        ).toBe(false)
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Next" }))
+      await screen.findByText("Page 2 of 2")
+      fireEvent.change(screen.getByLabelText("Hold reason"), {
+        target: { value: "source-identity-changed" },
+      })
+      await screen.findByText("Page 1 of 2")
+      expect(requests.at(-1)?.searchParams.get("reason")).toBe(
+        "source-identity-changed"
+      )
+    }
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")
+      ).toBe(false)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    await screen.findByText("Page 2 of 2")
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: view === "saved" ? "Reopen decision" : "Create a different Card",
+      })
+    )
+    await screen.findByText("Page 1 of 1")
+    await waitFor(() =>
+      expect(requests.at(-1)?.searchParams.get("page")).toBe("1")
+    )
+    expect(screen.queryByText("Asia 21: Printing 21")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")
+    ).toBe(true)
+  }
+)
 
 it("reopens a saved decision held by changed identity before resolving it", async () => {
   const record = {
@@ -53,7 +211,7 @@ it("reopens a saved decision held by changed identity before resolving it", asyn
   const decisions: string[] = []
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    reviewServer(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body))
         expect(body.reviewVersion).toBe(record.reviewVersion)
@@ -97,7 +255,7 @@ it("reopens a saved decision held by changed identity before resolving it", asyn
 it("compares a changed source with the accepted Card even without candidates", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () =>
+    reviewServer(async () =>
       json([
         {
           id: "changed",
@@ -151,7 +309,7 @@ it.each(["same", "different"])(
     let corrected = false
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      reviewServer(async (_input: RequestInfo | URL, init?: RequestInit) => {
         if (init?.method === "POST") {
           expect(JSON.parse(String(init.body))).toEqual(
             reopened
@@ -214,7 +372,9 @@ it.each(["same", "different"])(
     fireEvent.change(screen.getByLabelText("View"), {
       target: { value: "saved" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Reopen decision" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reopen decision" })
+    )
     await screen.findByRole("option", { name: "Saved decisions (0)" })
     fireEvent.change(screen.getByLabelText("View"), {
       target: { value: "pending" },
@@ -245,7 +405,7 @@ it("resolves a moved observation from the accepted Card's set without redefining
   let resolved = false
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    reviewServer(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({
           expansionSetId: "set-2",
@@ -298,7 +458,7 @@ it("resolves a moved observation from the accepted Card's set without redefining
 
 it("records a same-Card proposal between existing Cards as merge-required", async () => {
   let proposed = false
-  const fetcher = vi.fn(
+  const fetcher = reviewServer(
     async (_input: RequestInfo | URL, init?: RequestInit) => {
       const record = {
         id: "linked-source",
@@ -352,7 +512,7 @@ it("records a same-Card proposal between existing Cards as merge-required", asyn
 it("keeps a stale review visible and shows the failed decision inline", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    reviewServer(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST")
         return new Response(
           JSON.stringify({
@@ -394,7 +554,7 @@ it("keeps a stale review visible and shows the failed decision inline", async ()
 it("shows a required Card Merge without offering source reassignment", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () =>
+    reviewServer(async () =>
       json([
         {
           id: "merge",
@@ -432,7 +592,7 @@ it.each([
   ["Leave pending", "pending", undefined],
 ])("saves %s and refreshes the review", async (label, decision, cardId) => {
   let resolved = false
-  const fetcher = vi.fn(
+  const fetcher = reviewServer(
     async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({
@@ -499,7 +659,7 @@ it("renders upstream text without HTML and rejects unsafe image and source links
   const name = "<img src=x onerror=alert(1)>"
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () =>
+    reviewServer(async () =>
       json([
         {
           id: "unsafe",
@@ -529,7 +689,7 @@ it("lets an Admin retry a failed queue read", async () => {
   let failed = true
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => json([], failed ? 500 : 200))
+    reviewServer(async () => json([], failed ? 500 : 200))
   )
   renderReviews()
   expect(await screen.findByRole("alert")).toHaveProperty(
@@ -548,10 +708,10 @@ it("lets an Admin retry a failed queue read", async () => {
 it("shows held source evidence and candidate images", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    reviewServer(async (input: RequestInfo | URL) => {
       const url = new URL(String(input))
       if (
-        url.pathname !== "/admin/card-source-records" ||
+        url.pathname !== "/admin/card-match-reviews" ||
         url.searchParams.get("expansionSetId") !== "set-1"
       )
         return json([], 400)

@@ -87,6 +87,7 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 }
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
+	outcomes.Version = 1
 	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
 	defer func() {
 		for _, outcome := range discovery.outcomes {

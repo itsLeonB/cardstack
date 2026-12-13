@@ -156,11 +156,13 @@ function CatalogWorkflowPage() {
             className="flex flex-col gap-2"
           >
             <h2>Latest ingestion attempt</h2>
-            {selected.outcomes.cardsWithoutHostedImage !== undefined ? (
+            {selected.outcomes.version ||
+            selected.outcomes.cardsWithoutHostedImage !== undefined ? (
               <>
                 <p>
                   Cards without a usable hosted image:{" "}
-                  {selected.outcomes.cardsWithoutHostedImage}
+                  {selected.outcomes.cardsWithoutHostedImage ??
+                    "Unavailable for this attempt"}
                 </p>
                 <p>
                   Source records with missing images:{" "}

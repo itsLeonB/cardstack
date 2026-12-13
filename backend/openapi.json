@@ -1162,6 +1162,54 @@
         ],
         "type": "object"
       },
+      "CardReviewMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "page": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pendingAll": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "saved": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending",
+          "pendingAll",
+          "saved",
+          "reasons",
+          "total",
+          "page",
+          "limit"
+        ],
+        "type": "object"
+      },
       "CardSourceDecision": {
         "additionalProperties": false,
         "properties": {
@@ -1549,6 +1597,10 @@
             "type": "integer"
           },
           "skipped": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
             "format": "int64",
             "type": "integer"
           }
@@ -2382,6 +2434,28 @@
         },
         "required": [
           "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeWithMetaListCardSourceRecordCardReviewMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CardReviewMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ],
         "type": "object"
       },
@@ -4109,6 +4183,106 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/admin/card-match-reviews": {
+      "get": {
+        "operationId": "list-admin-card-match-reviews",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "expansionSetId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "saved"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeWithMetaListCardSourceRecordCardReviewMeta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Page Card Match Reviews with full queue counts and complete set evidence",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/card-source-records": {
       "get": {
         "operationId": "list-admin-card-source-records",

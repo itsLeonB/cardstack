@@ -61,6 +61,19 @@ function renderForm(writeResponse?: () => Response) {
           : savedResponse(method === "POST" ? 201 : 200)
       }
       if (path === "/admin/card-source-records") return json({ data: [] })
+      if (path === "/admin/card-match-reviews")
+        return Response.json({
+          data: [],
+          meta: {
+            total: 0,
+            page: 1,
+            limit: 20,
+            pending: 0,
+            pendingAll: 0,
+            saved: 0,
+            reasons: [],
+          },
+        })
       return json({ data: SERIES })
     })
   )

@@ -42,10 +42,12 @@ import type {
   EnvelopeListCardSourceRecord,
   EnvelopeReviewPhoto,
   EnvelopeReviewUpload,
+  EnvelopeWithMetaListCardSourceRecordCardReviewMeta,
   EnvelopeWithMetaListReviewItemPaginationMeta,
   ErrorModel,
   GetAdminCardParams,
   GetCatalogRunParams,
+  ListAdminCardMatchReviewsParams,
   ListAdminCardSourceRecordsParams,
   ListReviewQueueParams,
   ResolveCardSourceInputBody,
@@ -81,6 +83,137 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type listAdminCardMatchReviewsResponse200 = {
+  data: EnvelopeWithMetaListCardSourceRecordCardReviewMeta
+  status: 200
+}
+
+export type listAdminCardMatchReviewsResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type listAdminCardMatchReviewsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type listAdminCardMatchReviewsResponseSuccess = (listAdminCardMatchReviewsResponse200) & {
+  headers: Headers;
+};
+export type listAdminCardMatchReviewsResponseError = (listAdminCardMatchReviewsResponse503 | listAdminCardMatchReviewsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listAdminCardMatchReviewsResponse = (listAdminCardMatchReviewsResponseSuccess | listAdminCardMatchReviewsResponseError)
+
+export const getListAdminCardMatchReviewsUrl = (params?: ListAdminCardMatchReviewsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-match-reviews?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-match-reviews`
+}
+
+/**
+ * @summary Page Card Match Reviews with full queue counts and complete set evidence
+ */
+export const listAdminCardMatchReviews = async (params?: ListAdminCardMatchReviewsParams, options?: Parameters<typeof customFetch>[1]): Promise<listAdminCardMatchReviewsResponse> => {
+
+  return customFetch<listAdminCardMatchReviewsResponse>(getListAdminCardMatchReviewsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminCardMatchReviewsQueryKey = (params?: ListAdminCardMatchReviewsParams,) => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-match-reviews`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAdminCardMatchReviewsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError = ErrorModel>(params?: ListAdminCardMatchReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminCardMatchReviewsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminCardMatchReviews>>> = ({ signal }) => listAdminCardMatchReviews(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAdminCardMatchReviewsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminCardMatchReviews>>>
+export type ListAdminCardMatchReviewsQueryError = ErrorModel
+
+
+export function useListAdminCardMatchReviews<TData = Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError = ErrorModel>(
+ params: undefined |  ListAdminCardMatchReviewsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminCardMatchReviews>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminCardMatchReviews>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminCardMatchReviews<TData = Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError = ErrorModel>(
+ params?: ListAdminCardMatchReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminCardMatchReviews>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminCardMatchReviews>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminCardMatchReviews<TData = Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError = ErrorModel>(
+ params?: ListAdminCardMatchReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Page Card Match Reviews with full queue counts and complete set evidence
+ */
+
+export function useListAdminCardMatchReviews<TData = Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError = ErrorModel>(
+ params?: ListAdminCardMatchReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminCardMatchReviews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAdminCardMatchReviewsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type listAdminCardSourceRecordsResponse200 = {
   data: EnvelopeListCardSourceRecord

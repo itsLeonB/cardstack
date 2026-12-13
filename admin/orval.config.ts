@@ -21,6 +21,7 @@ const operations = {
   "update-expansion-set": {},
   "list-catalog-rarities": {},
   "list-catalog-series": {},
+  "list-admin-card-match-reviews": {},
   "list-admin-card-source-records": {},
   "resolve-admin-card-source-record": {},
   "list-review-queue": {},
