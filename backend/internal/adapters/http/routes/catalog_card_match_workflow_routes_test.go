@@ -120,34 +120,45 @@ func TestCatalogIngestionCountsCardsApartFromSourceImageGaps(t *testing.T) {
 	assert.Equal(t, 7, old.MissingImages)
 }
 
-func TestCatalogIngestionHostedCountFailureRetainsNewSourceCounts(t *testing.T) {
-	api := catalogTestAPI(t)
-	c := api.seedAdminCatalog(t)
-	records := []entity.CardSourceRecord{
-		{ExpansionSetID: c.set.ID, Source: entity.SourcePokemonAsia, UpstreamID: "missing", Number: "001", ImageState: "missing", Reason: "metadata-unavailable"},
-		{ExpansionSetID: c.set.ID, Source: entity.SourceTCGCollector, UpstreamID: "invalid", Number: "002", ImageState: "invalid", Reason: "metadata-unavailable"},
+func TestCatalogIngestionCountFailuresTrackAvailability(t *testing.T) {
+	for _, sourceFailure := range []bool{false, true} {
+		t.Run(map[bool]string{false: "hosted count", true: "source counts"}[sourceFailure], func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			records := []entity.CardSourceRecord{
+				{ExpansionSetID: c.set.ID, Source: entity.SourcePokemonAsia, UpstreamID: "missing", Number: "001", ImageState: "missing", Reason: "metadata-unavailable"},
+				{ExpansionSetID: c.set.ID, Source: entity.SourceTCGCollector, UpstreamID: "invalid", Number: "002", ImageState: "invalid", Reason: "metadata-unavailable"},
+			}
+			require.NoError(t, api.db.WithContext(t.Context()).Create(&records).Error)
+			countFailure := errors.New("count unavailable")
+			require.NoError(t, api.db.Callback().Query().After("gorm:query").Register("fail-outcome-count", func(tx *gorm.DB) {
+				if (sourceFailure && tx.Statement.Table == "card_source_records") || (!sourceFailure && tx.Statement.Table == "cards" && strings.Contains(tx.Statement.SQL.String(), "count(*)")) {
+					tx.Error = countFailure
+				}
+			}))
+			t.Cleanup(func() { require.NoError(t, api.db.Callback().Query().Remove("fail-outcome-count")) })
+			base := crud.NewRepository[entity.Card](api.db)
+			sources := repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))
+			identity := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(base), sources, pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store, mapper.ImageHost{})
+			images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(base), pokemonasia.NewIngester(api.db, api.store, 0), sources)
+			outcomes, err := service.NewCardIngestionRunService(identity, nil, images).RepairFirst(t.Context())
+			require.ErrorContains(t, err, countFailure.Error())
+			assert.Equal(t, 1, outcomes.Version)
+			require.NotNil(t, outcomes.SourceCountsAvailable)
+			assert.Equal(t, !sourceFailure, *outcomes.SourceCountsAvailable)
+			if sourceFailure {
+				require.NotNil(t, outcomes.CardsWithoutHostedImage)
+				assert.Zero(t, *outcomes.CardsWithoutHostedImage)
+			} else {
+				assert.Nil(t, outcomes.CardsWithoutHostedImage)
+				assert.Equal(t, 1, outcomes.MissingSourceImages)
+				assert.Equal(t, 1, outcomes.InvalidSourceImages)
+			}
+			run := entity.CatalogRun{State: "failed", Step: "host-images", Outcomes: outcomes}
+			require.NoError(t, api.db.WithContext(t.Context()).Create(&run).Error)
+			assert.Equal(t, outcomes, catalogView(t, api, c.bearerHeader, run.ID).Selected.Outcomes)
+		})
 	}
-	require.NoError(t, api.db.WithContext(t.Context()).Create(&records).Error)
-	countFailure := errors.New("hosted count unavailable")
-	require.NoError(t, api.db.Callback().Query().After("gorm:query").Register("fail-hosted-count", func(tx *gorm.DB) {
-		if tx.Statement.Table == "cards" && strings.Contains(tx.Statement.SQL.String(), "count(*)") {
-			tx.Error = countFailure
-		}
-	}))
-	t.Cleanup(func() { require.NoError(t, api.db.Callback().Query().Remove("fail-hosted-count")) })
-	base := crud.NewRepository[entity.Card](api.db)
-	sources := repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))
-	identity := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(base), sources, pokemonasia.NewCardImageReader(0), crud.NewRepository[entity.CardEmbedding](api.db), api.store, mapper.ImageHost{})
-	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(base), pokemonasia.NewIngester(api.db, api.store, 0), sources)
-	outcomes, err := service.NewCardIngestionRunService(identity, nil, images).RepairFirst(t.Context())
-	require.ErrorContains(t, err, countFailure.Error())
-	assert.Equal(t, 1, outcomes.Version)
-	assert.Nil(t, outcomes.CardsWithoutHostedImage)
-	assert.Equal(t, 1, outcomes.MissingSourceImages)
-	assert.Equal(t, 1, outcomes.InvalidSourceImages)
-	run := entity.CatalogRun{State: "failed", Step: "host-images", Outcomes: outcomes}
-	require.NoError(t, api.db.WithContext(t.Context()).Create(&run).Error)
-	assert.Equal(t, outcomes, catalogView(t, api, c.bearerHeader, run.ID).Selected.Outcomes)
 }
 
 func TestGlobalCardMatchReviewSnapshotDuringSourceMove(t *testing.T) {

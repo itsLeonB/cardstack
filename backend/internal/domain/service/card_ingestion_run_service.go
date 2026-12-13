@@ -88,6 +88,8 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
 	outcomes.Version = 1
+	sourceCountsAvailable := false
+	outcomes.SourceCountsAvailable = &sourceCountsAvailable
 	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
 	defer func() {
 		for _, outcome := range discovery.outcomes {
@@ -105,17 +107,18 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{Routine: true})
 		if readErr != nil {
 			err = errors.Join(err, readErr)
-			return
-		}
-		for _, record := range records {
-			if record.Work == "hosting-only" {
-				outcomes.HostingOnly++
-			}
-			switch record.ImageState {
-			case "missing":
-				outcomes.MissingSourceImages++
-			case "invalid":
-				outcomes.InvalidSourceImages++
+		} else {
+			sourceCountsAvailable = true
+			for _, record := range records {
+				if record.Work == "hosting-only" {
+					outcomes.HostingOnly++
+				}
+				switch record.ImageState {
+				case "missing":
+					outcomes.MissingSourceImages++
+				case "invalid":
+					outcomes.InvalidSourceImages++
+				}
 			}
 		}
 		missing, countErr := s.images.CountWithoutHostedImage(ctx)

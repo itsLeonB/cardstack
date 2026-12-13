@@ -61,7 +61,7 @@ func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardR
 	base := db.Model(&entity.CardSourceRecord{})
 	var all int64
 	if err := base.Where(pending).Count(&all).Error; err != nil {
-		return nil, meta, ungerr.Wrap(err, "counting all Card reviews")
+		return nil, meta, ungerr.Wrap(err, "counting all card reviews")
 	}
 	meta.PendingAll = int(all)
 	scope := func() *gorm.DB {
@@ -76,7 +76,7 @@ func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardR
 		Count  int
 	}
 	if err := scope().Select(holdReason + " AS reason, count(*) AS count").Where(pending).Group(holdReason).Order("reason").Scan(&reasons).Error; err != nil {
-		return nil, meta, ungerr.Wrap(err, "counting Card review reasons")
+		return nil, meta, ungerr.Wrap(err, "counting card review reasons")
 	}
 	for _, reason := range reasons {
 		meta.Reasons = append(meta.Reasons, reason.Reason)
@@ -86,7 +86,7 @@ func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardR
 	}
 	var savedCount int64
 	if err := scope().Where(saved).Count(&savedCount).Error; err != nil {
-		return nil, meta, ungerr.Wrap(err, "counting saved Card decisions")
+		return nil, meta, ungerr.Wrap(err, "counting saved card decisions")
 	}
 	meta.Saved = int(savedCount)
 	query := scope()
@@ -104,7 +104,7 @@ func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardR
 	meta.Page = min(meta.Page, last)
 	records := []entity.CardSourceRecord{}
 	if err := query.Select("id", "expansion_set_id").Order("source, upstream_id, id").Limit(req.Limit).Offset((meta.Page - 1) * req.Limit).Find(&records).Error; err != nil {
-		return nil, meta, ungerr.Wrap(err, "reading Card review page")
+		return nil, meta, ungerr.Wrap(err, "reading card review page")
 	}
 	return records, meta, nil
 }

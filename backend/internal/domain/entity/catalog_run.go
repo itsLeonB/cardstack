@@ -6,7 +6,8 @@ import (
 )
 
 type CatalogIngestionOutcomes struct {
-	Version int `json:"version,omitempty"`
+	Version               int   `json:"version,omitempty"`
+	SourceCountsAvailable *bool `json:"sourceCountsAvailable,omitempty"`
 	// MissingImages retains the mixed source-record/legacy-Card count from old runs.
 	MissingImages           int  `json:"missingImages"`
 	CardsWithoutHostedImage *int `json:"cardsWithoutHostedImage,omitempty"`

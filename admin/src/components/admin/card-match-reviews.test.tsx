@@ -188,6 +188,17 @@ it.each(["pending", "saved"])(
     expect(
       screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")
     ).toBe(true)
+    resolved = false
+    fireEvent.click(screen.getByRole("button", { name: "Refresh reviews" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")
+      ).toBe(false)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    expect(await screen.findByText("Asia 21: Printing 21")).toBeTruthy()
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy()
+    expect(requests.at(-1)?.searchParams.get("page")).toBe("2")
   }
 )
 

@@ -1600,6 +1600,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "sourceCountsAvailable": {
+            "type": "boolean"
+          },
           "version": {
             "format": "int64",
             "type": "integer"

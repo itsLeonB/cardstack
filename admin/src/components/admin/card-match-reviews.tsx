@@ -209,7 +209,14 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
     ...new Set([reason, ...(meta?.reasons ?? [])].filter(Boolean)),
   ].sort()
   const pages = Math.max(1, Math.ceil((meta?.total ?? 0) / (meta?.limit ?? 20)))
-  if (meta && page !== meta.page) setPage(meta.page)
+  if (
+    meta &&
+    page !== meta.page &&
+    query.isFetchedAfterMount &&
+    query.isSuccess &&
+    !query.isFetching
+  )
+    setPage(meta.page)
 
   return (
     <section aria-label="Card Match Reviews" className="flex flex-col gap-4">

@@ -100,6 +100,40 @@ function renderAdminAt(path: string) {
   return router
 }
 
+it("shows unavailable source counts without hiding an available hosted Card count", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      outcomes: {
+        ...run.outcomes,
+        version: 1,
+        sourceCountsAvailable: false,
+        cardsWithoutHostedImage: 3,
+      },
+    },
+  }
+  renderAdminAt(`/catalog-workflow?run=${runID}`)
+  expect(
+    await screen.findByText("Cards without a usable hosted image: 3")
+  ).toBeTruthy()
+  expect(
+    screen.getByText(
+      "Source records with missing images: Unavailable for this attempt"
+    )
+  ).toBeTruthy()
+  expect(
+    screen.getByText(
+      "Source records with invalid images: Unavailable for this attempt"
+    )
+  ).toBeTruthy()
+  expect(
+    screen.getByText("Hosting only: Unavailable for this attempt")
+  ).toBeTruthy()
+  expect(screen.queryByText(/Legacy image-gap count/)).toBeNull()
+})
+
 it("shows new source counts when the hosted Card count is unavailable", async () => {
   current = {
     active: null,
@@ -109,6 +143,7 @@ it("shows new source counts when the hosted Card count is unavailable", async ()
       outcomes: {
         ...run.outcomes,
         version: 1,
+        sourceCountsAvailable: true,
         missingSourceImages: 2,
         invalidSourceImages: 1,
       },

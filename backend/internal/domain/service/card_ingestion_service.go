@@ -372,7 +372,7 @@ func (s *cardIngestionService) ListReviews(ctx context.Context, req dto.CardRevi
 		req.View = "pending"
 	}
 	if req.View != "pending" && req.View != "saved" {
-		return nil, meta, ungerr.ValidationError("Choose pending or saved Card reviews")
+		return nil, meta, ungerr.ValidationError("choose pending or saved card reviews")
 	}
 	req.Page, req.Limit = normalizePagination(req.Page, req.Limit)
 	err := s.sources.WithReadSnapshot(ctx, func(ctx context.Context) error {
