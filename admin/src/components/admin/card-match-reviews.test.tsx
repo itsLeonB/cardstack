@@ -56,6 +56,7 @@ function reviewServer(
         limit,
         pending: filtered.length,
         pendingAll: pending.length,
+        expansionSets: [],
         saved: saved.length,
         reasons: [
           ...new Set(pending.map((record) => record.reason).filter(Boolean)),
@@ -65,14 +66,102 @@ function reviewServer(
   })
 }
 
-function renderReviews() {
+it("orders View before eligible Expansion Sets and keeps selections only while eligible", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === "/catalog/series")
+        return json({
+          series: [
+            {
+              id: "series",
+              expansionSets: [{ id: "shared", name: "Shared", code: "BOTH" }],
+            },
+          ],
+          ungroupedExpansionSets: [
+            { id: "pending-only", name: "Pending only", code: "P" },
+            { id: "saved-only", name: "Saved only", code: "S" },
+            { id: "empty", name: "Empty", code: "ZERO" },
+          ],
+        })
+      return Response.json({
+        data: [],
+        meta: {
+          page: 1,
+          limit: 20,
+          total: 0,
+          pending: 0,
+          pendingAll: 24,
+          saved: 0,
+          reasons: ["review-pending", "source-identity-changed"],
+          expansionSets: [
+            { expansionSetId: "shared", pending: 23, saved: 1 },
+            { expansionSetId: "pending-only", pending: 1, saved: 0 },
+            { expansionSetId: "saved-only", pending: 0, saved: 1 },
+          ],
+        },
+      })
+    })
+  )
+  renderReviews("")
+  await screen.findByRole("option", { name: "Shared (BOTH)" })
+  expect(screen.getAllByRole("combobox").map((select) => select.id)).toEqual([
+    "review-view",
+    "review-expansion-set",
+    "review-reason",
+  ])
+  const set = screen.getByLabelText<HTMLSelectElement>("Expansion Set")
+  const options = () =>
+    within(set)
+      .getAllByRole("option")
+      .map((option) => option.textContent)
+  expect(options()).toEqual([
+    "All Expansion Sets",
+    "Shared (BOTH)",
+    "Pending only (P)",
+  ])
+  fireEvent.change(set, { target: { value: "shared" } })
+  await screen.findByRole("option", { name: "source-identity-changed" })
+  fireEvent.change(screen.getByLabelText("Hold reason"), {
+    target: { value: "source-identity-changed" },
+  })
+  await screen.findByText("No pending Card Match Reviews match these filters.")
+  expect(set.value).toBe("shared")
+  expect(screen.getByLabelText<HTMLSelectElement>("Hold reason").value).toBe(
+    "source-identity-changed"
+  )
+  expect(options()).toContain("Pending only (P)")
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "saved" },
+  })
+  await waitFor(() =>
+    expect(options()).toEqual([
+      "All Expansion Sets",
+      "Shared (BOTH)",
+      "Saved only (S)",
+    ])
+  )
+  expect(set.value).toBe("shared")
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "pending" },
+  })
+  await screen.findByRole("option", { name: "Pending only (P)" })
+  fireEvent.change(set, { target: { value: "pending-only" } })
+  fireEvent.change(screen.getByLabelText("View"), {
+    target: { value: "saved" },
+  })
+  await waitFor(() => expect(set.value).toBe(""))
+})
+
+function renderReviews(setId: string | undefined = "set-1") {
   return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <CardMatchReviews setId="set-1" />
+      <CardMatchReviews setId={setId} />
     </QueryClientProvider>
   )
 }
@@ -124,6 +213,13 @@ it.each(["pending", "saved"])(
             total: resolved ? 20 : 21,
             pending: resolved ? 20 : 21,
             pendingAll: resolved ? 20 : 21,
+            expansionSets: [
+              {
+                expansionSetId: "set-1",
+                pending: resolved ? 20 : 21,
+                saved: resolved ? 20 : 21,
+              },
+            ],
             saved: resolved ? 20 : 21,
             reasons: ["review-pending", "source-identity-changed"],
           },

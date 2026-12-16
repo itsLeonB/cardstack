@@ -200,6 +200,19 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
     },
   })
   const meta = query.data?.meta
+  const eligibleSets = meta?.expansionSets?.filter((set) => set[view] > 0) ?? []
+  if (
+    !setId &&
+    expansionSet &&
+    meta &&
+    query.isFetchedAfterMount &&
+    query.isSuccess &&
+    !query.isFetching &&
+    !eligibleSets.some((set) => set.expansionSetId === expansionSet)
+  ) {
+    setExpansionSet("")
+    setPage(1)
+  }
   const records = query.data?.data ?? []
   const pending = view === "pending" ? records : []
   const decisions = view === "saved" ? records : []
@@ -227,6 +240,21 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
         holdings.
       </p>
       <FieldGroup className="sm:flex-row">
+        <Field>
+          <FieldLabel htmlFor="review-view">View</FieldLabel>
+          <select
+            id="review-view"
+            className={SELECT_CLASS}
+            value={view}
+            onChange={(event) => {
+              setView(event.target.value === "saved" ? "saved" : "pending")
+              setPage(1)
+            }}
+          >
+            <option value="pending">Pending reviews ({pendingCount})</option>
+            <option value="saved">Saved decisions ({savedCount})</option>
+          </select>
+        </Field>
         {!setId ? (
           <Field>
             <FieldLabel htmlFor="review-expansion-set">
@@ -242,11 +270,17 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
               }}
             >
               <option value="">All Expansion Sets</option>
-              {sets.map((set) => (
-                <option key={set.id} value={set.id}>
-                  {set.name} ({set.code})
-                </option>
-              ))}
+              {sets
+                .filter((set) =>
+                  eligibleSets.some(
+                    (eligible) => eligible.expansionSetId === set.id
+                  )
+                )
+                .map((set) => (
+                  <option key={set.id} value={set.id}>
+                    {set.name} ({set.code})
+                  </option>
+                ))}
             </select>
           </Field>
         ) : null}
@@ -268,21 +302,6 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
                 {item}
               </option>
             ))}
-          </select>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="review-view">View</FieldLabel>
-          <select
-            id="review-view"
-            className={SELECT_CLASS}
-            value={view}
-            onChange={(event) => {
-              setView(event.target.value === "saved" ? "saved" : "pending")
-              setPage(1)
-            }}
-          >
-            <option value="pending">Pending reviews ({pendingCount})</option>
-            <option value="saved">Saved decisions ({savedCount})</option>
           </select>
         </Field>
       </FieldGroup>

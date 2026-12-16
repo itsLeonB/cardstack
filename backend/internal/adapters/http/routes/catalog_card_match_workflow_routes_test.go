@@ -52,9 +52,14 @@ func TestGlobalCardMatchReviewsUseCurrentSetEvidenceOnce(t *testing.T) {
 	require.Equal(t, http.StatusOK, paged.Code, paged.Body.String())
 	var acceptedSetPage struct {
 		Data []dto.CardSourceRecord `json:"data"`
+		Meta dto.CardReviewMeta     `json:"meta"`
 	}
 	require.NoError(t, json.Unmarshal(paged.Body.Bytes(), &acceptedSetPage))
 	require.Equal(t, current, acceptedSetPage.Data, "the accepted set retains moved observations with their current-set review context")
+	assert.ElementsMatch(t, []dto.CardReviewSetCount{
+		{ExpansionSetID: first.set.ID, Pending: 2},
+		{ExpansionSetID: second.set.ID, Pending: 1},
+	}, acceptedSetPage.Meta.ExpansionSets, "count moved observations once in each eligible set")
 	require.Len(t, globalMoved.Candidates, 1)
 	require.NotNil(t, globalMoved.Candidates[0].ExpansionSetID)
 	assert.Equal(t, first.set.ID, *globalMoved.Candidates[0].ExpansionSetID, "candidate evidence uses its actual set, not the moved observation set")
@@ -207,6 +212,7 @@ func TestGlobalCardMatchReviewSnapshotDuringSourceMove(t *testing.T) {
 func TestCardMatchReviewsPageFiltersAndFullEvidence(t *testing.T) {
 	api := catalogTestAPI(t)
 	c, other := api.seedAdminCatalog(t), api.seedAdminCatalog(t)
+	api.seedAdminCatalog(t) // An empty catalog set must not appear in review availability.
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "005", Name: "Accepted printing", ImageKey: "hosted-image", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
 	require.NoError(t, api.db.WithContext(t.Context()).Create(&card).Error)
 	records := []entity.CardSourceRecord{
@@ -250,6 +256,12 @@ func TestCardMatchReviewsPageFiltersAndFullEvidence(t *testing.T) {
 	assert.Equal(t, 6, first.Meta.Total)
 	assert.Equal(t, 6, first.Meta.Pending)
 	assert.Equal(t, 2, first.Meta.Saved)
+	require.Len(t, first.Meta.ExpansionSets, 2, "include sets outside the current page, not empty catalog sets")
+	counts := map[uuid.UUID][2]int{}
+	for _, set := range first.Meta.ExpansionSets {
+		counts[set.ExpansionSetID] = [2]int{set.Pending, set.Saved}
+	}
+	assert.Equal(t, map[uuid.UUID][2]int{c.set.ID: {5, 2}, other.set.ID: {1, 0}}, counts)
 	assert.Contains(t, first.Meta.Reasons, "card-merge-required", "reasons outside this page remain available")
 	require.Len(t, first.Data[0].Candidates, 1)
 	require.NotNil(t, first.Data[0].Candidates[0].SourceRecordID)
@@ -265,8 +277,10 @@ func TestCardMatchReviewsPageFiltersAndFullEvidence(t *testing.T) {
 	assert.Equal(t, records[2].ID, filtered.Data[0].ID)
 	assert.Equal(t, 2, filtered.Meta.Total)
 	assert.Equal(t, 6, filtered.Meta.PendingAll)
+	assert.Equal(t, first.Meta.ExpansionSets, filtered.Meta.ExpansionSets, "set availability ignores the selected set, reason and page")
 	saved := read("view=saved&limit=1&page=2&expansionSetId=" + c.set.ID.String())
 	require.Len(t, saved.Data, 1)
+	assert.Equal(t, first.Meta.ExpansionSets, saved.Meta.ExpansionSets, "both views expose global pending and saved counts")
 	assert.Equal(t, records[4].ID, saved.Data[0].ID)
 	require.NotNil(t, saved.Data[0].AcceptedCard)
 	assert.Equal(t, card.Name, saved.Data[0].AcceptedCard.Name)

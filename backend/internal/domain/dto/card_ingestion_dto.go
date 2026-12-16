@@ -62,7 +62,14 @@ type CardReviewListRequest struct {
 	Limit          int
 }
 
+type CardReviewSetCount struct {
+	ExpansionSetID uuid.UUID `json:"expansionSetId"`
+	Pending        int       `json:"pending"`
+	Saved          int       `json:"saved"`
+}
+
 type CardReviewMeta struct {
+	ExpansionSets []CardReviewSetCount `json:"expansionSets"`
 	PaginationMeta
 	Pending    int      `json:"pending"`
 	PendingAll int      `json:"pendingAll"`

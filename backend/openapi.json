@@ -1165,6 +1165,15 @@
       "CardReviewMeta": {
         "additionalProperties": false,
         "properties": {
+          "expansionSets": {
+            "items": {
+              "$ref": "#/components/schemas/CardReviewSetCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "limit": {
             "format": "int64",
             "type": "integer"
@@ -1200,6 +1209,7 @@
           }
         },
         "required": [
+          "expansionSets",
           "pending",
           "pendingAll",
           "saved",
@@ -1207,6 +1217,28 @@
           "total",
           "page",
           "limit"
+        ],
+        "type": "object"
+      },
+      "CardReviewSetCount": {
+        "additionalProperties": false,
+        "properties": {
+          "expansionSetId": {
+            "type": "string"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "saved": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expansionSetId",
+          "pending",
+          "saved"
         ],
         "type": "object"
       },
