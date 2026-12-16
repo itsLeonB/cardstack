@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import type { RefObject } from "react"
 import { SELECT_CLASS } from "@/components/admin/form-shared"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { useListCatalogSeries } from "@/generated/endpoints/catalog/catalog"
@@ -22,6 +23,7 @@ import {
 import type {
   CardSourceRecord,
   CardDuplicateCandidate,
+  CardReviewBatchResult,
 } from "@/generated/models"
 
 function sourceName(source: string) {
@@ -152,11 +154,15 @@ function BulkReviewActions({
   setLabel,
   disabled,
   onSaved,
+  setName,
+  finalFocus,
 }: {
   setId: string
   setLabel: string
   disabled: boolean
-  onSaved: (count: number) => void
+  onSaved: (result: CardReviewBatchResult) => void
+  setName: (id: string) => string
+  finalFocus?: RefObject<HTMLSelectElement | null>
 }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -191,7 +197,7 @@ function BulkReviewActions({
       return response.data.data
     },
     onSuccess: (result) => {
-      onSaved(result.count)
+      onSaved(result)
       setOpen(false)
       return queryClient.invalidateQueries({
         queryKey: ["card-source-records"],
@@ -203,8 +209,9 @@ function BulkReviewActions({
   return (
     <div className="flex flex-col gap-3">
       <p>
-        Apply to all pending reviews in this Expansion Set, across all pages and
-        hold reasons.
+        Apply to reviews that still need a decision for this Expansion Set,
+        across all pages and hold reasons. Saved decisions and follow-up rows
+        stay unchanged.
       </p>
       <div className="flex flex-wrap gap-3">
         <Button
@@ -239,7 +246,10 @@ function BulkReviewActions({
           if (!resolution.isPending) setOpen(value)
         }}
       >
-        <AlertDialogContent initialFocus={cancelRef} finalFocus={triggerRef}>
+        <AlertDialogContent
+          initialFocus={cancelRef}
+          finalFocus={finalFocus ?? triggerRef}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {preview.variables === "same"
@@ -249,8 +259,10 @@ function BulkReviewActions({
             <AlertDialogDescription>
               {setLabel}:{" "}
               {batch
-                ? `${batch.count} pending reviews across all pages and hold reasons.`
-                : "Preparing all pending reviews."}{" "}
+                ? batch.count > 0
+                  ? `${batch.count} reviews still need a decision across all pages and hold reasons.`
+                  : "No reviews still need a decision. Follow-up rows remain in Pending reviews."
+                : "Preparing reviews that still need a decision."}{" "}
               Saved decisions stay unchanged. If any review changed or fails,
               nothing saves.
             </AlertDialogDescription>
@@ -275,7 +287,15 @@ function BulkReviewActions({
                     Chosen Card: {target.name} ({target.localId}; {target.id})
                   </p>
                 ) : (
-                  <p>Create a separate Card.</p>
+                  <>
+                    <p>
+                      Create a separate Card in {setName(review.expansionSetId)}
+                      .
+                    </p>
+                    {review.expansionSetId !== setId ? (
+                      <p>Different from the selected Expansion Set.</p>
+                    ) : null}
+                  </>
                 )}
               </li>
             ))}
@@ -295,6 +315,7 @@ function BulkReviewActions({
               type="button"
               disabled={
                 !batch ||
+                batch.count === 0 ||
                 preview.isPending ||
                 preview.isError ||
                 resolution.isPending ||
@@ -323,10 +344,12 @@ export function CardMatchReviews({
   setLabel?: string
 }) {
   const [expansionSet, setExpansionSet] = useState("")
+  const setPickerRef = useRef<HTMLSelectElement>(null)
   const [reason, setReason] = useState("")
   const [view, setView] = useState<"pending" | "saved">("pending")
   const [page, setPage] = useState(1)
-  const [bulkSaved, setBulkSaved] = useState<number | null>(null)
+  const [bulkSaved, setBulkSaved] = useState<CardReviewBatchResult | null>(null)
+  const bulkResults = bulkSaved?.reviews ?? []
   const setsQuery = useListCatalogSeries({ query: { enabled: !setId } })
   const browse =
     setsQuery.data?.status === 200 ? setsQuery.data.data.data : undefined
@@ -452,6 +475,7 @@ export function CardMatchReviews({
             </FieldLabel>
             <select
               id="review-expansion-set"
+              ref={setPickerRef}
               className={SELECT_CLASS}
               value={expansionSet}
               onChange={(event) => {
@@ -513,13 +537,46 @@ export function CardMatchReviews({
           setId={setId || expansionSet}
           setLabel={setLabel || setName(setId || expansionSet)}
           onSaved={setBulkSaved}
+          setName={setName}
+          finalFocus={setId ? undefined : setPickerRef}
           disabled={
             resolution.isPending || query.isFetching || !query.isSuccess
           }
         />
       ) : null}
       {bulkSaved !== null ? (
-        <p role="status">{bulkSaved} reviews saved.</p>
+        <section
+          aria-label="Bulk review results"
+          className="flex flex-col gap-3"
+        >
+          <p role="status">
+            {bulkSaved.count} decisions saved.{" "}
+            {bulkResults.filter((record) => record.work === "review").length}{" "}
+            need follow-up.
+          </p>
+          <details>
+            <summary>Review results</summary>
+            <ol className="flex max-h-64 flex-col gap-3 overflow-y-auto">
+              {bulkResults.map((record) => (
+                <li key={record.id}>
+                  <p>
+                    {record.name} ({record.source} {record.upstreamId})
+                  </p>
+                  <p>Expansion Set: {setName(record.expansionSetId)}</p>
+                  <p>
+                    {record.reason === "card-merge-required"
+                      ? "Card Merge required; Cards stay separate."
+                      : record.work === "review"
+                        ? "Further review required."
+                        : record.decision === "different"
+                          ? "Separate Card created."
+                          : "Same Card confirmed."}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </details>
+        </section>
       ) : null}
       {resolution.isSuccess ? <p role="status">Decision saved.</p> : null}
       {query.isPending ? (
@@ -596,6 +653,10 @@ export function CardMatchReviews({
                               <Evidence evidence={candidate} />
                               {candidate.cardId &&
                               candidate.cardId !== record.cardId &&
+                              (!record.cardId ||
+                                !record.acceptedExpansionSetId ||
+                                record.acceptedExpansionSetId ===
+                                  record.expansionSetId) &&
                               record.reason !== "card-merge-required" &&
                               (!record.cardId ||
                                 !record.decision ||
@@ -629,22 +690,47 @@ export function CardMatchReviews({
                       </div>
                     </div>
                     <DecisionHistory record={record} />
+                    {record.decision === "same" ||
+                    record.decision === "different" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={resolution.isPending || query.isFetching}
+                        onClick={() =>
+                          resolution.mutate({ record, decision: "reopen" })
+                        }
+                      >
+                        Reopen decision
+                      </Button>
+                    ) : null}
                     {record.reason === "card-merge-required" ? (
                       <div className="flex flex-col gap-2">
                         <p role="status">
-                          Card Merge required. Both Cards and their holdings
-                          stay unchanged.
+                          {record.acceptedExpansionSetId &&
+                          record.acceptedExpansionSetId !==
+                            record.expansionSetId
+                            ? "This same-Card proposal needs individual review. Both Cards and their holdings stay unchanged."
+                            : "Card Merge required. Both Cards and their holdings stay unchanged."}
                         </p>
                         <p className="break-all">
                           Merge pair: {record.cardId} and{" "}
                           {record.decisionCardId}.
                         </p>
-                        <a
-                          href="/cards#merge-card-heading"
-                          className="text-foreground underline"
-                        >
-                          Open Card merge
-                        </a>
+                        {record.acceptedExpansionSetId &&
+                        record.acceptedExpansionSetId !==
+                          record.expansionSetId ? (
+                          <p>
+                            This saved pair spans different Expansion Sets.
+                            Reopen the decision to review this source again.
+                          </p>
+                        ) : (
+                          <a
+                            href="/cards#merge-card-heading"
+                            className="text-foreground underline"
+                          >
+                            Open Card merge
+                          </a>
+                        )}
                       </div>
                     ) : !record.cardId ||
                       record.decision === "pending" ||

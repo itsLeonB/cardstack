@@ -1218,10 +1218,20 @@
           "count": {
             "format": "int64",
             "type": "integer"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
-          "count"
+          "count",
+          "reviews"
         ],
         "type": "object"
       },

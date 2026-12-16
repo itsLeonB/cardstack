@@ -134,5 +134,6 @@ type CardReviewBatchPreview struct {
 }
 
 type CardReviewBatchResult struct {
-	Count int `json:"count"`
+	Count   int                `json:"count"`
+	Reviews []CardSourceRecord `json:"reviews"`
 }
