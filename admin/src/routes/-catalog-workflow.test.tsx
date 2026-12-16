@@ -286,6 +286,17 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
             limit: 20,
             pending: pending.length,
             pendingAll: allPending.length,
+            expansionSets: ["set-one", "set-two"].map((expansionSetId) => ({
+              expansionSetId,
+              pending: allPending.filter(
+                (record) => record.expansionSetId === expansionSetId
+              ).length,
+              saved: records.filter(
+                (record) =>
+                  record.expansionSetId === expansionSetId &&
+                  record.decision === "same"
+              ).length,
+            })),
             saved: saved.length,
             reasons: [...new Set(allPending.map((record) => record.reason))],
           },
@@ -333,6 +344,7 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
     target: { value: "number-reused-by-source" },
   })
   expect(screen.queryByText("Asia DAR: Held energy")).toBeNull()
+  await screen.findByRole("option", { name: "likely-image-match" })
   fireEvent.change(screen.getByLabelText("Hold reason"), {
     target: { value: "likely-image-match" },
   })
@@ -358,13 +370,29 @@ it("opens the global identity queue, filters evidence, saves and reopens a decis
   await screen.findByText(
     "0 pending reviews remaining (1 across all sets in this queue)."
   )
+  await waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLSelectElement>("Expansion Set").value
+    ).toBe("")
+  )
+  expect(screen.queryByRole("option", { name: "Second Set (TWO)" })).toBeNull()
   fireEvent.change(screen.getByLabelText("View"), {
     target: { value: "saved" },
+  })
+  await screen.findByRole("option", { name: "Second Set (TWO)" })
+  fireEvent.change(screen.getByLabelText("Expansion Set"), {
+    target: { value: "set-two" },
   })
   fireEvent.click(
     await screen.findByRole("button", { name: "Reopen decision" })
   )
   await screen.findByRole("option", { name: "Saved decisions (0)" })
+  await waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLSelectElement>("Expansion Set").value
+    ).toBe("")
+  )
+  expect(screen.queryByRole("option", { name: "Second Set (TWO)" })).toBeNull()
   fireEvent.change(screen.getByLabelText("View"), {
     target: { value: "pending" },
   })

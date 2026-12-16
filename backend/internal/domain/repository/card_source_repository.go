@@ -49,7 +49,7 @@ func (r *cardSourceRepository) WithReadSnapshot(ctx context.Context, read func(c
 }
 
 func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardReviewListRequest) ([]entity.CardSourceRecord, dto.CardReviewMeta, error) {
-	meta := dto.CardReviewMeta{PaginationMeta: dto.PaginationMeta{Page: req.Page, Limit: req.Limit}, Reasons: []string{}}
+	meta := dto.CardReviewMeta{PaginationMeta: dto.PaginationMeta{Page: req.Page, Limit: req.Limit}, Reasons: []string{}, ExpansionSets: []dto.CardReviewSetCount{}}
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
 		return nil, meta, err
@@ -58,6 +58,14 @@ func (r *cardSourceRepository) ListReviewPage(ctx context.Context, req dto.CardR
 	const holdReason = "COALESCE(NULLIF(reason, ''), CASE WHEN card_id IS NULL AND accepted_expansion_set_id IS NOT NULL THEN 'linked-card-deleted' ELSE '' END)"
 	const pending = holdReason + " NOT IN ('', 'metadata-unavailable', 'comparison-image-unavailable', 'comparison-image-failed')"
 	const saved = "decision IN ('same', 'different') AND reason <> 'card-merge-required'"
+	// A moved observation belongs to both its current and accepted set, once per set.
+	if err := db.Model(&entity.CardSourceRecord{}).
+		Joins("CROSS JOIN LATERAL (SELECT card_source_records.expansion_set_id UNION SELECT card_source_records.accepted_expansion_set_id WHERE card_source_records.accepted_expansion_set_id IS NOT NULL) AS review_set(expansion_set_id)").
+		Select("review_set.expansion_set_id, count(*) FILTER (WHERE " + pending + ") AS pending, count(*) FILTER (WHERE " + saved + ") AS saved").
+		Where("(" + pending + ") OR (" + saved + ")").
+		Group("review_set.expansion_set_id").Order("review_set.expansion_set_id").Scan(&meta.ExpansionSets).Error; err != nil {
+		return nil, meta, ungerr.Wrap(err, "counting card reviews by expansion set")
+	}
 	base := db.Model(&entity.CardSourceRecord{})
 	var all int64
 	if err := base.Where(pending).Count(&all).Error; err != nil {

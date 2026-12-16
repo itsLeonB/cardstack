@@ -70,6 +70,7 @@ function renderForm(writeResponse?: () => Response) {
             limit: 20,
             pending: 0,
             pendingAll: 0,
+            expansionSets: [],
             saved: 0,
             reasons: [],
           },

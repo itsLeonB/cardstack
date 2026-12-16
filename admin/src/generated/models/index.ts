@@ -22,6 +22,7 @@ export * from './cardMergePreviewReferenceCounts.ts';
 export * from './cardMergeRequest.ts';
 export * from './cardMergeResult.ts';
 export * from './cardReviewMeta.ts';
+export * from './cardReviewSetCount.ts';
 export * from './cardSourceDecision.ts';
 export * from './cardSourceRecord.ts';
 export * from './cardSummary.ts';
