@@ -35,6 +35,8 @@ import type {
   EnvelopeCardImageUpload,
   EnvelopeCardMergePreview,
   EnvelopeCardMergeResult,
+  EnvelopeCardReviewBatchPreview,
+  EnvelopeCardReviewBatchResult,
   EnvelopeCardSourceRecord,
   EnvelopeCatalogRunAdmission,
   EnvelopeCatalogRunView,
@@ -50,6 +52,8 @@ import type {
   ListAdminCardMatchReviewsParams,
   ListAdminCardSourceRecordsParams,
   ListReviewQueueParams,
+  PreviewCardReviewsInputBody,
+  ResolveCardReviewsInputBody,
   ResolveCardSourceInputBody,
   UpdateCardInputBody,
   UpdateExpansionSetInputBody
@@ -215,7 +219,229 @@ export function useListAdminCardMatchReviews<TData = Awaited<ReturnType<typeof l
 
 
 
-export type listAdminCardSourceRecordsResponse200 = {
+export type previewAdminCardMatchReviewsResponse200 = {
+  data: EnvelopeCardReviewBatchPreview
+  status: 200
+}
+
+export type previewAdminCardMatchReviewsResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type previewAdminCardMatchReviewsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type previewAdminCardMatchReviewsResponseSuccess = (previewAdminCardMatchReviewsResponse200) & {
+  headers: Headers;
+};
+export type previewAdminCardMatchReviewsResponseError = (previewAdminCardMatchReviewsResponse503 | previewAdminCardMatchReviewsResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewAdminCardMatchReviewsResponse = (previewAdminCardMatchReviewsResponseSuccess | previewAdminCardMatchReviewsResponseError)
+
+export const getPreviewAdminCardMatchReviewsUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-match-reviews/preview`
+}
+
+/**
+ * @summary Preview all pending Card Match Reviews in one Expansion Set
+ */
+export const previewAdminCardMatchReviews = async (previewCardReviewsInputBody: PreviewCardReviewsInputBody, options?: Parameters<typeof customFetch>[1]): Promise<previewAdminCardMatchReviewsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<previewAdminCardMatchReviewsResponse>(getPreviewAdminCardMatchReviewsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewCardReviewsInputBody)
+  }
+);}
+
+
+
+
+
+export const getPreviewAdminCardMatchReviewsMutationKey = () => ['previewAdminCardMatchReviews'] as const;
+
+export const getPreviewAdminCardMatchReviewsMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewAdminCardMatchReviews>>, TError,PreviewAdminCardMatchReviewsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewAdminCardMatchReviews>>, TError,PreviewAdminCardMatchReviewsMutationVariables, TContext> => {
+
+const mutationKey = getPreviewAdminCardMatchReviewsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewAdminCardMatchReviews>>, PreviewAdminCardMatchReviewsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewAdminCardMatchReviews(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewAdminCardMatchReviewsMutationResult = NonNullable<Awaited<ReturnType<typeof previewAdminCardMatchReviews>>>
+    export type PreviewAdminCardMatchReviewsMutationBody = PreviewCardReviewsInputBody
+    export type PreviewAdminCardMatchReviewsMutationError = ErrorModel
+    export type PreviewAdminCardMatchReviewsMutationVariables = {data: PreviewCardReviewsInputBody}
+
+    /**
+ * @summary Preview all pending Card Match Reviews in one Expansion Set
+ */
+export const usePreviewAdminCardMatchReviews = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewAdminCardMatchReviews>>, TError,PreviewAdminCardMatchReviewsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewAdminCardMatchReviews>>,
+        TError,
+        PreviewAdminCardMatchReviewsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewAdminCardMatchReviewsMutationOptions(options), queryClient);
+    }
+    export type resolveAdminCardMatchReviewsResponse200 = {
+  data: EnvelopeCardReviewBatchResult
+  status: 200
+}
+
+export type resolveAdminCardMatchReviewsResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type resolveAdminCardMatchReviewsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type resolveAdminCardMatchReviewsResponseSuccess = (resolveAdminCardMatchReviewsResponse200) & {
+  headers: Headers;
+};
+export type resolveAdminCardMatchReviewsResponseError = (resolveAdminCardMatchReviewsResponse503 | resolveAdminCardMatchReviewsResponseDefault) & {
+  headers: Headers;
+};
+
+export type resolveAdminCardMatchReviewsResponse = (resolveAdminCardMatchReviewsResponseSuccess | resolveAdminCardMatchReviewsResponseError)
+
+export const getResolveAdminCardMatchReviewsUrl = () => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/card-match-reviews/resolve`
+}
+
+/**
+ * @summary Resolve a confirmed set-wide Card Match Review snapshot atomically
+ */
+export const resolveAdminCardMatchReviews = async (resolveCardReviewsInputBody: ResolveCardReviewsInputBody, options?: Parameters<typeof customFetch>[1]): Promise<resolveAdminCardMatchReviewsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<resolveAdminCardMatchReviewsResponse>(getResolveAdminCardMatchReviewsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(resolveCardReviewsInputBody)
+  }
+);}
+
+
+
+
+
+export const getResolveAdminCardMatchReviewsMutationKey = () => ['resolveAdminCardMatchReviews'] as const;
+
+export const getResolveAdminCardMatchReviewsMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveAdminCardMatchReviews>>, TError,ResolveAdminCardMatchReviewsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveAdminCardMatchReviews>>, TError,ResolveAdminCardMatchReviewsMutationVariables, TContext> => {
+
+const mutationKey = getResolveAdminCardMatchReviewsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveAdminCardMatchReviews>>, ResolveAdminCardMatchReviewsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  resolveAdminCardMatchReviews(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveAdminCardMatchReviewsMutationResult = NonNullable<Awaited<ReturnType<typeof resolveAdminCardMatchReviews>>>
+    export type ResolveAdminCardMatchReviewsMutationBody = ResolveCardReviewsInputBody
+    export type ResolveAdminCardMatchReviewsMutationError = ErrorModel
+    export type ResolveAdminCardMatchReviewsMutationVariables = {data: ResolveCardReviewsInputBody}
+
+    /**
+ * @summary Resolve a confirmed set-wide Card Match Review snapshot atomically
+ */
+export const useResolveAdminCardMatchReviews = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveAdminCardMatchReviews>>, TError,ResolveAdminCardMatchReviewsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resolveAdminCardMatchReviews>>,
+        TError,
+        ResolveAdminCardMatchReviewsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResolveAdminCardMatchReviewsMutationOptions(options), queryClient);
+    }
+    export type listAdminCardSourceRecordsResponse200 = {
   data: EnvelopeListCardSourceRecord
   status: 200
 }

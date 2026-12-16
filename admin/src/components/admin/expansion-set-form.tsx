@@ -218,7 +218,10 @@ export function ExpansionSetForm() {
       </FieldGroup>
       {existing ? (
         <div className="mt-8">
-          <CardMatchReviews setId={existing} />
+          <CardMatchReviews
+            setId={existing}
+            setLabel={sets.find((set) => set.id === existing)?.name}
+          />
         </div>
       ) : null}
     </form>

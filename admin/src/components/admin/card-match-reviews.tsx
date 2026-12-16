@@ -1,12 +1,23 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { SELECT_CLASS } from "@/components/admin/form-shared"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { useListCatalogSeries } from "@/generated/endpoints/catalog/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   listAdminCardMatchReviews,
   resolveAdminCardSourceRecord,
+  previewAdminCardMatchReviews,
+  resolveAdminCardMatchReviews,
 } from "@/generated/endpoints/admin/admin"
 import type {
   CardSourceRecord,
@@ -136,11 +147,172 @@ function DecisionHistory({ record }: { record: CardSourceRecord }) {
   )
 }
 
-export function CardMatchReviews({ setId }: { setId?: string }) {
+function BulkReviewActions({
+  setId,
+  setLabel,
+  disabled,
+  onSaved,
+}: {
+  setId: string
+  setLabel: string
+  disabled: boolean
+  onSaved: (count: number) => void
+}) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const preview = useMutation({
+    mutationFn: async (decision: "same" | "different") => {
+      const response = await previewAdminCardMatchReviews({
+        expansionSetId: setId,
+        decision,
+      })
+      if (response.status !== 200)
+        throw new Error(
+          response.data.detail || "Could not preview the reviews."
+        )
+      return { ...response.data.data, decision }
+    },
+    onSuccess: () => setOpen(true),
+  })
+  const resolution = useMutation({
+    mutationFn: async () => {
+      const batch = preview.data!
+      const response = await resolveAdminCardMatchReviews({
+        expansionSetId: batch.expansionSetId,
+        decision: batch.decision,
+        version: batch.version,
+      })
+      if (response.status !== 200)
+        throw new Error(
+          response.data.detail ||
+            "Could not save the reviews. Close and preview again."
+        )
+      return response.data.data
+    },
+    onSuccess: (result) => {
+      onSaved(result.count)
+      setOpen(false)
+      return queryClient.invalidateQueries({
+        queryKey: ["card-source-records"],
+      })
+    },
+  })
+  const busy = disabled || preview.isPending || resolution.isPending
+  const batch = preview.data
+  return (
+    <div className="flex flex-col gap-3">
+      <p>
+        Apply to all pending reviews in this Expansion Set, across all pages and
+        hold reasons.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={(event) => {
+            triggerRef.current = event.currentTarget
+            resolution.reset()
+            preview.mutate("same")
+          }}
+        >
+          Confirm all as same Card
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={(event) => {
+            triggerRef.current = event.currentTarget
+            resolution.reset()
+            preview.mutate("different")
+          }}
+        >
+          Create different cards for all
+        </Button>
+      </div>
+      {preview.isPending ? <p role="status">Preparing all reviews...</p> : null}
+      {preview.isError ? <p role="alert">{preview.error.message}</p> : null}
+      <AlertDialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!resolution.isPending) setOpen(value)
+        }}
+      >
+        <AlertDialogContent initialFocus={cancelRef} finalFocus={triggerRef}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {batch?.decision === "same"
+                ? "Confirm all as same Card?"
+                : "Create different cards for all?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {setLabel}: {batch?.count} pending reviews across all pages and
+              hold reasons. Saved decisions stay unchanged. If any review
+              changed or fails, nothing saves.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {batch?.decision === "same" ? (
+            <p>
+              The first valid target can be wrong. Check each chosen Card below.
+              Card Merge stays separate.
+            </p>
+          ) : null}
+          <ol className="flex max-h-64 flex-col gap-3 overflow-y-auto">
+            {batch?.reviews?.map(({ review, target }) => (
+              <li key={review.id} className="break-words">
+                {review.name} ({review.number}; {review.source}{" "}
+                {review.upstreamId})
+                {target ? (
+                  <p>
+                    Chosen Card: {target.name} ({target.localId}; {target.id})
+                  </p>
+                ) : (
+                  <p>Create a separate Card.</p>
+                )}
+              </li>
+            ))}
+          </ol>
+          {resolution.isError ? (
+            <p role="alert">{resolution.error.message}</p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              ref={cancelRef}
+              type="button"
+              disabled={resolution.isPending}
+            >
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              disabled={!batch || resolution.isPending || resolution.isError}
+              onClick={() => resolution.mutate()}
+            >
+              {resolution.isPending
+                ? "Saving all reviews..."
+                : `Confirm ${batch?.count} reviews`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+export function CardMatchReviews({
+  setId,
+  setLabel,
+}: {
+  setId?: string
+  setLabel?: string
+}) {
   const [expansionSet, setExpansionSet] = useState("")
   const [reason, setReason] = useState("")
   const [view, setView] = useState<"pending" | "saved">("pending")
   const [page, setPage] = useState(1)
+  const [bulkSaved, setBulkSaved] = useState<number | null>(null)
   const setsQuery = useListCatalogSeries({ query: { enabled: !setId } })
   const browse =
     setsQuery.data?.status === 200 ? setsQuery.data.data.data : undefined
@@ -320,6 +492,20 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
             Retry Expansion Sets
           </Button>
         </div>
+      ) : null}
+      {view === "pending" && (setId || expansionSet) ? (
+        <BulkReviewActions
+          key={setId || expansionSet}
+          setId={setId || expansionSet}
+          setLabel={setLabel || setName(setId || expansionSet)}
+          onSaved={setBulkSaved}
+          disabled={
+            resolution.isPending || query.isFetching || !query.isSuccess
+          }
+        />
+      ) : null}
+      {bulkSaved !== null ? (
+        <p role="status">{bulkSaved} reviews saved.</p>
       ) : null}
       {resolution.isSuccess ? <p role="status">Decision saved.</p> : null}
       {query.isPending ? (
