@@ -201,6 +201,51 @@ function renderReviews(setId: string | undefined = "set-1") {
   )
 }
 
+it("shows a failed preview inside the confirmation dialog without saving", async () => {
+  const submissions: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/preview"))
+        return Response.json(
+          { detail: "Every review needs a target Card" },
+          { status: 409 }
+        )
+      if (init?.method === "POST")
+        submissions.push(JSON.parse(String(init.body)))
+      return Response.json({
+        data: [],
+        meta: {
+          total: 0,
+          page: 1,
+          limit: 20,
+          pending: 1,
+          pendingAll: 1,
+          saved: 0,
+          expansionSets: [],
+          reasons: [],
+        },
+      })
+    })
+  )
+  renderReviews()
+  const trigger = await screen.findByRole("button", {
+    name: "Confirm all as same Card",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole("alertdialog")
+  expect(await within(dialog).findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Every review needs a target Card"
+  )
+  expect(submissions).toEqual([])
+  expect(
+    within(dialog).getByRole("button", { name: /Confirm.*reviews/ })
+  ).toHaveProperty("disabled", true)
+})
+
 it("keeps a rejected batch open and requires a new preview before retrying", async () => {
   vi.stubGlobal(
     "fetch",

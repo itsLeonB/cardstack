@@ -174,7 +174,6 @@ function BulkReviewActions({
         )
       return { ...response.data.data, decision }
     },
-    onSuccess: () => setOpen(true),
   })
   const resolution = useMutation({
     mutationFn: async () => {
@@ -214,6 +213,7 @@ function BulkReviewActions({
           onClick={(event) => {
             triggerRef.current = event.currentTarget
             resolution.reset()
+            setOpen(true)
             preview.mutate("same")
           }}
         >
@@ -226,14 +226,13 @@ function BulkReviewActions({
           onClick={(event) => {
             triggerRef.current = event.currentTarget
             resolution.reset()
+            setOpen(true)
             preview.mutate("different")
           }}
         >
           Create different cards for all
         </Button>
       </div>
-      {preview.isPending ? <p role="status">Preparing all reviews...</p> : null}
-      {preview.isError ? <p role="alert">{preview.error.message}</p> : null}
       <AlertDialog
         open={open}
         onOpenChange={(value) => {
@@ -243,16 +242,23 @@ function BulkReviewActions({
         <AlertDialogContent initialFocus={cancelRef} finalFocus={triggerRef}>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {batch?.decision === "same"
+              {preview.variables === "same"
                 ? "Confirm all as same Card?"
                 : "Create different cards for all?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {setLabel}: {batch?.count} pending reviews across all pages and
-              hold reasons. Saved decisions stay unchanged. If any review
-              changed or fails, nothing saves.
+              {setLabel}:{" "}
+              {batch
+                ? `${batch.count} pending reviews across all pages and hold reasons.`
+                : "Preparing all pending reviews."}{" "}
+              Saved decisions stay unchanged. If any review changed or fails,
+              nothing saves.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {preview.isPending ? (
+            <p role="status">Preparing all reviews...</p>
+          ) : null}
+          {preview.isError ? <p role="alert">{preview.error.message}</p> : null}
           {batch?.decision === "same" ? (
             <p>
               The first valid target can be wrong. Check each chosen Card below.
@@ -287,12 +293,20 @@ function BulkReviewActions({
             </AlertDialogCancel>
             <Button
               type="button"
-              disabled={!batch || resolution.isPending || resolution.isError}
+              disabled={
+                !batch ||
+                preview.isPending ||
+                preview.isError ||
+                resolution.isPending ||
+                resolution.isError
+              }
               onClick={() => resolution.mutate()}
             >
               {resolution.isPending
                 ? "Saving all reviews..."
-                : `Confirm ${batch?.count} reviews`}
+                : batch
+                  ? `Confirm ${batch.count} reviews`
+                  : "Confirm reviews"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

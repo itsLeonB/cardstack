@@ -287,7 +287,7 @@ func (s *cardIngestionService) save(ctx context.Context, req dto.IngestCardReque
 			record.CardID, record.AcceptedExpansionSetID, record.AcceptedNumber = &result.Card.ID, &set.ID, observation.Number
 		}
 		if len(record.Candidates) > 0 {
-			evidence, err := s.sources.ListForSet(ctx, set.ID)
+			evidence, err := s.sources.ListNumberIdentities(ctx, set.ID)
 			if err != nil {
 				return err
 			}
@@ -297,7 +297,7 @@ func (s *cardIngestionService) save(ctx context.Context, req dto.IngestCardReque
 					continue
 				}
 				for _, source := range evidence {
-					if source.CardID != nil && *source.CardID == *candidate.CardID && source.ExpansionSetID == set.ID {
+					if source.CardID != nil && *source.CardID == *candidate.CardID {
 						candidate.SourceRecordID, candidate.Source, candidate.UpstreamID = &source.ID, source.Source, source.UpstreamID
 						candidate.Number, candidate.ImageURL, candidate.ReferenceURL = source.Number, source.ImageURL, source.ReferenceURL
 						if source.Name != "" {
@@ -617,6 +617,20 @@ func (s *cardIngestionService) ObserveCollector(ctx context.Context, req dto.Obs
 }
 
 func (s *cardIngestionService) decisionEvidence(ctx context.Context, record entity.CardSourceRecord) (entity.CardSourceDecision, error) {
+	sources, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: record.ExpansionSetID})
+	if err != nil {
+		return entity.CardSourceDecision{}, err
+	}
+	for _, source := range sources {
+		if source.ID == record.ID {
+			record.Candidates = source.Candidates
+			break
+		}
+	}
+	return s.sourceDecisionEvidence(ctx, record)
+}
+
+func (s *cardIngestionService) sourceDecisionEvidence(ctx context.Context, record entity.CardSourceRecord) (entity.CardSourceDecision, error) {
 	prior := entity.CardSourceDecision{Decision: record.Decision, CardID: record.DecisionCardID, ReviewVersion: record.ReviewedVersion, Source: record.Source, UpstreamID: record.UpstreamID, ExpansionSetID: record.ExpansionSetID, Number: record.Number, Name: record.Name, ReferenceURL: record.ReferenceURL, ImageURL: record.ImageURL, Reason: record.Reason, Observation: record.ObservedCard, Candidates: record.Candidates, AcceptedCardID: record.CardID, AcceptedExpansionSetID: record.AcceptedExpansionSetID, AcceptedNumber: record.AcceptedNumber}
 	if record.DecisionCardID != nil {
 		card, err := s.cards.FindFirst(ctx, crud.Specification[entity.Card]{Model: entity.Card{BaseEntity: crud.BaseEntity{ID: *record.DecisionCardID}}})
@@ -634,16 +648,6 @@ func (s *cardIngestionService) decisionEvidence(ctx context.Context, record enti
 		}
 		if !card.IsZero() {
 			prior.AcceptedCard = &card
-		}
-	}
-	sources, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: record.ExpansionSetID})
-	if err != nil {
-		return prior, err
-	}
-	for _, source := range sources {
-		if source.ID == record.ID {
-			prior.Candidates = source.Candidates
-			break
 		}
 	}
 	prior.ImageState, prior.ValidatedImageVersion, prior.HostedImageVersion, prior.HostedImageKey = record.ImageState, record.ValidatedImageVersion, record.HostedImageVersion, record.HostedImageKey
@@ -769,13 +773,27 @@ func (s *cardIngestionService) Resolve(ctx context.Context, req dto.CardSourceRe
 		if version != req.ReviewVersion {
 			return ungerr.ConflictError("Source evidence changed; refresh the review before deciding")
 		}
-		out, err = s.applySourceResolution(ctx, req, record, set, nil)
+		record, err = s.applySourceResolution(ctx, req, record, set, nil)
+		if err != nil {
+			return err
+		}
+		current, err = s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
+		if err != nil {
+			return err
+		}
+		for _, source := range current {
+			if source.ID == record.ID {
+				record.ResolvedVersion, out = source.ReviewVersion, source
+				break
+			}
+		}
+		_, err = s.sources.Update(ctx, record)
 		return err
 	})
 	return out, err
 }
 
-func (s *cardIngestionService) applySourceResolution(ctx context.Context, req dto.CardSourceResolution, record entity.CardSourceRecord, set entity.ExpansionSet, evidence *entity.CardSourceDecision) (out dto.CardSourceRecord, err error) {
+func (s *cardIngestionService) applySourceResolution(ctx context.Context, req dto.CardSourceResolution, record entity.CardSourceRecord, set entity.ExpansionSet, evidence *entity.CardSourceDecision) (out entity.CardSourceRecord, err error) {
 	decision := req.Decision
 	if decision == "reopen" {
 		decision = "pending"
@@ -795,10 +813,11 @@ func (s *cardIngestionService) applySourceResolution(ctx context.Context, req dt
 		return out, ungerr.ConflictError("This source decision is already resolved; reopen it first")
 	}
 	if decision == "same" || decision == "different" {
-		record.Decision, record.DecisionCardID, record.ReviewedVersion = decision, req.CardID, req.ReviewVersion
 		prior := evidence
 		if prior == nil {
-			value, err := s.decisionEvidence(ctx, record)
+			decisionRecord := record
+			decisionRecord.Decision, decisionRecord.DecisionCardID, decisionRecord.ReviewedVersion = decision, req.CardID, req.ReviewVersion
+			value, err := s.decisionEvidence(ctx, decisionRecord)
 			if err != nil {
 				return out, err
 			}
@@ -856,20 +875,7 @@ func (s *cardIngestionService) applySourceResolution(ctx context.Context, req dt
 			return out, err
 		}
 	}
-	current, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: set.ID})
-	if err != nil {
-		return out, err
-	}
-	for _, source := range current {
-		if source.ID == record.ID {
-			record.ResolvedVersion, out = source.ReviewVersion, source
-			break
-		}
-	}
-	if _, err := s.sources.Update(ctx, record); err != nil {
-		return out, err
-	}
-	return out, nil
+	return record, nil
 }
 
 func (s *cardIngestionService) PreviewReviews(ctx context.Context, req dto.CardReviewBatchRequest) (dto.CardReviewBatchPreview, error) {
@@ -933,8 +939,11 @@ func (s *cardIngestionService) previewReviews(ctx context.Context, req dto.CardR
 			if err != nil {
 				return out, err
 			}
+			if raw.IsZero() {
+				return out, ungerr.ConflictError("Source review changed; preview again")
+			}
 			card := raw.ObservedCard
-			if card.ExpansionSetID != record.ExpansionSetID || card.LocalID == "" || card.Name == "" || card.RarityID == uuid.Nil {
+			if card.ExpansionSetID != record.ExpansionSetID || card.LocalID == "" || strings.TrimSpace(card.Name) == "" || card.RarityID == uuid.Nil || (card.Category != "Pokémon" && card.Category != "Trainer" && card.Category != "Energi") {
 				return out, ungerr.ConflictError("Every review needs complete source metadata to create a distinct Card now")
 			}
 		}
@@ -1029,32 +1038,37 @@ func (s *cardIngestionService) ResolveReviews(ctx context.Context, req dto.CardR
 		if preview.Version != req.Version {
 			return ungerr.ConflictError("Source evidence or review queue changed; preview again")
 		}
-		resolutions := make([]dto.CardSourceResolution, 0, len(preview.Reviews))
-		evidence := make([]entity.CardSourceDecision, 0, len(preview.Reviews))
-		selected := make([]entity.CardSourceRecord, 0, len(preview.Reviews))
+		type preparedResolution struct {
+			record   entity.CardSourceRecord
+			request  dto.CardSourceResolution
+			evidence entity.CardSourceDecision
+		}
+		prepared := make([]preparedResolution, 0, len(preview.Reviews))
 		for _, item := range preview.Reviews {
 			record, err := s.sources.FindFirst(ctx, crud.Specification[entity.CardSourceRecord]{Model: entity.CardSourceRecord{BaseEntity: crud.BaseEntity{ID: item.Review.ID}}, ForUpdate: true})
 			if err != nil {
 				return err
 			}
+			if record.IsZero() {
+				return ungerr.ConflictError("Source review changed; preview again")
+			}
 			resolution := dto.CardSourceResolution{ID: record.ID, ExpansionSetID: record.ExpansionSetID, Decision: req.Decision, ReviewVersion: item.Review.ReviewVersion}
 			if item.Target != nil {
 				resolution.CardID = &item.Target.ID
 			}
-			record.Decision, record.DecisionCardID, record.ReviewedVersion = req.Decision, resolution.CardID, resolution.ReviewVersion
-			prior, err := s.decisionEvidence(ctx, record)
+			decisionRecord := record
+			decisionRecord.Decision, decisionRecord.DecisionCardID, decisionRecord.ReviewedVersion = req.Decision, resolution.CardID, resolution.ReviewVersion
+			decisionRecord.Candidates = item.Review.Candidates
+			prior, err := s.sourceDecisionEvidence(ctx, decisionRecord)
 			if err != nil {
 				return err
 			}
 			// No writes until the entire confirmed snapshot and its decision evidence are ready.
-			selected = append(selected, record)
-			evidence = append(evidence, prior)
-			resolutions = append(resolutions, resolution)
+			prepared = append(prepared, preparedResolution{record: record, request: resolution, evidence: prior})
 		}
-		for i, resolution := range resolutions {
-			record := selected[i]
-			record.Decision = preview.Reviews[i].Review.Decision
-			resolved, err := s.applySourceResolution(ctx, resolution, record, sets[record.ExpansionSetID], &evidence[i])
+		for i := range prepared {
+			item := &prepared[i]
+			resolved, err := s.applySourceResolution(ctx, item.request, item.record, sets[item.record.ExpansionSetID], &item.evidence)
 			if err != nil {
 				return err
 			}
@@ -1063,6 +1077,30 @@ func (s *cardIngestionService) ResolveReviews(ctx context.Context, req dto.CardR
 					return ungerr.ConflictError("Every review must create its own distinct Card; no reviews were changed")
 				}
 				existingCards[*resolved.CardID] = true
+			}
+			item.record = resolved
+		}
+		// Receipt versions exclude themselves, so calculate each set once after all writes.
+		versions := map[uuid.UUID]string{}
+		for _, item := range prepared {
+			if _, found := versions[item.record.ExpansionSetID]; found {
+				continue
+			}
+			sources, err := s.ListSources(ctx, dto.CardSourceListRequest{ExpansionSetID: item.record.ExpansionSetID})
+			if err != nil {
+				return err
+			}
+			for _, source := range sources {
+				if source.ExpansionSetID == item.record.ExpansionSetID {
+					versions[source.ExpansionSetID] = source.ReviewVersion
+					break
+				}
+			}
+		}
+		for _, item := range prepared {
+			item.record.ResolvedVersion = versions[item.record.ExpansionSetID]
+			if _, err := s.sources.Update(ctx, item.record); err != nil {
+				return err
 			}
 		}
 		out.Count = preview.Count

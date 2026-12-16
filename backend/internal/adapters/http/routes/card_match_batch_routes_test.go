@@ -24,10 +24,10 @@ func TestCardMatchBatchSameCoversWholeSet(t *testing.T) {
 		cards[i].CreatedBy, cards[i].UpdatedBy = entity.SourcePokemonAsia, entity.SourcePokemonAsia
 	}
 	require.NoError(t, api.db.Create(&cards).Error)
-	records := make([]entity.CardSourceRecord, 101)
+	records := make([]entity.CardSourceRecord, 300)
 	missing := uuid.New()
 	for i := range records {
-		records[i] = entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", Candidates: []entity.CardDuplicateCandidate{
+		records[i] = entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: uuid.NewString(), ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Observed printed Card", Category: "Pokémon"}, Candidates: []entity.CardDuplicateCandidate{
 			{CardID: &missing}, {CardID: &cards[2].ID}, {CardID: &cards[0].ID}, {CardID: &cards[1].ID},
 		}}
 	}
@@ -50,8 +50,8 @@ func TestCardMatchBatchSameCoversWholeSet(t *testing.T) {
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &preview))
-	assert.Equal(t, 101, preview.Data.Count)
-	require.Len(t, preview.Data.Reviews, 101)
+	assert.Equal(t, 300, preview.Data.Count)
+	require.Len(t, preview.Data.Reviews, 300)
 	for _, item := range preview.Data.Reviews {
 		assert.Equal(t, cards[0].ID, item.Target.ID)
 	}
@@ -59,7 +59,7 @@ func TestCardMatchBatchSameCoversWholeSet(t *testing.T) {
 	response = api.Post("/admin/card-match-reviews/resolve", c.bearerHeader, body)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	evidence := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
-	require.Len(t, evidence, 102)
+	require.Len(t, evidence, 301)
 	for _, record := range evidence {
 		if record.ID == saved.ID {
 			assert.Equal(t, "different", record.Decision)
@@ -83,8 +83,8 @@ func TestCardMatchBatchDifferentCreatesDistinctCardsNow(t *testing.T) {
 	accepted := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "old", Name: "Original Card", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
 	require.NoError(t, api.db.Create(&accepted).Error)
 	records := []entity.CardSourceRecord{
-		{Source: entity.SourcePokemonAsia, UpstreamID: "first", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First print"}},
-		{Source: entity.SourcePokemonAsia, UpstreamID: "moved", ExpansionSetID: other.set.ID, Number: "001", Reason: "source-identity-changed", CardID: &accepted.ID, AcceptedExpansionSetID: &c.set.ID, AcceptedNumber: "old", ObservedCard: entity.Card{ExpansionSetID: other.set.ID, RarityID: other.promoRarity.ID, LocalID: "001", Name: "Moved print"}},
+		{Source: entity.SourcePokemonAsia, UpstreamID: "first", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First print", Category: "Pokémon"}},
+		{Source: entity.SourcePokemonAsia, UpstreamID: "moved", ExpansionSetID: other.set.ID, Number: "001", Reason: "source-identity-changed", CardID: &accepted.ID, AcceptedExpansionSetID: &c.set.ID, AcceptedNumber: "old", ObservedCard: entity.Card{ExpansionSetID: other.set.ID, RarityID: other.promoRarity.ID, LocalID: "001", Name: "Moved print", Category: "Pokémon"}},
 	}
 	require.NoError(t, api.db.Create(&records).Error)
 	body := map[string]any{"expansionSetId": c.set.ID, "decision": "different"}
@@ -123,7 +123,7 @@ func TestCardMatchBatchBlocksIncompleteReview(t *testing.T) {
 			target := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Target", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia}
 			require.NoError(t, api.db.Create(&target).Error)
 			records := []entity.CardSourceRecord{
-				{Source: entity.SourcePokemonAsia, UpstreamID: "first", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", Candidates: []entity.CardDuplicateCandidate{{CardID: &target.ID}}, ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First print"}},
+				{Source: entity.SourcePokemonAsia, UpstreamID: "first", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", Candidates: []entity.CardDuplicateCandidate{{CardID: &target.ID}}, ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First print", Category: "Pokémon"}},
 				{Source: entity.SourcePokemonAsia, UpstreamID: "second", ExpansionSetID: c.set.ID, Number: "002", Reason: "review-pending"},
 			}
 			require.NoError(t, api.db.Create(&records).Error)
@@ -135,6 +135,23 @@ func TestCardMatchBatchBlocksIncompleteReview(t *testing.T) {
 				assert.Empty(t, record.Decision)
 				assert.Nil(t, record.CardID)
 			}
+		})
+	}
+}
+
+func TestCardMatchBatchDifferentRequiresValidCategory(t *testing.T) {
+	for _, category := range []string{"", "invalid"} {
+		t.Run(category, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "missing-category", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "Incomplete print", Category: category}}
+			require.NoError(t, api.db.Create(&record).Error)
+			response := api.Post("/admin/card-match-reviews/preview", c.bearerHeader, map[string]any{"expansionSetId": c.set.ID, "decision": "different"})
+			require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+			evidence := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
+			require.Len(t, evidence, 1)
+			assert.Empty(t, evidence[0].Decision)
+			assert.Nil(t, evidence[0].CardID)
 		})
 	}
 }
@@ -186,8 +203,8 @@ func TestCardMatchBatchRollsBackEarlierCardCreation(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
 	records := []entity.CardSourceRecord{
-		{Source: entity.SourcePokemonAsia, UpstreamID: "first", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First print"}},
-		{Source: entity.SourcePokemonAsia, UpstreamID: "second", ExpansionSetID: c.set.ID, Number: "002", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Second print"}},
+		{Source: entity.SourcePokemonAsia, UpstreamID: "first", ExpansionSetID: c.set.ID, Number: "001", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First print", Category: "Pokémon"}},
+		{Source: entity.SourcePokemonAsia, UpstreamID: "second", ExpansionSetID: c.set.ID, Number: "002", Reason: "review-pending", ObservedCard: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Second print", Category: "Pokémon"}},
 	}
 	require.NoError(t, api.db.Create(&records).Error)
 	body := map[string]any{"expansionSetId": c.set.ID, "decision": "different"}
