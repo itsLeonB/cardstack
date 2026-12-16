@@ -389,9 +389,11 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
     ])
     await signInAsTestUser(page)
     await page.goto("/")
+    // Match the router's normalized search so its rewrite cannot race the URL check.
     const saved = new URLSearchParams({
       name: "Inventory Card",
-      category: "Pokémon",
+      category: '["Pokémon"]',
+      filtersRemoved: "false",
     })
     const savedPath = `${PATH}?${saved}`
     await visit(page, savedPath)

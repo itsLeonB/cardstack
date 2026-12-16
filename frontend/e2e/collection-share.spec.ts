@@ -264,6 +264,14 @@ test.describe("Collection sharing", { tag: SIGNED_IN_TAG }, () => {
         .click()
       await page.getByRole("menuitemradio", { name: theme }).click()
       await page.keyboard.press("Escape")
+      // Check the settled theme, not colors partway through a transition.
+      await page.evaluate(async () => {
+        await Promise.all(
+          document
+            .getAnimations()
+            .map((animation) => animation.finished.catch(() => undefined))
+        )
+      })
       await trigger.click()
       const dialog = page.getByRole("dialog", { name: "Share" })
       await expect(
