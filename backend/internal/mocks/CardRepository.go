@@ -30,6 +30,65 @@ func (_m *MockCardRepository) EXPECT() *MockCardRepository_Expecter {
 	return &MockCardRepository_Expecter{mock: &_m.Mock}
 }
 
+// CardsByIDs provides a mock function with given fields: ctx, ids
+func (_m *MockCardRepository) CardsByIDs(ctx context.Context, ids []uuid.UUID) ([]entity.Card, error) {
+	ret := _m.Called(ctx, ids)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CardsByIDs")
+	}
+
+	var r0 []entity.Card
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, []uuid.UUID) ([]entity.Card, error)); ok {
+		return rf(ctx, ids)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, []uuid.UUID) []entity.Card); ok {
+		r0 = rf(ctx, ids)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.Card)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, []uuid.UUID) error); ok {
+		r1 = rf(ctx, ids)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_CardsByIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CardsByIDs'
+type MockCardRepository_CardsByIDs_Call struct {
+	*mock.Call
+}
+
+// CardsByIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ids []uuid.UUID
+func (_e *MockCardRepository_Expecter) CardsByIDs(ctx interface{}, ids interface{}) *MockCardRepository_CardsByIDs_Call {
+	return &MockCardRepository_CardsByIDs_Call{Call: _e.mock.On("CardsByIDs", ctx, ids)}
+}
+
+func (_c *MockCardRepository_CardsByIDs_Call) Run(run func(ctx context.Context, ids []uuid.UUID)) *MockCardRepository_CardsByIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].([]uuid.UUID))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_CardsByIDs_Call) Return(_a0 []entity.Card, _a1 error) *MockCardRepository_CardsByIDs_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_CardsByIDs_Call) RunAndReturn(run func(context.Context, []uuid.UUID) ([]entity.Card, error)) *MockCardRepository_CardsByIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CountWithoutHostedImage provides a mock function with given fields: _a0
 func (_m *MockCardRepository) CountWithoutHostedImage(_a0 context.Context) (int, error) {
 	ret := _m.Called(_a0)

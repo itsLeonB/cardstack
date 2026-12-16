@@ -113,3 +113,27 @@ type CardSourceRecord struct {
 	Final                  bool                            `json:"final"`
 	Work                   string                          `json:"work"`
 }
+
+type CardReviewBatchRequest struct {
+	ExpansionSetID uuid.UUID
+	Decision       string
+	Version        string
+}
+
+type CardReviewBatchItem struct {
+	Review CardSourceRecord `json:"review"`
+	Target *AdminCard       `json:"target,omitempty"`
+}
+
+type CardReviewBatchPreview struct {
+	ExpansionSetID uuid.UUID             `json:"expansionSetId"`
+	Decision       string                `json:"decision"`
+	Count          int                   `json:"count"`
+	Version        string                `json:"version"`
+	Reviews        []CardReviewBatchItem `json:"reviews"`
+}
+
+type CardReviewBatchResult struct {
+	Count   int                `json:"count"`
+	Reviews []CardSourceRecord `json:"reviews"`
+}

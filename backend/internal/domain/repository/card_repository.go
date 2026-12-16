@@ -14,6 +14,7 @@ import (
 // go-crud has no equivalent for.
 type CardRepository interface {
 	crud.Repository[entity.Card]
+	CardsByIDs(ctx context.Context, ids []uuid.UUID) ([]entity.Card, error)
 	// ListIdentitiesInSet returns lightweight identity and revision evidence; fetch the matched Card before updating it.
 	ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error)
 	// ListImageStatesInSet locks identity and image-source fields, without source pages.
@@ -44,6 +45,22 @@ type cardRepository struct {
 
 func NewCardRepository(base crud.Repository[entity.Card]) CardRepository {
 	return &cardRepository{Repository: base}
+}
+
+func (r *cardRepository) CardsByIDs(ctx context.Context, ids []uuid.UUID) ([]entity.Card, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cards := []entity.Card{}
+	for start := 0; start < len(ids); start += 200 {
+		var batch []entity.Card
+		if err := db.Where("id IN ?", ids[start:min(start+200, len(ids))]).Find(&batch).Error; err != nil {
+			return nil, ungerr.Wrap(err, "reading source review Cards")
+		}
+		cards = append(cards, batch...)
+	}
+	return cards, nil
 }
 
 func (r *cardRepository) ListIdentitiesInSet(ctx context.Context, setID uuid.UUID, lock bool) ([]entity.Card, error) {

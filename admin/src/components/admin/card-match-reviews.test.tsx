@@ -201,6 +201,529 @@ function renderReviews(setId: string | undefined = "set-1") {
   )
 }
 
+it("reports completed decisions without counting untouched follow-up rows", async () => {
+  let saved = false
+  const created = {
+    id: "created",
+    name: "New Card",
+    expansionSetId: "set-1",
+    acceptedExpansionSetId: "set-1",
+    cardId: "new-card",
+    number: "001",
+    source: "pokemon-asia",
+    upstreamId: "1",
+    decision: "different",
+    reason: "",
+    work: "unfinished",
+    reviewVersion: "receipt",
+    candidates: [],
+  }
+  const followup = {
+    id: "followup",
+    name: "Follow-up Card",
+    expansionSetId: "set-1",
+    acceptedExpansionSetId: "set-1",
+    cardId: "old-card",
+    decisionCardId: "proposed",
+    number: "002",
+    source: "pokemon-asia",
+    upstreamId: "2",
+    decision: "same",
+    reason: "card-merge-required",
+    work: "review",
+    reviewVersion: "receipt",
+    candidates: [],
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/preview"))
+        return json({
+          expansionSetId: "set-1",
+          decision: "different",
+          count: 1,
+          version: "before",
+          reviews: [
+            {
+              review: {
+                ...created,
+                cardId: undefined,
+                acceptedExpansionSetId: undefined,
+                decision: "pending",
+                reason: "review-pending",
+                work: "review",
+              },
+            },
+          ],
+        })
+      if (url.pathname.endsWith("/resolve")) {
+        saved = true
+        return json({ count: 1, reviews: [created] })
+      }
+      return Response.json({
+        data: saved
+          ? [followup]
+          : [{ ...created, decision: "pending", work: "review" }, followup],
+        meta: {
+          total: saved ? 1 : 2,
+          page: 1,
+          limit: 20,
+          pending: saved ? 1 : 2,
+          pendingAll: saved ? 1 : 2,
+          saved: saved ? 1 : 0,
+          expansionSets: [],
+          reasons: [],
+        },
+      })
+    })
+  )
+  renderReviews()
+  const trigger = await screen.findByRole("button", {
+    name: "Create different cards for all",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole("alertdialog")
+  const confirm = await within(dialog).findByRole("button", {
+    name: "Confirm 1 reviews",
+  })
+  await waitFor(() => expect(confirm).toHaveProperty("disabled", false))
+  fireEvent.click(confirm)
+  const results = await screen.findByRole("region", {
+    name: "Bulk review results",
+  })
+  expect(
+    within(results).getByText("1 decisions saved. 0 need follow-up.")
+  ).toBeTruthy()
+  fireEvent.click(within(results).getByText("Review results"))
+  expect(within(results).getByText("Separate Card created.")).toBeTruthy()
+  expect(within(results).queryByText(/Follow-up Card/)).toBeNull()
+  expect(
+    await screen.findByRole("button", { name: "Reopen decision" })
+  ).toBeTruthy()
+})
+
+it("reopens an old cross-set merge proposal from the Pending queue", async () => {
+  let reopened = false
+  vi.stubGlobal(
+    "fetch",
+    reviewServer(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          expansionSetId: "set-2",
+          decision: "reopen",
+          reviewVersion: "legacy-version",
+        })
+        reopened = true
+      }
+      const record = {
+        id: "legacy",
+        expansionSetId: "set-2",
+        acceptedExpansionSetId: "set-1",
+        cardId: "original",
+        decisionCardId: reopened ? undefined : "proposed",
+        name: "Moved Card",
+        source: "pokemon-asia",
+        upstreamId: "2",
+        number: "002",
+        decision: reopened ? "pending" : "same",
+        reason: reopened ? "review-pending" : "card-merge-required",
+        work: "review",
+        reviewVersion: "legacy-version",
+        candidates: [],
+      }
+      return json(init?.method === "POST" ? record : [record])
+    })
+  )
+  renderReviews()
+  expect(
+    await screen.findByText(/This saved pair spans different Expansion Sets/)
+  ).toBeTruthy()
+  expect(screen.queryByRole("link", { name: "Open Card merge" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Reopen decision" }))
+  expect(
+    await screen.findByRole("button", { name: "Create a different Card" })
+  ).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Confirm same Card" })).toBeNull()
+})
+
+it("keeps follow-up rows pending when no reviews still need a bulk decision", async () => {
+  const submissions: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/preview"))
+        return json({
+          expansionSetId: "set-1",
+          decision: "same",
+          count: 0,
+          version: "empty",
+          reviews: [],
+        })
+      if (init?.method === "POST")
+        submissions.push(JSON.parse(String(init.body)))
+      return Response.json({
+        data: [
+          {
+            id: "follow-up",
+            expansionSetId: "set-1",
+            acceptedExpansionSetId: "set-1",
+            name: "Follow-up Card",
+            source: "pokemon-asia",
+            upstreamId: "1",
+            number: "001",
+            decision: "same",
+            reason: "card-merge-required",
+            work: "review",
+            candidates: [],
+          },
+        ],
+        meta: {
+          total: 1,
+          page: 1,
+          limit: 20,
+          pending: 1,
+          pendingAll: 1,
+          saved: 0,
+          expansionSets: [],
+          reasons: [],
+        },
+      })
+    })
+  )
+  renderReviews()
+  const trigger = await screen.findByRole("button", {
+    name: "Confirm all as same Card",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole("alertdialog")
+  expect(
+    await within(dialog).findByText(/No reviews still need a decision/)
+  ).toBeTruthy()
+  expect(
+    within(dialog).getByRole("button", { name: "Confirm 0 reviews" })
+  ).toHaveProperty("disabled", true)
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  expect(
+    screen.getByText("Asia 001: Follow-up Card", { exact: true })
+  ).toBeTruthy()
+  expect(screen.getByText(/1 pending reviews remaining/)).toBeTruthy()
+  expect(submissions).toEqual([])
+})
+
+it("discloses a moved Card's destination Expansion Set before creating it", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === "/catalog/series")
+        return json({
+          series: [],
+          ungroupedExpansionSets: [
+            { id: "set-1", name: "Original Set", code: "OLD" },
+            { id: "set-2", name: "Destination Set", code: "NEW" },
+          ],
+        })
+      if (url.pathname.endsWith("/preview"))
+        return json({
+          expansionSetId: "set-1",
+          decision: "different",
+          count: 1,
+          version: "moved",
+          reviews: [
+            {
+              review: {
+                id: "moved",
+                expansionSetId: "set-2",
+                name: "Moved Card",
+                number: "002",
+                source: "pokemon-asia",
+                upstreamId: "2",
+              },
+            },
+          ],
+        })
+      return Response.json({
+        data: [],
+        meta: {
+          total: 0,
+          page: 1,
+          limit: 20,
+          pending: 1,
+          pendingAll: 1,
+          saved: 0,
+          expansionSets: [{ expansionSetId: "set-1", pending: 1, saved: 0 }],
+          reasons: [],
+        },
+      })
+    })
+  )
+  renderReviews("")
+  await screen.findByRole("option", { name: "Original Set (OLD)" })
+  fireEvent.change(screen.getByLabelText("Expansion Set"), {
+    target: { value: "set-1" },
+  })
+  const trigger = screen.getByRole("button", {
+    name: "Create different cards for all",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole("alertdialog")
+  expect(
+    await within(dialog).findByText(
+      "Create a separate Card in Destination Set (NEW)."
+    )
+  ).toBeTruthy()
+  expect(
+    within(dialog).getByText("Different from the selected Expansion Set.")
+  ).toBeTruthy()
+})
+
+it("shows a failed preview inside the confirmation dialog without saving", async () => {
+  const submissions: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/preview"))
+        return Response.json(
+          { detail: "Every review needs a target Card" },
+          { status: 409 }
+        )
+      if (init?.method === "POST")
+        submissions.push(JSON.parse(String(init.body)))
+      return Response.json({
+        data: [],
+        meta: {
+          total: 0,
+          page: 1,
+          limit: 20,
+          pending: 1,
+          pendingAll: 1,
+          saved: 0,
+          expansionSets: [],
+          reasons: [],
+        },
+      })
+    })
+  )
+  renderReviews()
+  const trigger = await screen.findByRole("button", {
+    name: "Confirm all as same Card",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole("alertdialog")
+  expect(await within(dialog).findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Every review needs a target Card"
+  )
+  expect(submissions).toEqual([])
+  expect(
+    within(dialog).getByRole("button", { name: /Confirm.*reviews/ })
+  ).toHaveProperty("disabled", true)
+})
+
+it("keeps a rejected batch open and requires a new preview before retrying", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/preview"))
+        return json({
+          expansionSetId: "set-1",
+          decision: "different",
+          count: 1,
+          version: "old",
+          reviews: [
+            {
+              review: {
+                id: "source-1",
+                name: "Source Card",
+                number: "1",
+                source: "tcgcollector",
+                upstreamId: "1",
+              },
+            },
+          ],
+        })
+      if (url.pathname.endsWith("/resolve"))
+        return Response.json(
+          { detail: "Source evidence changed; preview again" },
+          { status: 409 }
+        )
+      return Response.json({
+        data: [],
+        meta: {
+          total: 0,
+          page: 1,
+          limit: 20,
+          pending: 1,
+          pendingAll: 1,
+          saved: 0,
+          expansionSets: [],
+          reasons: [],
+        },
+      })
+    })
+  )
+  renderReviews()
+  const trigger = await screen.findByRole("button", {
+    name: "Create different cards for all",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole("alertdialog")
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Confirm 1 reviews" })
+  )
+  expect(await within(dialog).findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Source evidence changed; preview again"
+  )
+  expect(
+    within(dialog).getByRole("button", { name: "Confirm 1 reviews" })
+  ).toHaveProperty("disabled", true)
+  expect(screen.queryByText("1 reviews saved.")).toBeNull()
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  fireEvent.click(trigger)
+  const refreshed = await screen.findByRole("alertdialog")
+  expect(
+    within(refreshed).getByRole("button", { name: "Confirm 1 reviews" })
+  ).toHaveProperty("disabled", false)
+})
+
+it.each([
+  ["same", "Confirm all as same Card"],
+  ["different", "Create different cards for all"],
+] as const)(
+  "previews and confirms the set-wide %s action",
+  async (decision, action) => {
+    const submissions: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input))
+        if (url.pathname === "/catalog/series")
+          return json({
+            series: [],
+            ungroupedExpansionSets: [
+              { id: "set-1", name: "Test Set", code: "TS" },
+            ],
+          })
+        if (url.pathname.endsWith("/preview"))
+          return json({
+            expansionSetId: "set-1",
+            decision,
+            count: 21,
+            version: "preview-v1",
+            reviews: Array.from({ length: 21 }, (_, index) => ({
+              review: {
+                id: `source-${index}`,
+                expansionSetId: "set-1",
+                name: `Source ${index + 1}`,
+                number: `${index + 1}`,
+                upstreamId: `${index + 1}`,
+                source: "tcgcollector",
+              },
+              target:
+                decision === "same"
+                  ? {
+                      id: `target-${index}`,
+                      name: `Chosen Card ${index + 1}`,
+                      localId: `C${index + 1}`,
+                    }
+                  : undefined,
+            })),
+          })
+        if (url.pathname.endsWith("/resolve")) {
+          submissions.push(JSON.parse(String(init?.body)))
+          return json({
+            count: 21,
+            reviews: Array.from({ length: 21 }, (_, index) => ({
+              id: `source-${index}`,
+              expansionSetId: "set-1",
+              name: `Source ${index + 1}`,
+              source: "tcgcollector",
+              upstreamId: `${index + 1}`,
+              decision,
+              work: "final",
+              reason: "",
+            })),
+          })
+        }
+        return Response.json({
+          data: [],
+          meta: {
+            total: 0,
+            page: 1,
+            limit: 20,
+            pending: submissions.length ? 0 : 21,
+            pendingAll: submissions.length ? 0 : 21,
+            saved: submissions.length ? 21 : 0,
+            expansionSets: [
+              {
+                expansionSetId: "set-1",
+                pending: submissions.length ? 0 : 21,
+                saved: submissions.length ? 21 : 0,
+              },
+            ],
+            reasons: [],
+          },
+        })
+      })
+    )
+    renderReviews("")
+    await screen.findByRole("option", { name: "Test Set (TS)" })
+    fireEvent.change(screen.getByLabelText("Expansion Set"), {
+      target: { value: "set-1" },
+    })
+    const trigger = await screen.findByRole("button", { name: action })
+    await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("alertdialog")
+    expect(
+      within(dialog).getByText(
+        /Test Set \(TS\): 21 reviews still need a decision/
+      )
+    ).toBeTruthy()
+    expect(within(dialog).getByText(/Source 21 /)).toBeTruthy()
+    if (decision === "same")
+      expect(within(dialog).getByText(/Chosen Card 21 /)).toBeTruthy()
+    expect(submissions).toEqual([])
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(submissions).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: action }))
+    const reopened = await screen.findByRole("alertdialog")
+    fireEvent.click(
+      within(reopened).getByRole("button", { name: "Confirm 21 reviews" })
+    )
+    expect(
+      await screen.findByText("21 decisions saved. 0 need follow-up.")
+    ).toBeTruthy()
+    expect(submissions).toEqual([
+      { expansionSetId: "set-1", decision, version: "preview-v1" },
+    ])
+    await waitFor(() =>
+      expect(screen.getByLabelText("Expansion Set")).toHaveProperty("value", "")
+    )
+    expect(
+      screen.getByText("21 decisions saved. 0 need follow-up.")
+    ).toBeTruthy()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByLabelText("Expansion Set")
+      )
+    )
+  }
+)
+
 it.each(["pending", "saved"])(
   "pages the %s queue, resets filters, and clamps after its last decision",
   async (view) => {

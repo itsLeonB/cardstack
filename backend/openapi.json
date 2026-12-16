@@ -1162,6 +1162,79 @@
         ],
         "type": "object"
       },
+      "CardReviewBatchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "review": {
+            "$ref": "#/components/schemas/CardSourceRecord"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AdminCard"
+          }
+        },
+        "required": [
+          "review"
+        ],
+        "type": "object"
+      },
+      "CardReviewBatchPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/CardReviewBatchItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expansionSetId",
+          "decision",
+          "count",
+          "version",
+          "reviews"
+        ],
+        "type": "object"
+      },
+      "CardReviewBatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/CardSourceRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "reviews"
+        ],
+        "type": "object"
+      },
       "CardReviewMeta": {
         "additionalProperties": false,
         "properties": {
@@ -2009,6 +2082,30 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/CardMergeResult"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardReviewBatchPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardReviewBatchPreview"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCardReviewBatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardReviewBatchResult"
           }
         },
         "required": [
@@ -3102,6 +3199,26 @@
         ],
         "type": "object"
       },
+      "PreviewCardReviewsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "same",
+              "different"
+            ],
+            "type": "string"
+          },
+          "expansionSetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expansionSetId",
+          "decision"
+        ],
+        "type": "object"
+      },
       "ProfileSummary": {
         "additionalProperties": false,
         "properties": {
@@ -3234,6 +3351,31 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "ResolveCardReviewsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "same",
+              "different"
+            ],
+            "type": "string"
+          },
+          "expansionSetId": {
+            "type": "string"
+          },
+          "version": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expansionSetId",
+          "decision",
+          "version"
         ],
         "type": "object"
       },
@@ -4313,6 +4455,118 @@
           }
         ],
         "summary": "Page Card Match Reviews with full queue counts and complete set evidence",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/card-match-reviews/preview": {
+      "post": {
+        "operationId": "preview-admin-card-match-reviews",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewCardReviewsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardReviewBatchPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Preview all pending Card Match Reviews in one Expansion Set",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/card-match-reviews/resolve": {
+      "post": {
+        "operationId": "resolve-admin-card-match-reviews",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveCardReviewsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeCardReviewBatchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Resolve a confirmed set-wide Card Match Review snapshot atomically",
         "tags": [
           "admin"
         ]

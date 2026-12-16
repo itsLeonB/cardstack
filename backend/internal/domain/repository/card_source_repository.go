@@ -126,7 +126,7 @@ func (r *cardSourceRepository) ListNumberIdentities(ctx context.Context, setID u
 		return nil, err
 	}
 	var records []entity.CardSourceRecord
-	if err := db.Select("id", "source", "upstream_id", "number", "reused_number", "card_id", "name", "image_url", "reference_url").Where("expansion_set_id = ?", setID).Find(&records).Error; err != nil {
+	if err := db.Select("id", "source", "upstream_id", "number", "reused_number", "card_id", "name", "image_url", "reference_url").Where("expansion_set_id = ?", setID).Order("source, upstream_id").Find(&records).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading source number identities")
 	}
 	return records, nil
