@@ -275,10 +275,12 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
             >
               <option value="">All Expansion Sets</option>
               {sets
-                .filter((set) =>
-                  eligibleSets.some(
-                    (eligible) => eligible.expansionSetId === set.id
-                  )
+                .filter(
+                  (set) =>
+                    set.id === expansionSet ||
+                    eligibleSets.some(
+                      (eligible) => eligible.expansionSetId === set.id
+                    )
                 )
                 .map((set) => (
                   <option key={set.id} value={set.id}>

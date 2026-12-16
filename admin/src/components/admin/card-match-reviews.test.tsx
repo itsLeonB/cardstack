@@ -68,6 +68,11 @@ function reviewServer(
 
 it("orders View before eligible Expansion Sets and keeps selections only while eligible", async () => {
   const savedScopes: (string | null)[] = []
+  let delayView = false
+  let finishView!: (response: Response) => void
+  const delayedView = new Promise<Response>((resolve) => {
+    finishView = resolve
+  })
   let delayReason = false
   let finishReason!: (response: Response) => void
   const delayedReason = new Promise<Response>((resolve) => {
@@ -93,6 +98,8 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
         })
       if (url.searchParams.get("view") === "saved")
         savedScopes.push(url.searchParams.get("expansionSetId"))
+      if (delayView && url.searchParams.get("view") === "saved")
+        return delayedView
       if (delayReason && url.searchParams.has("reason")) return delayedReason
       return Response.json({
         data: [],
@@ -164,11 +171,22 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
   await screen.findByRole("option", { name: "Pending only (P)" })
   fireEvent.change(set, { target: { value: "pending-only" } })
   savedScopes.length = 0
+  delayView = true
   fireEvent.change(screen.getByLabelText("View"), {
     target: { value: "saved" },
   })
+  await screen.findByText("Loading Card Match Reviews...")
+  expect(set.value).toBe("pending-only")
+  expect(options()).toContain("Pending only (P)")
+  finishView(new Response(null, { status: 503 }))
+  await screen.findByRole("alert")
+  expect(set.value).toBe("pending-only")
+  expect(options()).toContain("Pending only (P)")
+  delayView = false
+  fireEvent.click(screen.getByRole("button", { name: "Retry reviews" }))
   await waitFor(() => expect(savedScopes).toContain(null))
   expect(set.value).toBe("")
+  expect(options()).not.toContain("Pending only (P)")
 })
 
 function renderReviews(setId: string | undefined = "set-1") {
