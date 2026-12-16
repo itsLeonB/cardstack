@@ -67,6 +67,11 @@ function reviewServer(
 }
 
 it("orders View before eligible Expansion Sets and keeps selections only while eligible", async () => {
+  let delayReason = false
+  let finishReason!: (response: Response) => void
+  const delayedReason = new Promise<Response>((resolve) => {
+    finishReason = resolve
+  })
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -85,6 +90,7 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
             { id: "empty", name: "Empty", code: "ZERO" },
           ],
         })
+      if (delayReason && url.searchParams.has("reason")) return delayedReason
       return Response.json({
         data: [],
         meta: {
@@ -123,10 +129,16 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
   ])
   fireEvent.change(set, { target: { value: "shared" } })
   await screen.findByRole("option", { name: "source-identity-changed" })
+  delayReason = true
   fireEvent.change(screen.getByLabelText("Hold reason"), {
     target: { value: "source-identity-changed" },
   })
-  await screen.findByText("No pending Card Match Reviews match these filters.")
+  await screen.findByText("Loading Card Match Reviews...")
+  expect(set.value).toBe("shared")
+  expect(options()).toContain("Pending only (P)")
+  delayReason = false
+  finishReason(new Response(null, { status: 503 }))
+  await screen.findByRole("alert")
   expect(set.value).toBe("shared")
   expect(screen.getByLabelText<HTMLSelectElement>("Hold reason").value).toBe(
     "source-identity-changed"

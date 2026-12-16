@@ -200,7 +200,11 @@ export function CardMatchReviews({ setId }: { setId?: string }) {
     },
   })
   const meta = query.data?.meta
-  const eligibleSets = meta?.expansionSets?.filter((set) => set[view] > 0) ?? []
+  const setCounts = meta?.expansionSets
+  const [lastSetCounts, setLastSetCounts] = useState(setCounts)
+  if (setCounts && setCounts !== lastSetCounts) setLastSetCounts(setCounts)
+  const eligibleSets =
+    (setCounts ?? lastSetCounts)?.filter((set) => set[view] > 0) ?? []
   if (
     !setId &&
     expansionSet &&
