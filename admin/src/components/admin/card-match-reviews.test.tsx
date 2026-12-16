@@ -67,6 +67,7 @@ function reviewServer(
 }
 
 it("orders View before eligible Expansion Sets and keeps selections only while eligible", async () => {
+  const savedScopes: (string | null)[] = []
   let delayReason = false
   let finishReason!: (response: Response) => void
   const delayedReason = new Promise<Response>((resolve) => {
@@ -90,6 +91,8 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
             { id: "empty", name: "Empty", code: "ZERO" },
           ],
         })
+      if (url.searchParams.get("view") === "saved")
+        savedScopes.push(url.searchParams.get("expansionSetId"))
       if (delayReason && url.searchParams.has("reason")) return delayedReason
       return Response.json({
         data: [],
@@ -112,10 +115,10 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
   )
   renderReviews("")
   await screen.findByRole("option", { name: "Shared (BOTH)" })
-  expect(screen.getAllByRole("combobox").map((select) => select.id)).toEqual([
-    "review-view",
-    "review-expansion-set",
-    "review-reason",
+  expect(screen.getAllByRole("combobox")).toEqual([
+    screen.getByRole("combobox", { name: "View" }),
+    screen.getByRole("combobox", { name: "Expansion Set" }),
+    screen.getByRole("combobox", { name: "Hold reason" }),
   ])
   const set = screen.getByLabelText<HTMLSelectElement>("Expansion Set")
   const options = () =>
@@ -160,10 +163,12 @@ it("orders View before eligible Expansion Sets and keeps selections only while e
   })
   await screen.findByRole("option", { name: "Pending only (P)" })
   fireEvent.change(set, { target: { value: "pending-only" } })
+  savedScopes.length = 0
   fireEvent.change(screen.getByLabelText("View"), {
     target: { value: "saved" },
   })
-  await waitFor(() => expect(set.value).toBe(""))
+  await waitFor(() => expect(savedScopes).toContain(null))
+  expect(set.value).toBe("")
 })
 
 function renderReviews(setId: string | undefined = "set-1") {
