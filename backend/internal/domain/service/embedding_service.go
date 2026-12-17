@@ -125,7 +125,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 				logger.Errorf("embedding batch %s: creation failed or returned no job ID: %v", record.ID, cause)
 				if rejected {
 					summary.Rejected++
-					return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding submission was rejected. Fix provider access or inputs before manual Restart; known jobs will be reused.")}
+					return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding submission was rejected. Wait for quota to reset or increase quota, or fix provider access or inputs before manual Restart; known jobs will be reused.")}
 				}
 				summary.Unknown++
 				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding acceptance is unknown. Manual Restart may create another billable job; known jobs will be reused.")}
@@ -166,19 +166,19 @@ func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatch
 		catalogprogress.Record(ctx, "Check embedding jobs", 0, new(int64(len(batches))), "jobs")
 		for i, batch := range batches {
 			if err := ctx.Err(); err != nil {
+				summary.AwaitingUnknown = true
 				return ungerr.Wrap(err, "collecting interrupted")
 			}
 			if batch.NextCheckAt != nil && batch.NextCheckAt.After(time.Now()) {
 				summary.Running++
 				summary.Awaiting += len(batch.ImageVersions)
-				summary.AwaitingUnknown = summary.AwaitingUnknown || batch.ImageVersions == nil
+				summary.AwaitingUnknown = summary.AwaitingUnknown || len(batch.ImageVersions) == 0 || batch.CollectionError != ""
 				wait := time.Until(*batch.NextCheckAt)
 				if summary.CheckAfter == 0 || wait < summary.CheckAfter {
 					summary.CheckAfter = wait
 				}
-				continue
-			}
-			if err := s.collectBatch(ctx, batch, fmt.Sprintf("[%d/%d]", i+1, len(batches)), &summary); err != nil {
+			} else if err := s.collectBatch(ctx, batch, fmt.Sprintf("[%d/%d]", i+1, len(batches)), &summary); err != nil {
+				summary.AwaitingUnknown = true
 				return err
 			}
 			catalogprogress.Record(ctx, "Check embedding jobs", int64(i+1), new(int64(len(batches))), "jobs")
@@ -200,6 +200,7 @@ func (s *embeddingService) collectBatch(ctx context.Context, batch entity.Embedd
 	}
 	outcome, err := s.embedder.Collect(ctx, batch.JobName)
 	if err != nil {
+		summary.AwaitingUnknown = true
 		batch.CollectionAttempts = min(batch.CollectionAttempts+1, 5)
 		batch.CollectionError = "Provider job could not be read. The known job still blocks another submission."
 		batch.NextCheckAt = nil
@@ -244,7 +245,7 @@ func (s *embeddingService) collectBatch(ctx context.Context, batch entity.Embedd
 		}
 		summary.Running++
 		summary.Awaiting += len(batch.ImageVersions)
-		summary.AwaitingUnknown = summary.AwaitingUnknown || batch.ImageVersions == nil
+		summary.AwaitingUnknown = summary.AwaitingUnknown || len(batch.ImageVersions) == 0
 		logger.Infof("%s embedding provider job is running", position)
 		return s.repo.SaveCollection(ctx, batch)
 	case embedding.JobFailed:
