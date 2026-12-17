@@ -40,17 +40,25 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	RecordCatalogAsset(ctx, "Series logos", "")
+	RecordCatalogAsset(ctx, "Expansion Set covers", "")
 	var failures error
-	host := func(id uuid.UUID, operation func(context.Context, uuid.UUID) (bool, error)) error {
+	host := func(id uuid.UUID, assetType string, operation func(context.Context, uuid.UUID) (string, error)) error {
 		var operationErr error
-		err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error { _, operationErr = operation(ctx, id); return nil })
-		return errors.Join(err, operationErr)
+		var outcome string
+		err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error { outcome, operationErr = operation(ctx, id); return nil })
+		combined := errors.Join(err, operationErr)
+		if combined != nil {
+			outcome = "Failed"
+		}
+		RecordCatalogAsset(ctx, assetType, outcome)
+		return combined
 	}
 	for i, row := range series {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		operationErr := host(row.ID, s.hostSeries)
+		operationErr := host(row.ID, "Series logos", s.hostSeries)
 		failures = errors.Join(failures, operationErr)
 		if operationErr != nil && !apperr.IsCatalogPartial(operationErr) {
 			return failures
@@ -61,7 +69,7 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		operationErr := host(row.ID, s.hostCover)
+		operationErr := host(row.ID, "Expansion Set covers", s.hostCover)
 		failures = errors.Join(failures, operationErr)
 		if operationErr != nil && !apperr.IsCatalogPartial(operationErr) {
 			return failures
@@ -71,59 +79,62 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 	return failures
 }
 
-func (s *CatalogAssetService) hostSeries(ctx context.Context, id uuid.UUID) (bool, error) {
+func (s *CatalogAssetService) hostSeries(ctx context.Context, id uuid.UUID) (string, error) {
 	row, err := s.series.FindFirst(ctx, crud.Specification[entity.Series]{Model: entity.Series{BaseEntity: crud.BaseEntity{ID: id}}, ForUpdate: true})
 	if err != nil {
-		return false, err
+		return "Failed", err
 	}
 	if row.IsZero() {
-		return false, nil
+		return "Missing", nil
 	}
 	// Only committed codes are eligible; never turn a catalog code into an arbitrary filesystem path.
 	content, err := assets.Series.ReadFile("series/" + row.Code + ".webp")
 	if err != nil {
-		return false, nil
+		return "Missing", nil
 	}
 	if row.ImageKey == SeriesLogoKey(row.Code, content) {
-		return false, nil
+		return "Already hosted", nil
 	}
 	key, err := s.images.HostSeries(ctx, dto.SeriesImageRequest{Code: row.Code, Content: content, ImageKey: row.ImageKey})
 	if err != nil {
-		return true, err
+		return "Failed", err
 	}
 	row.ImageKey = key
 	if _, err := s.series.Update(ctx, row); err != nil {
-		return false, err
+		return "Failed", err
 	}
-	return true, nil
+	return "Newly hosted", nil
 }
 
-func (s *CatalogAssetService) hostCover(ctx context.Context, id uuid.UUID) (bool, error) {
+func (s *CatalogAssetService) hostCover(ctx context.Context, id uuid.UUID) (string, error) {
 	row, err := s.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: id}}, ForUpdate: true})
 	if err != nil {
-		return false, err
+		return "Failed", err
 	}
-	if row.IsZero() || row.CoverKey != "" || (row.ImageKey == "" && (row.SourceImageURL == "" || row.UpdatedBy != entity.SourcePokemonAsia)) {
-		return false, nil
+	if row.CoverKey != "" {
+		return "Already hosted", nil
+	}
+	if row.IsZero() || (row.ImageKey == "" && (row.SourceImageURL == "" || row.UpdatedBy != entity.SourcePokemonAsia)) {
+		return "Missing", nil
 	}
 	if row.ImageKey == "" {
 		key, err := s.source.HostExpansionSetCover(ctx, row)
 		if err != nil {
-			return true, err
+			return "Failed", err
 		}
 		row.ImageKey = key
 		// Keep successful original hosting even if pre-sizing fails below.
 		if _, err := s.sets.Update(ctx, row); err != nil {
-			return false, err
+			return "Failed", err
 		}
 	}
 	key, err := s.images.PresizeCover(ctx, dto.SetCoverRequest{ID: row.ID, ImageKey: row.ImageKey, CoverKey: row.CoverKey})
 	if err != nil {
-		return true, err
+		return "Failed", err
 	}
 	row.CoverKey = key
 	if _, err := s.sets.Update(ctx, row); err != nil {
-		return false, err
+		return "Failed", err
 	}
-	return true, nil
+	return "Newly hosted", nil
 }
