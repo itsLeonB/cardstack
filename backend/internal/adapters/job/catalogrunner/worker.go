@@ -25,6 +25,7 @@ type Step struct {
 	// ResumeFrom accepts a saved checkpoint from before steps were combined.
 	ResumeFrom string
 	Run        func(context.Context) error
+	RunReport  func(context.Context) ([]entity.CatalogOperationReport, error)
 	Ingest     func(context.Context) (entity.CatalogIngestionOutcomes, error)
 }
 
@@ -131,14 +132,17 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		attempt.FinishedAt = &now
 		attempt.Complete = true
 		w.saveReport(ctx, attempt)
+		if run.State != "active" {
+			w.save(ctx, run)
+		}
 	}()
 	failedStep := ""
 	for i := start; i < len(w.steps); i++ {
 		step := w.steps[i]
 		reportIndex := slices.IndexFunc(attempt.Steps, func(report entity.CatalogStepReport) bool { return report.Name == step.Name })
 		if reportIndex < 0 {
-			logger.Errorf("catalog run %s: unknown report step %s", run.ID, step.Name)
-			return
+			attempt.Steps = append(attempt.Steps, entity.CatalogStepReport{Name: step.Name, Operation: step.Name, Unit: "operations"})
+			reportIndex = len(attempt.Steps) - 1
 		}
 		report := &attempt.Steps[reportIndex]
 		now := time.Now().UTC()
@@ -153,7 +157,14 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			if step.Ingest != nil {
 				run.Outcomes, err = step.Ingest(ctx)
 				outcomes := run.Outcomes
+				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes
+				if run.Outcomes.ImageRepairs > 0 {
+					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
+					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
+				}
+			} else if step.RunReport != nil {
+				report.Evidence, err = step.RunReport(ctx)
 			} else {
 				err = step.Run(ctx)
 			}
@@ -164,6 +175,9 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		finished := time.Now().UTC()
 		report.FinishedAt = &finished
 		report.Status = "completed"
+		if err == nil && report.Outcomes != nil && (report.Outcomes.PendingReview > 0 || report.Outcomes.MissingSourceImages > 0 || report.Outcomes.InvalidSourceImages > 0 || (report.Outcomes.CardsWithoutHostedImage != nil && *report.Outcomes.CardsWithoutHostedImage > 0)) {
+			report.Status = "completed-with-warnings"
+		}
 		if err != nil {
 			report.Status = "failed"
 			if apperr.IsCatalogPartial(err) {
@@ -180,7 +194,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 				failedStep = step.Name
 			}
 			run.Step = failedStep
-			if step.Name == "submit-embeddings" {
+			if step.Name == entity.CatalogSubmitEmbeddings {
 				report.Error = "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
 			} else if apperr.IsCatalogPartial(err) {
 				report.Error = "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
@@ -194,7 +208,6 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			if ctx.Err() != nil || !apperr.IsCatalogPartial(err) {
 				run.State = "failed"
 				attempt.Status = report.Status
-				w.save(ctx, run)
 				return
 			}
 		} else if failedStep == "" && i+1 < len(w.steps) {
@@ -206,10 +219,12 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		}
 	}
 	run.State, attempt.Status = "success", "completed"
+	if slices.ContainsFunc(attempt.Steps, func(report entity.CatalogStepReport) bool { return report.Status == "completed-with-warnings" }) {
+		attempt.Status = "completed-with-warnings"
+	}
 	if failedStep != "" {
 		run.State, run.Step, attempt.Status = "failed", failedStep, "partially-failed"
 	}
-	w.save(ctx, run)
 }
 
 func (w *Worker) save(ctx context.Context, run entity.CatalogRun) bool {

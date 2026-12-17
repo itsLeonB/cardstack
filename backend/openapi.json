@@ -1782,6 +1782,66 @@
         ],
         "type": "object"
       },
+      "CatalogOperationReport": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogReportCount"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "origin",
+          "recordedAt",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "CatalogReportCount": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "snapshot",
+              "attempt-change"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "value": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
       "CatalogRun": {
         "additionalProperties": false,
         "properties": {
@@ -1894,6 +1954,15 @@
           },
           "error": {
             "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogOperationReport"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "finishedAt": {
             "format": "date-time",

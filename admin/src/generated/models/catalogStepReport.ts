@@ -6,12 +6,15 @@
  * OpenAPI spec version: 1.0
  */
 import type { CatalogIngestionOutcomes } from './catalogIngestionOutcomes.ts';
+import type { CatalogOperationReport } from './catalogOperationReport.ts';
 import type { CatalogStepReportStatus } from './catalogStepReportStatus.ts';
 
 export interface CatalogStepReport {
   /** @nullable */
   affectedCount: number | null;
   error: string;
+  /** @nullable */
+  evidence?: CatalogOperationReport[] | null;
   /** @nullable */
   finishedAt: string | null;
   name: string;

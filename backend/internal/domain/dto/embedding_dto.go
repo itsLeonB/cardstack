@@ -14,6 +14,7 @@ type SubmitCatalogRequest struct {
 // and InFlight describe the scope before the run. Submitted and Batches count
 // this run's work, and Failed counts the cards that could not be submitted.
 type SubmitCatalogSummary struct {
+	CountsAvailable bool
 	Total           int64
 	NoImage         int64
 	AlreadyEmbedded int64
@@ -31,6 +32,7 @@ type SubmitCatalogSummary struct {
 // that did not embed and the batches whose check errored; either makes the
 // command exit non-zero.
 type CollectBatchesSummary struct {
+	CountsAvailable bool
 	CheckAfter      time.Duration
 	ProviderRetryAt *time.Time
 	Batches         int

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { PageContainer } from "@/components/layout/page-container"
@@ -57,6 +57,14 @@ function CatalogWorkflowPage() {
   const view = query.data?.status === 200 ? query.data.data.data : undefined
   const selected = view?.selected
   const attempt = selected?.attempt
+  const [now, setNow] = useState(Date.now)
+  const clockRunning =
+    selected?.state === "active" && Boolean(attempt && !attempt.finishedAt)
+  useEffect(() => {
+    if (!clockRunning) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [clockRunning, attempt?.id])
   const sourceCountsAvailable =
     selected?.outcomes.sourceCountsAvailable ??
     (!selected?.outcomes.version ||
@@ -190,13 +198,13 @@ function CatalogWorkflowPage() {
               </p>
               <p>
                 Elapsed:{" "}
-                {Math.max(
-                  0,
-                  Math.floor(
-                    (Date.parse(attempt.finishedAt ?? attempt.updatedAt) -
-                      Date.parse(attempt.startedAt)) /
-                      1000
-                  )
+                {elapsedSeconds(
+                  attempt.startedAt,
+                  attempt.finishedAt
+                    ? Date.parse(attempt.finishedAt)
+                    : clockRunning
+                      ? now
+                      : Date.parse(attempt.finishedAt ?? attempt.updatedAt)
                 )}{" "}
                 seconds
               </p>
@@ -208,9 +216,9 @@ function CatalogWorkflowPage() {
                 </p>
               )}
               <p>
-                Counts below describe this attempt only. Unknown does not mean
-                zero. Steps not started here may retain work from an earlier
-                checkpoint.
+                Attempt changes and catalog snapshots have separate labels.
+                Unknown does not mean zero. Steps not started here may retain
+                work from an earlier checkpoint.
               </p>
               {attempt.steps.map((step) => (
                 <details
@@ -254,13 +262,15 @@ function CatalogWorkflowPage() {
                     {step.startedAt && (
                       <p>
                         Step elapsed:{" "}
-                        {Math.max(
-                          0,
-                          Math.floor(
-                            (Date.parse(step.finishedAt ?? attempt.updatedAt) -
-                              Date.parse(step.startedAt)) /
-                              1000
-                          )
+                        {elapsedSeconds(
+                          step.startedAt,
+                          step.finishedAt
+                            ? Date.parse(step.finishedAt)
+                            : clockRunning
+                              ? now
+                              : Date.parse(
+                                  attempt.finishedAt ?? attempt.updatedAt
+                                )
                         )}{" "}
                         seconds
                       </p>
@@ -277,22 +287,57 @@ function CatalogWorkflowPage() {
                         <p>
                           Metadata takeovers: {step.outcomes.metadataTakeovers}
                         </p>
-                        <p>Image repairs: {step.outcomes.imageRepairs}</p>
                         <p>Pending reviews: {step.outcomes.pendingReview}</p>
                         <p>
                           Retryable error groups:{" "}
                           {step.outcomes.retryableErrors}
                         </p>
                         <p>
-                          Cards without a hosted image:{" "}
+                          Cards without a hosted image (snapshot):{" "}
                           {step.outcomes.cardsWithoutHostedImage ?? "Unknown"}
                         </p>
                       </>
                     )}
+                    {(step.evidence ?? []).map((operation) => (
+                      <section
+                        key={operation.name + operation.recordedAt}
+                        className="flex flex-col gap-2"
+                      >
+                        <h3>{operation.name.replaceAll("-", " ")}</h3>
+                        <p>
+                          Executed during:{" "}
+                          {steps.get(operation.origin) ?? operation.origin}
+                        </p>
+                        <p>
+                          Observed:{" "}
+                          <time dateTime={operation.recordedAt}>
+                            {new Date(operation.recordedAt).toLocaleString()}
+                          </time>
+                        </p>
+                        <dl>
+                          {operation.counts.map((count) => (
+                            <div
+                              key={count.name}
+                              className="flex flex-wrap gap-x-2"
+                            >
+                              <dt>
+                                {count.name} ({count.kind.replaceAll("-", " ")}
+                                ):
+                              </dt>
+                              <dd>
+                                {count.value ?? "Unknown"} {count.unit}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </section>
+                    ))}
                   </div>
                 </details>
               ))}
             </section>
+          ) : selected.state === "pending" && selected.attemptNumber === 0 ? (
+            <p>Waiting for worker. No attempt has started.</p>
           ) : selected.attemptNumber > 0 ? (
             <p role="alert">
               Reporting incomplete. The attempt report is unavailable; do not
@@ -304,65 +349,69 @@ function CatalogWorkflowPage() {
               are legacy, not evidence of individual attempts.
             </p>
           )}
-          {!attempt && (
-            <section
-              aria-label="Ingestion outcomes"
-              className="flex flex-col gap-2"
-            >
-              <h2>Latest ingestion attempt</h2>
-              {selected.outcomes.version ||
-              selected.outcomes.cardsWithoutHostedImage !== undefined ? (
-                <>
+          {!attempt &&
+            selected.attemptNumber === 0 &&
+            selected.state !== "pending" && (
+              <section
+                aria-label="Ingestion outcomes"
+                className="flex flex-col gap-2"
+              >
+                <h2>Legacy ingestion totals</h2>
+                {selected.outcomes.version ||
+                selected.outcomes.cardsWithoutHostedImage !== undefined ? (
+                  <>
+                    <p>
+                      Cards without a usable hosted image:{" "}
+                      {selected.outcomes.cardsWithoutHostedImage ??
+                        "Unavailable for this attempt"}
+                    </p>
+                    <p>
+                      Source records with missing images:{" "}
+                      {sourceCountsAvailable
+                        ? selected.outcomes.missingSourceImages
+                        : "Unavailable for this attempt"}
+                    </p>
+                    <p>
+                      Source records with invalid images:{" "}
+                      {sourceCountsAvailable
+                        ? selected.outcomes.invalidSourceImages
+                        : "Unavailable for this attempt"}
+                    </p>
+                  </>
+                ) : (
                   <p>
-                    Cards without a usable hosted image:{" "}
-                    {selected.outcomes.cardsWithoutHostedImage ??
-                      "Unavailable for this attempt"}
+                    Legacy image-gap count: {selected.outcomes.missingImages}.
+                    This saved run mixed source records and Cards; its Card
+                    count is not available.
                   </p>
-                  <p>
-                    Source records with missing images:{" "}
-                    {sourceCountsAvailable
-                      ? selected.outcomes.missingSourceImages
-                      : "Unavailable for this attempt"}
-                  </p>
-                  <p>
-                    Source records with invalid images:{" "}
-                    {sourceCountsAvailable
-                      ? selected.outcomes.invalidSourceImages
-                      : "Unavailable for this attempt"}
-                  </p>
-                </>
-              ) : (
+                )}
                 <p>
-                  Legacy image-gap count: {selected.outcomes.missingImages}.
-                  This saved run mixed source records and Cards; its Card count
-                  is not available.
+                  Hosting only:{" "}
+                  {sourceCountsAvailable
+                    ? selected.outcomes.hostingOnly
+                    : "Unavailable for this attempt"}
                 </p>
-              )}
-              <p>
-                Hosting only:{" "}
-                {sourceCountsAvailable
-                  ? selected.outcomes.hostingOnly
-                  : "Unavailable for this attempt"}
-              </p>
-              <p>Retryable error groups: {selected.outcomes.retryableErrors}</p>
-              <p>Image repairs: {selected.outcomes.imageRepairs}</p>
-              <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
-              <p>New Cards: {selected.outcomes.newCards}</p>
-              <p>Skipped source records: {selected.outcomes.skipped}</p>
-              <p>Pending review: {selected.outcomes.pendingReview}</p>
-              <p>
-                Image repairs do not change metadata ownership or publish
-                Expansion Sets. Missing images remain unfinished. Error groups
-                count failed source, image, or embedding operations; they are
-                not a count of failed Cards.
-              </p>
-              <p>
-                A source-image gap does not mean a Card lacks a hosted image. A
-                working image from either source keeps the Card out of the
-                missing-Card count.
-              </p>
-            </section>
-          )}
+                <p>
+                  Retryable error groups: {selected.outcomes.retryableErrors}
+                </p>
+                <p>Image repairs: {selected.outcomes.imageRepairs}</p>
+                <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
+                <p>New Cards: {selected.outcomes.newCards}</p>
+                <p>Skipped source records: {selected.outcomes.skipped}</p>
+                <p>Pending review: {selected.outcomes.pendingReview}</p>
+                <p>
+                  Image repairs do not change metadata ownership or publish
+                  Expansion Sets. Missing images remain unfinished. Error groups
+                  count failed source, image, or embedding operations; they are
+                  not a count of failed Cards.
+                </p>
+                <p>
+                  A source-image gap does not mean a Card lacks a hosted image.
+                  A working image from either source keeps the Card out of the
+                  missing-Card count.
+                </p>
+              </section>
+            )}
           {selected.state !== "success" && (
             <>
               <p>
@@ -392,4 +441,8 @@ function CatalogWorkflowPage() {
       )}
     </PageContainer>
   )
+}
+
+function elapsedSeconds(start: string, end: number) {
+  return Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
 }

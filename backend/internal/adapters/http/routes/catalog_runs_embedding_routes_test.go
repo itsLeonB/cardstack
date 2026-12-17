@@ -61,10 +61,7 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 			}
 			return nil
 		}},
-		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
-			_, err := job.SubmitCatalog(ctx, dto.SubmitCatalogRequest{Set: c.set.Code})
-			return err
-		}},
+		catalogrunner.EmbeddingSteps(job)[0],
 	}, "paid-fixture")
 	handler = worker.Handler()
 	admission := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
@@ -77,6 +74,9 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	assert.Contains(t, failed.Error, "Partial failure")
 	assert.Contains(t, failed.Error, "Manual Restart")
 	assert.NotContains(t, failed.Error, "private upstream body")
+	require.NotNil(t, failed.Attempt)
+	require.Len(t, failed.Attempt.Steps[3].Evidence, 1)
+	assert.Equal(t, entity.CatalogReportCount{Name: "Cards in saved submissions (acceptance may be unknown)", Unit: "Cards", Kind: "snapshot", Value: new(int64(1))}, failed.Attempt.Steps[3].Evidence[0].Counts[3])
 	replay := httptest.NewRecorder()
 	handler.ServeHTTP(replay, original)
 	worker.Wait()
@@ -92,16 +92,24 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	worker.Wait()
 	assert.NotEqual(t, original.Header.Get("Idempotency-Key"), replacement.Header.Get("Idempotency-Key"))
 	assert.Equal(t, int32(2), paidCreates.Load())
-	assert.Equal(t, "success", catalogView(t, api, c.bearerHeader, admission.Run.ID).Selected.State)
+	savedRun := catalogView(t, api, c.bearerHeader, admission.Run.ID).Selected
+	assert.Equal(t, "success", savedRun.State)
+	assert.Equal(t, entity.CatalogReportCount{Name: "Confirmed submitted inputs", Unit: "images", Kind: "attempt-change", Value: new(int64(1))}, savedRun.Attempt.Steps[3].Evidence[0].Counts[4])
 	batches, err := repo.ListSubmittedBatches(t.Context())
 	require.NoError(t, err)
 	require.Len(t, batches, 2)
 	assert.Equal(t, "batches/known", batches[0].JobName)
 	// A collection quota failure preserves both provider IDs and its wait, without another create.
 	provider.EXPECT().Collect(mock.Anything, "batches/known").Return(embedding.Outcome{}, &embedding.CollectionError{Cause: errors.New("quota"), RateLimited: true, RetryAfter: time.Minute}).Once()
-	collected, err := job.CollectBatches(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, collected.Failed)
+	collectionWorker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }}, catalogrunner.EmbeddingSteps(job)[1]}, "paid-fixture")
+	handler = collectionWorker.Handler()
+	collectionRun := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+	collectionWorker.Wait()
+	collection := catalogView(t, api, c.bearerHeader, collectionRun.Run.ID).Selected.Attempt
+	require.NotNil(t, collection)
+	require.Len(t, collection.Steps[4].Evidence, 1)
+	assert.Equal(t, "failed", collection.Steps[4].Status)
+	assert.Equal(t, entity.CatalogReportCount{Name: "Collection errors", Unit: "errors", Kind: "attempt-change", Value: new(int64(1))}, collection.Steps[4].Evidence[0].Counts[5])
 	batches, err = repo.ListSubmittedBatches(t.Context())
 	require.NoError(t, err)
 	for _, saved := range batches {
@@ -114,7 +122,7 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	vector[0] = 1
 	provider.EXPECT().Collect(mock.Anything, "batches/known").Return(embedding.Outcome{Status: embedding.JobSucceeded, Vectors: map[string][]float32{known.ID.String(): vector}}, nil).Once()
 	provider.EXPECT().Collect(mock.Anything, "batches/retried").Return(embedding.Outcome{Status: embedding.JobSucceeded, Vectors: map[string][]float32{unknown.ID.String(): vector}}, nil).Once()
-	collected, err = job.CollectBatches(t.Context())
+	collected, err := job.CollectBatches(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 2, collected.Embedded)
 	states, err := repo.CountEmbeddingStates(t.Context(), api.model, "catalog", c.set.Code)

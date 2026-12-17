@@ -102,6 +102,61 @@ function renderAdminAt(path: string) {
   return router
 }
 
+it("labels a pending first run as waiting, not legacy", async () => {
+  const pending = { ...run, state: "pending" }
+  current = { active: pending, selected: pending }
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText("Waiting for worker. No attempt has started.")
+  ).toBeTruthy()
+  expect(screen.queryByText(/Legacy run:/)).toBeNull()
+  expect(
+    screen.queryByRole("heading", { name: "Legacy ingestion totals" })
+  ).toBeNull()
+})
+
+it("updates elapsed time while the saved report has not changed", async () => {
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.parse("2026-01-01T00:00:01Z"))
+  const live = {
+    ...run,
+    attemptNumber: 1,
+    attempt: {
+      id: runID,
+      number: 1,
+      version: 1,
+      complete: false,
+      status: "running",
+      startedAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      finishedAt: null,
+      steps: [
+        {
+          name: "host-images",
+          operation: "host-images",
+          status: "running" as const,
+          startedAt: "2026-01-01T00:00:00Z",
+          finishedAt: null,
+          error: "",
+          affectedCount: null,
+          unit: "operations",
+          outcomes: null,
+        },
+      ],
+    },
+  }
+  current = { active: live, selected: live }
+  renderAdminAt("/catalog-workflow")
+  expect(await screen.findByText("Elapsed: 1 seconds")).toBeTruthy()
+  clock.mockReturnValue(Date.parse("2026-01-01T00:00:05Z"))
+  await waitFor(
+    () => expect(screen.getByText("Elapsed: 5 seconds")).toBeTruthy(),
+    { timeout: 1800 }
+  )
+  expect(screen.getByText("Step elapsed: 5 seconds")).toBeTruthy()
+})
+
 it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {
   current = {
     active: null,
@@ -137,6 +192,21 @@ it("reopens a saved attempt after reload with failed steps expanded and technica
             startedAt: "2026-01-01T00:00:20Z",
             finishedAt: "2026-01-01T00:01:00Z",
             error: "Upload failed; completed writes were kept.",
+            evidence: [
+              {
+                name: "repair-card-images",
+                origin: "ingest-asia",
+                recordedAt: "2026-01-01T00:00:20Z",
+                counts: [
+                  {
+                    name: "Image repairs",
+                    unit: "Cards",
+                    kind: "attempt-change",
+                    value: 3,
+                  },
+                ],
+              },
+            ],
             affectedCount: null,
             unit: "operations",
             outcomes: null,
@@ -176,7 +246,19 @@ it("reopens a saved attempt after reload with failed steps expanded and technica
       false
     )
     expect(screen.getByText("Affected operations: Unknown")).toBeTruthy()
+    expect(screen.getByText("Image repairs (attempt change):")).toBeTruthy()
+    expect(screen.getByText("3 Cards")).toBeTruthy()
+    expect(
+      screen.getByText("Executed during: Repair and discover Cards")
+    ).toBeTruthy()
     expect(screen.getByText("Elapsed: 60 seconds")).toBeTruthy()
+    if (load === 0) {
+      fireEvent.click(screen.getByText("Repair and discover Cards · completed"))
+      fireEvent.click(screen.getByText("Technical details"))
+      expect(
+        screen.getByText("Technical details").closest("details")?.open
+      ).toBe(true)
+    }
     cleanup()
   }
 })

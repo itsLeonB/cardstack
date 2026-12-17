@@ -227,10 +227,6 @@ func (r *catalogRunRepository) AcceptDispatch(ctx context.Context, expected enti
 		run.AttemptNumber++
 		run.State, run.SafeError = "active", ""
 		accepted, err = r.Update(ctx, run)
-		if err != nil {
-			return err
-		}
-		_, err = crud.NewRepository[entity.CatalogAttempt](db).Insert(ctx, entity.NewCatalogAttempt(accepted))
 		return err
 	})
 	return accepted, err
@@ -287,8 +283,12 @@ func (r *catalogRunRepository) SaveAttempt(ctx context.Context, attempt entity.C
 		if err != nil {
 			return err
 		}
-		if saved.IsZero() || saved.RunID != attempt.RunID || saved.Complete {
-			return ungerr.ConflictError("Catalog attempt report is missing or final")
+		if saved.IsZero() {
+			_, err = reports.Insert(ctx, attempt)
+			return err
+		}
+		if saved.RunID != attempt.RunID || saved.Complete {
+			return ungerr.ConflictError("Catalog attempt report belongs to another run or is final")
 		}
 		_, err = reports.Update(ctx, attempt)
 		return err

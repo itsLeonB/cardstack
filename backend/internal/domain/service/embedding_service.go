@@ -58,6 +58,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 		if err != nil {
 			return err
 		}
+		summary.CountsAvailable = true
 		summary.Total, summary.NoImage, summary.AlreadyEmbedded, summary.InFlight = states.Total, states.NoImage, states.Embedded, states.InFlight
 		pending, err := s.repo.ListPendingCards(ctx, s.model, catalogSource, req.Set)
 		if err != nil {
@@ -144,6 +145,7 @@ func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatch
 		if err != nil {
 			return err
 		}
+		summary.CountsAvailable = true
 		summary.Batches = len(batches)
 		for i, batch := range batches {
 			if err := ctx.Err(); err != nil {

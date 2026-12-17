@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/ezutil/v2"
 	crud "github.com/itsLeonB/go-crud"
 )
 
@@ -21,6 +22,7 @@ type CatalogAttempt struct {
 }
 
 type CatalogStepReport struct {
+	Evidence      []CatalogOperationReport  `json:"evidence,omitempty"`
 	Name          string                    `json:"name"`
 	Status        string                    `json:"status" enum:"not-started,running,completed,completed-with-warnings,partially-failed,failed,blocked,interrupted,waiting-for-provider"`
 	StartedAt     *time.Time                `json:"startedAt"`
@@ -32,10 +34,31 @@ type CatalogStepReport struct {
 	Outcomes      *CatalogIngestionOutcomes `json:"outcomes"`
 }
 
+const (
+	CatalogIngest            = "ingest-asia"
+	CatalogHostImages        = "host-images"
+	CatalogHostAssets        = "host-assets"
+	CatalogSubmitEmbeddings  = "submit-embeddings"
+	CatalogCollectEmbeddings = "collect-embeddings"
+)
+
+type CatalogOperationReport struct {
+	Name       string               `json:"name"`
+	Origin     string               `json:"origin"`
+	RecordedAt time.Time            `json:"recordedAt"`
+	Counts     []CatalogReportCount `json:"counts" nullable:"false"`
+}
+
+type CatalogReportCount struct {
+	Name  string `json:"name"`
+	Unit  string `json:"unit"`
+	Kind  string `json:"kind" enum:"snapshot,attempt-change"`
+	Value *int64 `json:"value"`
+}
+
 func NewCatalogAttempt(run CatalogRun) CatalogAttempt {
-	steps := make([]CatalogStepReport, 0, 5)
-	for _, name := range []string{"ingest-asia", "host-images", "host-assets", "submit-embeddings", "collect-embeddings"} {
-		steps = append(steps, CatalogStepReport{Name: name, Status: "not-started", Operation: name, Unit: "operations"})
-	}
+	steps := ezutil.MapSlice([]string{CatalogIngest, CatalogHostImages, CatalogHostAssets, CatalogSubmitEmbeddings, CatalogCollectEmbeddings}, func(name string) CatalogStepReport {
+		return CatalogStepReport{Name: name, Status: "not-started", Operation: name, Unit: "operations"}
+	})
 	return CatalogAttempt{BaseEntity: crud.BaseEntity{ID: run.DispatchID}, RunID: run.ID, Number: run.AttemptNumber, Version: 1, Status: "running", StartedAt: run.UpdatedAt, Steps: steps}
 }

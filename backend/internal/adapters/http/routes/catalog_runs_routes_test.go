@@ -178,27 +178,12 @@ func TestCatalogHTTPBoundaryAndSavedStepRestart(t *testing.T) {
 	require.NotNil(t, view.Selected)
 	assert.Equal(t, "failed", view.Selected.State)
 	assert.Equal(t, "host-images", view.Selected.Step)
-	var savedReport struct {
-		Data struct {
-			Selected struct {
-				Attempt *struct {
-					Number   int
-					Complete bool
-					Steps    []struct {
-						Name   string
-						Status string
-					}
-				}
-			}
-		}
-	}
-	require.NoError(t, json.Unmarshal(api.Get("/admin/catalog-runs?run="+id.String(), c.bearerHeader).Body.Bytes(), &savedReport))
-	require.NotNil(t, savedReport.Data.Selected.Attempt, "the saved attempt must survive a fresh Admin API read")
-	assert.Equal(t, 1, savedReport.Data.Selected.Attempt.Number)
-	assert.True(t, savedReport.Data.Selected.Attempt.Complete)
-	require.Len(t, savedReport.Data.Selected.Attempt.Steps, 5)
-	assert.Equal(t, "completed", savedReport.Data.Selected.Attempt.Steps[0].Status)
-	assert.Equal(t, "failed", savedReport.Data.Selected.Attempt.Steps[1].Status)
+	require.NotNil(t, view.Selected.Attempt, "the saved attempt must survive a fresh Admin API read")
+	assert.Equal(t, 1, view.Selected.Attempt.Number)
+	assert.True(t, view.Selected.Attempt.Complete)
+	require.Len(t, view.Selected.Attempt.Steps, 5)
+	assert.Equal(t, "completed", view.Selected.Attempt.Steps[0].Status)
+	assert.Equal(t, "failed", view.Selected.Attempt.Steps[1].Status)
 	assert.Equal(t, http.StatusNotFound, api.Get("/admin/catalog-runs").Code)
 	assert.Equal(t, http.StatusNotFound, api.Get("/admin/catalog-runs", bearer(api.tokenFor(t, "reader@example.test"))).Code)
 	assert.NotContains(t, view.Selected.Error, "private-provider-error")
@@ -219,8 +204,7 @@ func TestCatalogHTTPBoundaryAndSavedStepRestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "failed", firstAttempt.Status)
 	assert.Equal(t, "completed", firstAttempt.Steps[0].Status)
-	assert.Error(t, runs.SaveAttempt(t.Context(), firstAttempt), "an old attempt cannot replace a new report")
-	assert.Equal(t, 2, catalogView(t, api, c.bearerHeader, id).Selected.Attempt.Number)
+
 	assert.Equal(t, int32(1), first.Load(), "Restart must not run the earlier successful step")
 	assert.Equal(t, int32(2), later.Load())
 	require.NoError(t, api.db.Model(&entity.CatalogRun{}).Count(&count).Error)
@@ -228,37 +212,115 @@ func TestCatalogHTTPBoundaryAndSavedStepRestart(t *testing.T) {
 }
 
 func TestCatalogAttemptReportingOutageDoesNotReplayWork(t *testing.T) {
-	for _, permanent := range []bool{false, true} {
-		t.Run(fmt.Sprint(permanent), func(t *testing.T) {
-			const secret = "report-test-token"
-			var handler http.Handler
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
-			defer server.Close()
-			api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
-			c := api.seedAdminCatalog(t)
-			runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
-			var writes, work atomic.Int32
-			require.NoError(t, api.db.Callback().Update().Before("gorm:update").Register("report-outage", func(db *gorm.DB) {
-				if db.Statement.Table == "catalog_attempts" {
-					n := writes.Add(1)
-					if permanent || n <= 2 {
+	for _, phase := range []string{"create", "update"} {
+		for _, permanent := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/permanent=%t", phase, permanent), func(t *testing.T) {
+				const secret = "report-test-token"
+				var handler http.Handler
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+				defer server.Close()
+				api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+				c := api.seedAdminCatalog(t)
+				runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+				var failures, work atomic.Int32
+				outage := func(db *gorm.DB) {
+					if db.Statement.Table == "catalog_attempts" && (permanent || failures.Add(1) <= 2) {
 						db.Error = errors.New("simulated report write outage")
 					}
 				}
-			}))
-			defer func() { require.NoError(t, api.db.Callback().Update().Remove("report-outage")) }()
-			worker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{{Name: "ingest-asia", Run: func(context.Context) error { work.Add(1); return nil }}}, secret)
-			handler = worker.Handler()
-			admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
-			worker.Wait()
-			saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID)
-			assert.Equal(t, "success", saved.Selected.State)
-			assert.Equal(t, int32(1), work.Load(), "report retries must not repeat catalog work")
-			require.NotNil(t, saved.Selected.Attempt)
-			assert.Equal(t, !permanent, saved.Selected.Attempt.Complete)
-			assert.GreaterOrEqual(t, writes.Load(), int32(3))
-		})
+				if phase == "create" {
+					require.NoError(t, api.db.Callback().Create().Before("gorm:create").Register("report-outage", outage))
+					defer func() { require.NoError(t, api.db.Callback().Create().Remove("report-outage")) }()
+				} else {
+					require.NoError(t, api.db.Callback().Update().Before("gorm:update").Register("report-outage", outage))
+					defer func() { require.NoError(t, api.db.Callback().Update().Remove("report-outage")) }()
+				}
+				worker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{{Name: "ingest-asia", Run: func(context.Context) error {
+					work.Add(1)
+					if phase == "create" && !permanent {
+						assert.NotNil(t, catalogView(t, api, c.bearerHeader, uuid.Nil).Selected.Attempt, "retry the initial report write before catalog work")
+					}
+					return nil
+				}}}, secret)
+				handler = worker.Handler()
+				admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+				worker.Wait()
+				saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID)
+				assert.Equal(t, "success", saved.Selected.State)
+				assert.Equal(t, int32(1), work.Load(), "report failures must not repeat or block catalog work")
+				assert.Equal(t, 1, saved.Selected.AttemptNumber)
+				if phase == "create" && permanent {
+					assert.Nil(t, saved.Selected.Attempt)
+				} else {
+					require.NotNil(t, saved.Selected.Attempt)
+					assert.Equal(t, !permanent, saved.Selected.Attempt.Complete)
+				}
+			})
+		}
 	}
+}
+
+func TestCatalogAttemptGroupsRepairsByPurpose(t *testing.T) {
+	const secret = "group-test"
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+	c := api.seedAdminCatalog(t)
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	worker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{
+		{Name: entity.CatalogIngest, Ingest: func(context.Context) (entity.CatalogIngestionOutcomes, error) {
+			return entity.CatalogIngestionOutcomes{NewCards: 1, ImageRepairs: 3, PendingReview: 2}, nil
+		}},
+		{Name: entity.CatalogHostImages, Run: func(context.Context) error { return nil }},
+	}, secret)
+	handler = worker.Handler()
+	admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+	worker.Wait()
+	saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.Attempt
+	require.NotNil(t, saved)
+	assert.Equal(t, "completed-with-warnings", saved.Status)
+	assert.Zero(t, saved.Steps[0].Outcomes.ImageRepairs, "image repairs belong to hosting, not ingestion")
+	assert.Equal(t, 1, saved.Steps[0].Outcomes.NewCards)
+	require.Len(t, saved.Steps[1].Evidence, 1)
+	assert.Equal(t, entity.CatalogIngest, saved.Steps[1].Evidence[0].Origin)
+	assert.Equal(t, entity.CatalogReportCount{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(3))}, saved.Steps[1].Evidence[0].Counts[0])
+}
+
+func TestCatalogAttemptFinalReportIsVisibleBeforePollingStops(t *testing.T) {
+	const secret = "final-report-test"
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+	c := api.seedAdminCatalog(t)
+	savingFinal, releaseFinal := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(releaseFinal) })
+	require.NoError(t, api.db.Callback().Update().Before("gorm:update").Register("delay-final-report", func(db *gorm.DB) {
+		if attempt, ok := db.Statement.Dest.(*entity.CatalogAttempt); ok && attempt.Complete {
+			close(savingFinal)
+			<-releaseFinal
+		}
+	}))
+	defer func() { require.NoError(t, api.db.Callback().Update().Remove("delay-final-report")) }()
+	worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }}}, secret)
+	defer func() { unblock(); worker.Wait() }()
+	handler = worker.Handler()
+	admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+	select {
+	case <-savingFinal:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not reach the final report write")
+	}
+	during := catalogView(t, api, c.bearerHeader, admitted.Run.ID)
+	require.NotNil(t, during.Active, "the page must keep polling until final reporting finishes")
+	assert.Equal(t, "active", during.Selected.State)
+	unblock()
+	worker.Wait()
+	after := catalogView(t, api, c.bearerHeader, admitted.Run.ID)
+	assert.Nil(t, after.Active)
+	assert.True(t, after.Selected.Attempt.Complete)
+	assert.Equal(t, "completed", after.Selected.Attempt.Status)
 }
 
 func TestCatalogAttemptReportFencesOwnersAndKeepsLegacyUnknown(t *testing.T) {
@@ -276,8 +338,7 @@ func TestCatalogAttemptReportFencesOwnersAndKeepsLegacyUnknown(t *testing.T) {
 	require.NoError(t, err)
 	first, err := runs.AcceptDispatch(t.Context(), legacy)
 	require.NoError(t, err)
-	report, err := runs.FindAttempt(t.Context(), first.DispatchID)
-	require.NoError(t, err)
+	report := entity.NewCatalogAttempt(first)
 	assert.Nil(t, report.Steps[1].AffectedCount, "unknown is not zero")
 	report.Steps[1].Status = "running"
 	require.NoError(t, runs.SaveAttempt(t.Context(), report))
@@ -290,6 +351,7 @@ func TestCatalogAttemptReportFencesOwnersAndKeepsLegacyUnknown(t *testing.T) {
 	second, err := runs.AcceptDispatch(t.Context(), first)
 	require.NoError(t, err)
 	require.Error(t, runs.SaveAttempt(t.Context(), report), "a previous attempt cannot write after Restart")
+	require.NoError(t, runs.SaveAttempt(t.Context(), entity.NewCatalogAttempt(second)))
 	current, err := runs.FindAttempt(t.Context(), second.DispatchID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, current.Number)
