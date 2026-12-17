@@ -48,6 +48,12 @@ _Avoid_: treating a Proxy as a Card or as proof that the player owns the Card it
 **Card Variant**:
 Not modeled in MVP. A specific print finish of a Card (normal, reverse holo, holo, first edition, ...) — dropped from the schema because no data source currently ingested supplies finish/variant data. Inventory Entry and Master Inventory track against Card directly until a source that carries finish data is actually added. Do not conflate with Card Tag (see above).
 
+**Catalog Run**:
+One catalog update, from the initial start through any restarts.
+
+**Catalog Attempt**:
+One execution of a **Catalog Run**. A restart begins a new attempt within the same run and preserves the earlier attempt’s results.
+
 **Source**:
 Who supplies Card and Expansion Set content: the Pokémon Asia site, TCG Collector, or an Admin. Every Card and Expansion Set records the Source that created it and the Source that last updated its metadata. Pokémon Asia supplies missing content and replaces TCG Collector content when it becomes available; existing Pokémon Asia metadata stays unchanged. Admin-edited metadata stays protected, but a changed upstream image may replace the image without changing metadata ownership. An upstream image counts as changed only when its version changed since the last check, not merely because it differs from an Admin-uploaded photo. Sources can identify the same **Card** with different record identifiers or Card numbers. Equivalent numbers within the same **Expansion Set** can establish a unique match, but an **Admin** must confirm a cross-Source number mismatch or a match that relies on a reused Card number; names and images alone do not prove identity. One exception: TCG Collector may fill the logo of any Expansion Set whatever its Sources, but only while that Expansion Set has none, and it changes nothing else on the row, including who last updated it. An Expansion Set shows its logo when it has one and falls back to the cover from the Pokémon Asia site otherwise.
 _Avoid_: treating Source priority as permission to overwrite Admin metadata, or treating image replacement as a transfer of metadata ownership.
