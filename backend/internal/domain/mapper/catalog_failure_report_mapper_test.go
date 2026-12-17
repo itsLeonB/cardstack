@@ -82,6 +82,11 @@ func TestCatalogSubmissionFailureUsesAcceptanceEvidence(t *testing.T) {
 			assert.Equal(t, tc.reason, failures[0].Reason)
 			assert.Contains(t, failures[0].Action, tc.action)
 			assert.Equal(t, tc.duplicate, strings.Contains(failures[0].Action, "duplicate charges"))
+			if tc.summary.Rejected > 0 {
+				for _, advice := range []string{"Wait", "quota", "provider access", "inputs", "Restart"} {
+					assert.Contains(t, failures[0].Action, advice)
+				}
+			}
 		})
 	}
 }

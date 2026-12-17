@@ -62,7 +62,7 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 		case "accepted-job-unsaved":
 			failure.Severity, failure.Reason, failure.Action = "intervention", "The provider accepted a job, but its job ID could not be saved.", "Check provider jobs before Restart. Another submission may create duplicate charges; recover the accepted job before resubmitting."
 		case "rejected-submission":
-			failure.Severity, failure.Reason, failure.Action = "intervention", "Embedding submission was rejected.", "Fix provider access or inputs before manual Restart. Known provider jobs are reused."
+			failure.Severity, failure.Reason, failure.Action = "intervention", "Embedding submission was rejected.", "Wait for quota to reset or increase quota, or fix provider access or inputs before manual Restart. Known provider jobs are reused."
 		case "preparation-failed":
 			failure.Reason, failure.Action = "Embedding inputs could not be prepared.", "Check image inputs before manual Restart. Failed preparations did not create provider jobs; known jobs are reused."
 		case "submission-not-sent":
