@@ -493,6 +493,126 @@ it("polls every five seconds, pauses hidden tabs, refreshes on return and stops 
   expect(reads()).toBe(finishedReads)
 })
 
+it.each([undefined, 1])(
+  "watches a pending retry only without an explicit saved attempt: %s",
+  async (attemptNumber) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+    vi.setSystemTime(new Date("2026-01-01T00:01:00Z"))
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    current = liveProgress()
+    current.selected!.state = "pending"
+    current.selected!.attempt!.status = "failed"
+    current.selected!.attempt!.finishedAt = "2026-01-01T00:00:30Z"
+    const router = renderAdminAt(
+      "/catalog-workflow?run=" +
+        runID +
+        (attemptNumber ? "&attempt=" + attemptNumber : "")
+    )
+    await screen.findByText("Status: failed")
+    const reads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([input, options]) =>
+            String(input).includes("/admin/catalog-runs") &&
+            options?.method !== "POST"
+        ).length
+    const initial = reads()
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(reads()).toBe(initial + (attemptNumber ? 0 : 1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    fireEvent(document, new Event("visibilitychange"))
+    await act(() => vi.advanceTimersByTimeAsync(10000))
+    const hidden = reads()
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    fireEvent(document, new Event("visibilitychange"))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(reads()).toBe(hidden + (attemptNumber ? 0 : 1))
+    if (!attemptNumber) {
+      current = liveProgress()
+      current.selected!.attempt!.number = 2
+      current.selected!.attemptNumber = 2
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      await screen.findByRole("heading", { name: "Attempt 2" })
+    }
+    expect(router.state.location.search.attempt).toBe(attemptNumber)
+    expect(posts).toEqual([])
+  }
+)
+
+it.each(["during", "after"])(
+  "hides a running worker-check result when the same attempt finishes %s the check",
+  async (timing) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+    current = liveProgress()
+    let resolve!: (response: Response) => void
+    const delayed = new Promise<Response>((done) => {
+      resolve = done
+    })
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string, options?: RequestInit) =>
+        String(input).endsWith("/worker-status")
+          ? delayed
+          : baseFetch(input, options)
+      )
+    )
+    const router = renderAdminAt("/catalog-workflow?run=" + runID)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check worker status" })
+    )
+    const message =
+      "A catalog worker still owns execution. Slow work does not mean it stopped."
+    if (timing === "after") {
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+      expect(await screen.findByText(message)).toBeTruthy()
+    }
+    current.active = null
+    current.selected!.state = "success"
+    current.selected!.attempt!.status = "completed"
+    current.selected!.attempt!.finishedAt = "2026-01-01T00:01:00Z"
+    await act(() => router.options.context!.queryClient.invalidateQueries())
+    await screen.findByText("Status: completed")
+    if (timing === "during") {
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+    }
+    expect(screen.queryByText(message)).toBeNull()
+  }
+)
+
+it("keeps unknown worker ownership unconfirmed without changing the saved attempt", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+  current = liveProgress()
+  const baseFetch = fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, options?: RequestInit) =>
+      String(input).endsWith("/worker-status")
+        ? Response.json({ data: { status: "unknown" } })
+        : baseFetch(input, options)
+    )
+  )
+  renderAdminAt("/catalog-workflow")
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Check worker status" })
+  )
+  expect(
+    await screen.findByText(
+      "Worker status is not confirmed. Read the saved report before any Restart."
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Status: running")).toBeTruthy()
+  expect(screen.queryByText(/A catalog worker still owns execution/)).toBeNull()
+  expect(screen.queryByText(/Worker stopped/)).toBeNull()
+  expect(posts).toEqual([])
+})
+
 it("does not infer interruption from stale progress or a stale heartbeat", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
   current = liveProgress()

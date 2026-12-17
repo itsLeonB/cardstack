@@ -31,7 +31,7 @@ export const Route = createFileRoute("/_admin/catalog-workflow")({
         run
       )
     )
-      result.run = run
+      result.run = run.toLowerCase()
     if (Number.isSafeInteger(attempt) && attempt > 0) result.attempt = attempt
     return result
   },
@@ -54,8 +54,9 @@ function isWatchingAttempt(
   return Boolean(
     view?.active &&
     view.selected?.id === view.active.id &&
-    !view.selected.attempt?.finishedAt &&
-    (!attemptNumber || attemptNumber === view.selected.attemptNumber)
+    ((view.selected.state === "pending" && !attemptNumber) ||
+      (!view.selected.attempt?.finishedAt &&
+        (!attemptNumber || attemptNumber === view.selected.attemptNumber)))
   )
 }
 
@@ -66,6 +67,7 @@ function CatalogWorkflowPage() {
   const [error, setError] = useState<string | null>(null)
   const [workerMessage, setWorkerMessage] = useState<{
     attemptID: string | undefined
+    status: string
     message: string
   } | null>(null)
   const [visible, setVisible] = useState(
@@ -122,6 +124,7 @@ function CatalogWorkflowPage() {
         const status = response.data.data.status
         setWorkerMessage({
           attemptID: context?.attemptID,
+          status,
           message:
             status === "interrupted"
               ? "Worker stopped. Restart still checks saved checkpoints and provider jobs."
@@ -141,6 +144,7 @@ function CatalogWorkflowPage() {
     checkWorker.isPending && checkWorker.context?.attemptID === attempt?.id
   const staleHeartbeat =
     watching &&
+    !attempt?.finishedAt &&
     now -
       Date.parse(
         attempt?.heartbeatAt ?? attempt?.startedAt ?? selected?.updatedAt ?? ""
@@ -375,9 +379,11 @@ function CatalogWorkflowPage() {
                   </Button>
                 </div>
               )}
-              {workerMessage?.attemptID === attempt.id && (
-                <p role="status">{workerMessage.message}</p>
-              )}
+              {workerMessage?.attemptID === attempt.id &&
+                (workerMessage.status !== "running" ||
+                  (watching && !attempt.finishedAt)) && (
+                  <p role="status">{workerMessage.message}</p>
+                )}
               <p>
                 Started:{" "}
                 <time dateTime={attempt.startedAt}>

@@ -24,7 +24,7 @@ vi.mock("@clerk/react", () =>
   import("@/test-clerk").then((m) => m.clerkModule())
 )
 
-const olderID = "00000000-0000-4000-8000-000000000001"
+const olderID = "abcdefab-cdef-4000-8000-abcdefabcdef"
 const latestID = "00000000-0000-4000-8000-000000000002"
 const date = "2026-01-01T00:00:00Z"
 const outcomes = {
@@ -227,6 +227,30 @@ it("defaults to latest and submits run and collapsed attempt selection without c
   const calls = vi.mocked(globalThis.fetch).mock.calls
   expect(calls.every((call) => call[1]?.method !== "POST")).toBe(true)
 })
+
+it.each([olderID.toUpperCase(), "AbCdEfAb-CdEf-4000-8000-aBcDeFaBcDeF"])(
+  "selects the saved run from a case-insensitive UUID: %s",
+  async (id) => {
+    const { router } = renderHistory()
+    await screen.findByRole("combobox", { name: "Catalog run" })
+    await act(() =>
+      router.navigate({
+        to: "/catalog-workflow",
+        search: { run: id },
+      })
+    )
+    await screen.findByRole("heading", { name: "Attempt 2" })
+    expect(
+      screen.getByRole<HTMLSelectElement>("combobox", {
+        name: "Catalog run",
+      }).value
+    ).toBe(olderID)
+    fireEvent.submit(screen.getByRole("form", { name: "Run history" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ run: olderID })
+    )
+  }
+)
 
 it("does not replace a selected historical report with a late response for another attempt", async () => {
   let resolve!: (response: Response) => void
