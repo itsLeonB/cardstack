@@ -11,6 +11,7 @@ export interface CatalogAttempt {
   complete: boolean;
   /** @nullable */
   finishedAt: string | null;
+  heartbeatAt?: string;
   id: string;
   number: number;
   startedAt: string;

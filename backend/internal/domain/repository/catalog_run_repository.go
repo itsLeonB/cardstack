@@ -31,6 +31,7 @@ type CatalogRunRepository interface {
 	FindRunAttempt(context.Context, dto.CatalogAttemptLookup) (entity.CatalogAttempt, error)
 	ListAttempts(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)
 	SaveAttempt(context.Context, entity.CatalogAttempt) error
+	Heartbeat(context.Context, uuid.UUID) error
 	AcceptDispatch(context.Context, entity.CatalogRun) (entity.CatalogRun, error)
 }
 
@@ -319,6 +320,7 @@ func (r *catalogRunRepository) SaveAttempt(ctx context.Context, attempt entity.C
 			return ungerr.ConflictError("Catalog attempt report belongs to another run or is final")
 		}
 		attempt.CreatedAt = saved.CreatedAt
+		attempt.HeartbeatAt = saved.HeartbeatAt
 		_, err = reports.Update(ctx, attempt)
 		return err
 	})

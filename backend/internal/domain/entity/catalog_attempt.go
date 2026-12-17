@@ -11,17 +11,20 @@ import (
 // CatalogAttempt is evidence only; checkpoints and provider jobs still own recovery.
 type CatalogAttempt struct {
 	crud.BaseEntity
-	RunID      uuid.UUID
-	Number     int
-	Version    int
-	Complete   bool
-	Status     string
-	StartedAt  time.Time
-	FinishedAt *time.Time
-	Steps      []CatalogStepReport `gorm:"serializer:json"`
+	RunID       uuid.UUID
+	Number      int
+	Version     int
+	Complete    bool
+	Status      string
+	StartedAt   time.Time
+	HeartbeatAt *time.Time
+	FinishedAt  *time.Time
+	Steps       []CatalogStepReport `gorm:"serializer:json"`
 }
 
 type CatalogStepReport struct {
+	Processed     *int64                    `json:"processed,omitempty"`
+	Total         *int64                    `json:"total,omitempty"`
 	Evidence      []CatalogOperationReport  `json:"evidence,omitempty"`
 	Name          string                    `json:"name"`
 	Status        string                    `json:"status" enum:"not-started,running,completed,completed-with-warnings,partially-failed,failed,blocked,interrupted,waiting-for-provider"`

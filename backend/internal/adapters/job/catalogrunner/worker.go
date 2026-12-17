@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -124,7 +125,12 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
 	attempt := entity.NewCatalogAttempt(run)
 	attempt.Status = "running"
+	heartbeat := time.Now().UTC()
+	attempt.HeartbeatAt = &heartbeat
+	w.saveReport(ctx, attempt)
+	stopHeartbeat := w.heartbeat(ctx, attempt.ID)
 	defer func() {
+		stopHeartbeat()
 		now := time.Now().UTC()
 		if attempt.Status == "running" {
 			attempt.Status = "interrupted"
@@ -152,10 +158,19 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			run.Step = step.Name
 		}
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
+		lastProgress := time.Time{}
+		stepCtx := catalogprogress.WithReporter(ctx, func(update catalogprogress.Update) {
+			changedOperation := report.Operation != update.Operation
+			report.Operation, report.Processed, report.Total, report.Unit = update.Operation, &update.Processed, update.Total, update.Unit
+			if changedOperation || time.Since(lastProgress) >= time.Second || (update.Total != nil && update.Processed == *update.Total) {
+				w.saveReport(ctx, attempt)
+				lastProgress = time.Now()
+			}
+		})
 		err := ctx.Err()
 		if err == nil {
 			if step.Ingest != nil {
-				run.Outcomes, err = step.Ingest(ctx)
+				run.Outcomes, err = step.Ingest(stepCtx)
 				outcomes := run.Outcomes
 				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes
@@ -164,9 +179,9 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}
 			} else if step.RunReport != nil {
-				report.Evidence, err = step.RunReport(ctx)
+				report.Evidence, err = step.RunReport(stepCtx)
 			} else {
-				err = step.Run(ctx)
+				err = step.Run(stepCtx)
 			}
 		}
 		if err == nil {

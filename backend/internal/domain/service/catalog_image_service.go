@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-
 	"errors"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -56,12 +56,14 @@ func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesR
 			return repaired, err
 		}
 	}
+	catalogprogress.Record(ctx, "Host Card images", 0, new(int64(len(cards))), "Cards")
 	var failures error
 	for i, card := range cards {
 		if err := ctx.Err(); err != nil {
 			return repaired, err
 		}
 		result, err := NewCardImageService(s.tx, s.cards, s.host, s.sources).Refresh(ctx, dto.CardImageRefresh{CardID: card.ID})
+		catalogprogress.Record(ctx, "Host Card images", int64(i+1), new(int64(len(cards))), "Cards")
 		if result.State == "success" {
 			repaired.Repaired++
 		}

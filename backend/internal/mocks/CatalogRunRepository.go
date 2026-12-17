@@ -695,6 +695,53 @@ func (_c *MockCatalogRunRepository_GetGormInstance_Call) RunAndReturn(run func(c
 	return _c
 }
 
+// Heartbeat provides a mock function with given fields: _a0, _a1
+func (_m *MockCatalogRunRepository) Heartbeat(_a0 context.Context, _a1 uuid.UUID) error {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Heartbeat")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) error); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockCatalogRunRepository_Heartbeat_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Heartbeat'
+type MockCatalogRunRepository_Heartbeat_Call struct {
+	*mock.Call
+}
+
+// Heartbeat is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 uuid.UUID
+func (_e *MockCatalogRunRepository_Expecter) Heartbeat(_a0 interface{}, _a1 interface{}) *MockCatalogRunRepository_Heartbeat_Call {
+	return &MockCatalogRunRepository_Heartbeat_Call{Call: _e.mock.On("Heartbeat", _a0, _a1)}
+}
+
+func (_c *MockCatalogRunRepository_Heartbeat_Call) Run(run func(_a0 context.Context, _a1 uuid.UUID)) *MockCatalogRunRepository_Heartbeat_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID))
+	})
+	return _c
+}
+
+func (_c *MockCatalogRunRepository_Heartbeat_Call) Return(_a0 error) *MockCatalogRunRepository_Heartbeat_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockCatalogRunRepository_Heartbeat_Call) RunAndReturn(run func(context.Context, uuid.UUID) error) *MockCatalogRunRepository_Heartbeat_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Insert provides a mock function with given fields: ctx, model
 func (_m *MockCatalogRunRepository) Insert(ctx context.Context, model entity.CatalogRun) (entity.CatalogRun, error) {
 	ret := _m.Called(ctx, model)

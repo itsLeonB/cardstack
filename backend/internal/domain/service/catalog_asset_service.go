@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-
 	"errors"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/assets"
@@ -46,6 +46,7 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 		err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error { _, operationErr = operation(ctx, id); return nil })
 		return errors.Join(err, operationErr)
 	}
+	catalogprogress.Record(ctx, "Host Series logos", 0, new(int64(len(series))), "Series")
 	for i, row := range series {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -55,8 +56,10 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 		if operationErr != nil && !apperr.IsCatalogPartial(operationErr) {
 			return failures
 		}
+		catalogprogress.Record(ctx, "Host Series logos", int64(i+1), new(int64(len(series))), "Series")
 		logger.Infof("[%d/%d] series %s checked", i+1, len(series), row.Code)
 	}
+	catalogprogress.Record(ctx, "Host Expansion Set covers", 0, new(int64(len(sets))), "Expansion Sets")
 	for i, row := range sets {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -66,6 +69,7 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 		if operationErr != nil && !apperr.IsCatalogPartial(operationErr) {
 			return failures
 		}
+		catalogprogress.Record(ctx, "Host Expansion Set covers", int64(i+1), new(int64(len(sets))), "Expansion Sets")
 		logger.Infof("[%d/%d] set %s cover checked", i+1, len(sets), row.Code)
 	}
 	return failures

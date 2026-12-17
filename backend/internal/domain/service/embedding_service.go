@@ -2,12 +2,12 @@ package service
 
 import (
 	"context"
-
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/embedding"
@@ -64,6 +64,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 		if err != nil {
 			return err
 		}
+		catalogprogress.Record(ctx, "Prepare embedding images", 0, new(int64(len(pending))), "Cards")
 		for start := 0; start < len(pending); start += embeddingBatchSize {
 			cards := pending[start:min(start+embeddingBatchSize, len(pending))]
 			images := make([]embedding.Image, 0, len(cards))
@@ -74,6 +75,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 					return err
 				}
 				mime, data, err := s.images.Fetch(ctx, s.imageHost.URL(card.ImageKey))
+				catalogprogress.Record(ctx, "Prepare embedding images", int64(start+i+1), new(int64(len(pending))), "Cards")
 				if err != nil {
 					logger.Errorf("Card %s: preparing embedding image failed: %v", card.ID, err)
 					summary.Failed++
@@ -91,6 +93,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			catalogprogress.Record(ctx, "Submit embedding job", int64(summary.Batches), nil, "jobs")
 			input, err := s.embedder.Prepare(ctx, images)
 			if err != nil {
 				return &apperr.CatalogPartialError{Err: err}
@@ -147,6 +150,7 @@ func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatch
 		}
 		summary.CountsAvailable = true
 		summary.Batches = len(batches)
+		catalogprogress.Record(ctx, "Check embedding jobs", 0, new(int64(len(batches))), "jobs")
 		for i, batch := range batches {
 			if err := ctx.Err(); err != nil {
 				return ungerr.Wrap(err, "collecting interrupted")
@@ -162,6 +166,7 @@ func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatch
 			if err := s.collectBatch(ctx, batch, fmt.Sprintf("[%d/%d]", i+1, len(batches)), &summary); err != nil {
 				return err
 			}
+			catalogprogress.Record(ctx, "Check embedding jobs", int64(i+1), new(int64(len(batches))), "jobs")
 			if summary.ProviderRetryAt != nil {
 				break
 			}

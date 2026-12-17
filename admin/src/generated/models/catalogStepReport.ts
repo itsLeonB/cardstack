@@ -20,8 +20,10 @@ export interface CatalogStepReport {
   name: string;
   operation: string;
   outcomes: CatalogIngestionOutcomes | null;
+  processed?: number;
   /** @nullable */
   startedAt: string | null;
   status: CatalogStepReportStatus;
+  total?: number;
   unit: string;
 }
