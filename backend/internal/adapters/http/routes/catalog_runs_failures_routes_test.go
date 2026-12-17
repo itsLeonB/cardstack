@@ -146,7 +146,7 @@ func TestCatalogRepairFirstSavesIndependentFailures(t *testing.T) {
 				imageErr = errors.Join(&apperr.CatalogPartialError{Err: context.DeadlineExceeded}, imageErr, imageErr)
 			}
 			cards.EXPECT().ListImageIDs(mock.Anything).Run(func(context.Context) { snapshotStarted = true }).Return(nil, imageErr)
-			cards.EXPECT().FindAll(mock.Anything, mock.Anything).Return(nil, nil)
+			cards.EXPECT().ImageReportCounts(mock.Anything).Return(repository.CardImageReportCounts{}, nil)
 			if tc.snapshotErrors {
 				cards.EXPECT().CountWithoutHostedImage(mock.Anything).Return(0, ungerr.ForbiddenError("private-secret count"))
 				require.NoError(t, api.db.Callback().Query().Before("gorm:query").Register("fail-source-snapshot", func(db *gorm.DB) {
