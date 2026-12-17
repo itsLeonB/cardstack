@@ -83,7 +83,7 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, replay.Code, "a consumed request must stay consumed after failure")
 	require.Equal(t, int32(1), paidCreates.Load(), "duplicate delivery must not create another paid job")
 	var creates int64
-	require.NoError(t, api.db.Model(&entity.EmbeddingBatch{}).Count(&creates).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.EmbeddingBatch{}).Count(&creates).Error)
 	assert.Equal(t, int64(2), creates, "one unknown create and the pre-existing known job")
 	restart := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs/"+admission.Run.ID.String()+"/retry")
 	require.True(t, restart.Admitted)
@@ -109,7 +109,7 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	require.NotNil(t, collection)
 	require.Len(t, collection.Steps[4].Evidence, 1)
 	assert.Equal(t, "failed", collection.Steps[4].Status)
-	assert.Equal(t, int64(1), collectionCounts(collection.Steps[4].Evidence)["Collection errors"])
+	assert.Equal(t, int64(1), collectionCounts(t, collection.Steps[4].Evidence)["Collection errors"])
 	batches, err = repo.ListSubmittedBatches(t.Context())
 	require.NoError(t, err)
 	for _, saved := range batches {
@@ -117,7 +117,7 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 		assert.NotEmpty(t, saved.JobName)
 	}
 	// Only fixture deadlines move; this is an explicit collection retry after the quota wait.
-	require.NoError(t, api.db.Model(&entity.EmbeddingBatch{}).Where("state = 'submitted'").Update("next_check_at", time.Now().Add(-time.Second)).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.EmbeddingBatch{}).Where("state = 'submitted'").Update("next_check_at", time.Now().Add(-time.Second)).Error)
 	vector := make([]float32, 1536)
 	vector[0] = 1
 	provider.EXPECT().Collect(mock.Anything, "batches/known").Return(embedding.Outcome{Status: embedding.JobSucceeded, Vectors: map[string][]float32{known.ID.String(): vector}}, nil).Once()
@@ -129,12 +129,12 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), states.Embedded)
 	// Recover committed receipts through another attempt without fetching or saving vectors again.
-	require.NoError(t, api.db.Model(&entity.EmbeddingBatch{}).Where("state = ?", entity.EmbeddingBatchCollected).Update("state", entity.EmbeddingBatchSubmitted).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.EmbeddingBatch{}).Where("state = ?", entity.EmbeddingBatchCollected).Update("state", entity.EmbeddingBatchSubmitted).Error)
 	recovery := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs/"+collectionRun.Run.ID.String()+"/retry")
 	collectionWorker.Wait()
 	recovered := catalogView(t, api, c.bearerHeader, recovery.Run.ID).Selected.Attempt
 	require.NotNil(t, recovered)
-	counts := collectionCounts(recovered.Steps[4].Evidence)
+	counts := collectionCounts(t, recovered.Steps[4].Evidence)
 	assert.Equal(t, int64(2), counts["Collected jobs"])
 	assert.Equal(t, int64(0), counts["Saved embeddings"])
 }
@@ -148,7 +148,7 @@ func TestCatalogCollectionKeepsPartialResultsAndRejectsStaleImages(t *testing.T)
 	repo := repository.NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](api.db))
 	batch := &entity.EmbeddingBatch{JobName: "batches/partial", Model: api.model, Source: "catalog", State: entity.EmbeddingBatchSubmitted, ImageVersions: map[string]string{good.ID.String(): "", missing.ID.String(): "", stale.ID.String(): ""}, Manifest: map[string]entity.EmbeddingBatchImage{stale.ID.String(): {Key: stale.ImageKey, Version: "", Owner: stale.UpdatedBy}}}
 	require.NoError(t, repo.CreateBatch(t.Context(), batch, []uuid.UUID{good.ID, missing.ID, stale.ID}))
-	require.NoError(t, api.db.Model(&stale).Updates(map[string]any{"image_version": "later-admin-version", "updated_by": entity.SourceAdmin}).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&stale).Updates(map[string]any{"image_version": "later-admin-version", "updated_by": entity.SourceAdmin}).Error)
 	provider := mocks.NewMockBatchEmbedder(t)
 	vector := make([]float32, 1536)
 	vector[0] = 1
@@ -164,7 +164,7 @@ func TestCatalogCollectionKeepsPartialResultsAndRejectsStaleImages(t *testing.T)
 	assert.Equal(t, "missing", saved.Outcomes[missing.ID.String()])
 	assert.Equal(t, "obsolete", saved.Outcomes[stale.ID.String()])
 	// Simulate the already-committed vector receipt before the final batch state write.
-	require.NoError(t, api.db.Model(batch).Update("state", "submitted").Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(batch).Update("state", "submitted").Error)
 	summary, err = job.CollectBatches(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 1, summary.Collected, "the receipt must not require another provider read")
@@ -216,10 +216,10 @@ func TestCatalogSessionLossStopsSubmission(t *testing.T) {
 			operationCtx := <-entered
 			// Only terminate this disposable fixture database's exact catalog lock holder.
 			var pid int
-			require.NoError(t, api.db.Raw("SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.datname=current_database() AND l.locktype='advisory' AND l.classid=0 AND l.objid=78203021 AND l.granted").Scan(&pid).Error)
+			require.NoError(t, api.db.WithContext(t.Context()).Raw("SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.datname=current_database() AND l.locktype='advisory' AND l.classid=0 AND l.objid=78203021 AND l.granted").Scan(&pid).Error)
 			require.Positive(t, pid)
 			var terminated bool
-			require.NoError(t, api.db.Raw("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid=? AND datname=current_database()", pid).Scan(&terminated).Error)
+			require.NoError(t, api.db.WithContext(t.Context()).Raw("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid=? AND datname=current_database()", pid).Scan(&terminated).Error)
 			require.True(t, terminated)
 			select {
 			case <-operationCtx.Done():
@@ -235,7 +235,7 @@ func TestCatalogSessionLossStopsSubmission(t *testing.T) {
 			}
 			assert.Zero(t, effects.Load(), "a canceled image fetch must not start a new provider effect")
 			var count int64
-			require.NoError(t, api.db.Model(&entity.EmbeddingBatch{}).Count(&count).Error)
+			require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.EmbeddingBatch{}).Count(&count).Error)
 			assert.Zero(t, count, "session loss must stop intent writes")
 			next, release, err := runs.AcquireExecution(t.Context())
 			require.NoError(t, err)
