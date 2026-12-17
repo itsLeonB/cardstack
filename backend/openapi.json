@@ -1743,6 +1743,68 @@
         ],
         "type": "object"
       },
+      "CatalogFailureReport": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "affectedCount": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "identifiers": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "impact": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "retryable-error",
+              "intervention"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "reason",
+          "severity",
+          "recordedAt",
+          "affectedCount",
+          "unit",
+          "impact",
+          "action"
+        ],
+        "type": "object"
+      },
       "CatalogIngestionOutcomes": {
         "additionalProperties": false,
         "properties": {
@@ -1993,10 +2055,16 @@
       "CatalogSourceFailure": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "type": "string"
+          },
           "operation": {
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "recordId": {
             "type": "string"
           }
         },
@@ -2047,6 +2115,15 @@
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/CatalogOperationReport"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogFailureReport"
             },
             "type": [
               "array",
