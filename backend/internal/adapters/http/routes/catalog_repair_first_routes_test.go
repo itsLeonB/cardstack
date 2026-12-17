@@ -541,12 +541,15 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 
 func TestCatalogSourceStatusTracksUnfinishedRecords(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		cancel       bool
-		failedRepair int
-		failedCreate bool
-		want         []string
+		name           string
+		cancel         bool
+		failedRepair   int
+		failedCreate   bool
+		fatalDiscovery bool
+		want           []string
 	}{
+		{name: "completed assessment knows zero", want: []string{"completed", "completed"}},
+		{name: "fatal discovery keeps earlier groups", fatalDiscovery: true, want: []string{"failed", "not-started"}},
 		{name: "cancel after discovery", cancel: true, want: []string{"interrupted", "interrupted"}},
 		{name: "first repair fails", failedRepair: 1, want: []string{"partially-failed", "blocked"}},
 		{name: "finished Source survives later repair failure", failedRepair: 2, want: []string{"completed", "partially-failed"}},
@@ -584,6 +587,10 @@ func TestCatalogSourceStatusTracksUnfinishedRecords(t *testing.T) {
 			sources := ezutil.MapSlice(requests, func(req dto.IngestCardRequest) service.CardDiscoverySource {
 				return service.CardDiscoverySource{Source: req.Observation.Source, Discover: func(ctx context.Context, writer service.CardIngestionService) error {
 					_, err := writer.Save(ctx, req)
+					if tc.fatalDiscovery {
+						service.ReportCardDiscovery(writer, dto.CardDiscoveryEvent{Source: req.Observation.Source, Operation: "fetch-source-detail", Failed: true, RecordID: "safe-id"})
+						return context.DeadlineExceeded
+					}
 					if tc.cancel && req.Observation.Source == entity.SourceTCGCollector {
 						cancel()
 					}
@@ -605,6 +612,18 @@ func TestCatalogSourceStatusTracksUnfinishedRecords(t *testing.T) {
 			require.Len(t, reports, 2)
 			for i := range reports {
 				assert.Equal(t, tc.want[i], reports[i].Status, reports[i].Source)
+				if tc.cancel || tc.failedRepair > 0 || tc.fatalDiscovery {
+					assert.Nil(t, reports[i].BlockedCreations, "unassessed creates must stay unknown")
+				} else {
+					require.NotNil(t, reports[i].BlockedCreations)
+					assert.Zero(t, *reports[i].BlockedCreations)
+				}
+			}
+			if tc.fatalDiscovery {
+				require.Len(t, reports[0].Failures, 2)
+				assert.Equal(t, "discover-source", reports[0].Failures[1].Operation)
+				assert.Equal(t, "timeout", reports[0].Failures[1].Code)
+				assert.Len(t, saved.Steps[0].Failures, 2, "Source errors must not get duplicate step groups")
 			}
 		})
 	}

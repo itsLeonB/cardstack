@@ -32,6 +32,15 @@ func CatalogFailureCode(err error) string {
 	return "operation-failed"
 }
 
+// CatalogOperationError keeps independent run failures distinct from Source evidence.
+type CatalogOperationError struct {
+	Operation string
+	Err       error
+}
+
+func (e *CatalogOperationError) Error() string { return e.Err.Error() }
+func (e *CatalogOperationError) Unwrap() error { return e.Err }
+
 var catalogReportIdentifier = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 func ToCatalogSourceFailure(operation, reason, recordID string, cause error) entity.CatalogSourceFailure {
@@ -115,6 +124,32 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 			}
 		}
 	}
+	var addOperations func(error)
+	addOperations = func(cause error) {
+		switch cause := cause.(type) {
+		case *CatalogOperationError:
+			if joined, ok := cause.Err.(interface{ Unwrap() []error }); ok {
+				for _, child := range joined.Unwrap() {
+					addOperations(&CatalogOperationError{Operation: cause.Operation, Err: child})
+				}
+				return
+			}
+			operation := cause.Operation
+			switch operation {
+			case "list-source-records", "count-unhosted-cards", "repair-card-images":
+			default:
+				operation = step.Name
+			}
+			add("", operation, CatalogFailureCode(cause.Err), "", nil, "items", "Completed writes were kept. Some work may remain unfinished; the affected count is unknown.")
+		case interface{ Unwrap() []error }:
+			for _, child := range cause.Unwrap() {
+				addOperations(child)
+			}
+		case interface{ Unwrap() error }:
+			addOperations(cause.Unwrap())
+		}
+	}
+	addOperations(err)
 	if err != nil && len(groups) == 0 {
 		code := CatalogFailureCode(err)
 		if step.Name == entity.CatalogSubmitEmbeddings {
