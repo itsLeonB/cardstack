@@ -340,6 +340,46 @@ func TestCatalogAttemptFinalReportIsVisibleBeforePollingStops(t *testing.T) {
 	assert.Equal(t, "completed", after.Selected.Attempt.Status)
 }
 
+func TestCatalogStepCheckpointPrecedesReportStall(t *testing.T) {
+	const secret = "checkpoint-before-report"
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+	c := api.seedAdminCatalog(t)
+	stalled, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	var paused atomic.Bool
+	require.NoError(t, api.db.Callback().Update().Before("gorm:update").Register("stall-step-report", func(db *gorm.DB) {
+		if attempt, ok := db.Statement.Dest.(*entity.CatalogAttempt); ok && !attempt.Complete && attempt.Steps[0].FinishedAt != nil && paused.CompareAndSwap(false, true) {
+			close(stalled)
+			<-release
+		}
+	}))
+	defer func() { require.NoError(t, api.db.Callback().Update().Remove("stall-step-report")) }()
+	ctx, cancel := context.WithCancel(t.Context())
+	var later atomic.Int32
+	worker := catalogrunner.NewWorker(ctx, repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{
+		{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }},
+		{Name: entity.CatalogHostImages, Run: func(context.Context) error { later.Add(1); return nil }},
+	}, secret)
+	defer func() { cancel(); unblock(); worker.Wait() }()
+	handler = worker.Handler()
+	admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+	select {
+	case <-stalled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not reach the step report write")
+	}
+	cancel()
+	saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID)
+	require.NotNil(t, saved.Selected)
+	assert.Equal(t, entity.CatalogHostImages, saved.Selected.Step, "report storage must not delay an already-computed recovery checkpoint")
+	unblock()
+	worker.Wait()
+	assert.Zero(t, later.Load(), "cancelled work must not start the next catalog operation")
+}
+
 func TestCatalogReportReadFailureKeepsCheckpointVisible(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)

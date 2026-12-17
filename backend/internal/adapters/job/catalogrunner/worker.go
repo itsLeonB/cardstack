@@ -213,10 +213,10 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		} else if failedStep == "" && i+1 < len(w.steps) {
 			run.Step = w.steps[i+1].Name
 		}
-		w.saveReport(ctx, attempt)
 		if !w.save(ctx, run) {
 			return
 		}
+		w.saveReport(ctx, attempt)
 	}
 	run.State, attempt.Status = "success", "completed"
 	if slices.ContainsFunc(attempt.Steps, func(report entity.CatalogStepReport) bool { return report.Status == "completed-with-warnings" }) {

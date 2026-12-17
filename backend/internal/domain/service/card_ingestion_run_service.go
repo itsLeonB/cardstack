@@ -111,6 +111,28 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	sourceCountsAvailable := false
 	outcomes.SourceCountsAvailable = &sourceCountsAvailable
 	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
+	finished := make(map[int]bool)
+	defer func() {
+		unfinished := make(map[string]bool)
+		for i, req := range discovery.pending {
+			if !finished[i] {
+				unfinished[req.Observation.Source] = true
+			}
+		}
+		for i := range outcomes.Sources {
+			source := &outcomes.Sources[i]
+			if source.Status != "running" {
+				continue
+			}
+			source.Status = "completed"
+			if unfinished[source.Source] {
+				source.Status = "blocked"
+				if ctx.Err() != nil {
+					source.Status = "interrupted"
+				}
+			}
+		}
+	}()
 	defer func() {
 		for _, outcome := range discovery.outcomes {
 			switch outcome {
@@ -162,12 +184,10 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			}
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, err)
-		} else {
-			outcomes.Sources[i].Status = "completed"
 		}
 	}
 	incompleteDiscovery := failures != nil
-	var creates []dto.IngestCardRequest
+	var creates []int
 	for i, req := range discovery.pending {
 		if err := ctx.Err(); err != nil {
 			return outcomes, err
@@ -178,7 +198,9 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			return outcomes, err
 		}
 		if result.State == "deferred" || result.Reason == "comparison-image-unavailable" || result.Reason == "comparison-image-failed" {
-			creates = append(creates, req)
+			creates = append(creates, i)
+		} else {
+			finished[i] = true
 		}
 		discovery.record(req, result)
 		if result.RetryableError {
@@ -203,7 +225,8 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		return outcomes, failures
 	}
 	var created []entity.Card
-	for i, req := range creates {
+	for i, pendingIndex := range creates {
+		req := discovery.pending[pendingIndex]
 		if err := ctx.Err(); err != nil {
 			return outcomes, err
 		}
@@ -213,6 +236,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			recordFailure(req.Observation.Source, "save-source-record", "Source record processing failed. Completed writes were kept.")
 			return outcomes, err
 		}
+		finished[pendingIndex] = true
 		discovery.record(req, result)
 		if result.RetryableError {
 			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.")
