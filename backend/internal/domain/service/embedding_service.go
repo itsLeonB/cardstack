@@ -59,11 +59,13 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 			return err
 		}
 		summary.CountsAvailable = true
+		summary.ReusedJobs = states.ReusedJobs
 		summary.Total, summary.NoImage, summary.AlreadyEmbedded, summary.InFlight = states.Total, states.NoImage, states.Embedded, states.InFlight
 		pending, err := s.repo.ListPendingCards(ctx, s.model, catalogSource, req.Set)
 		if err != nil {
 			return err
 		}
+		summary.Eligible = new(int64(len(pending)))
 		for start := 0; start < len(pending); start += embeddingBatchSize {
 			cards := pending[start:min(start+embeddingBatchSize, len(pending))]
 			images := make([]embedding.Image, 0, len(cards))
@@ -80,6 +82,7 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 					continue
 				}
 				images = append(images, embedding.Image{Key: card.ID.String(), MIMEType: mime, Data: data})
+				summary.Prepared++
 				prepared = append(prepared, card)
 				record.ImageVersions[card.ID.String()] = card.ImageVersion
 				record.Manifest[card.ID.String()] = entity.EmbeddingBatchImage{Key: card.ImageKey, Version: card.ImageVersion, Owner: card.UpdatedBy, EditRevision: card.ImageEditRevision}
@@ -109,18 +112,28 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 			job, err := s.embedder.Submit(ctx, embedding.Submission{Correlation: record.Correlation, InputName: input})
 			if err != nil || job == "" {
 				cause := err
-				if failure, ok := errors.AsType[*embedding.SubmissionError](err); ok && failure.Cause != nil {
-					cause = failure.Cause
+				rejected := false
+				if failure, ok := errors.AsType[*embedding.SubmissionError](err); ok {
+					rejected = failure.Rejected
+					if failure.Cause != nil {
+						cause = failure.Cause
+					}
 				}
 				logger.Errorf("embedding batch %s: creation failed or returned no job ID: %v", record.ID, cause)
-				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding acceptance is unknown or rejected. Manual Restart may create another billable job; known jobs will be reused.")}
-			}
-			record.JobName, record.State = job, entity.EmbeddingBatchSubmitted
-			if err := s.repo.SaveIntent(ctx, record); err != nil {
-				return err
+				if rejected {
+					summary.Rejected++
+					return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding submission was rejected. Fix provider access or inputs before manual Restart; known jobs will be reused.")}
+				}
+				summary.Unknown++
+				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding acceptance is unknown. Manual Restart may create another billable job; known jobs will be reused.")}
 			}
 			summary.Submitted += len(images)
 			summary.Batches++
+			record.JobName, record.State = job, entity.EmbeddingBatchSubmitted
+			if err := s.repo.SaveIntent(ctx, record); err != nil {
+				summary.UnsavedJobs++
+				return err
+			}
 		}
 		return nil
 	})
