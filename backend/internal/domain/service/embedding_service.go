@@ -125,6 +125,10 @@ func (s *embeddingService) SubmitCatalog(ctx context.Context, req dto.SubmitCata
 				logger.Errorf("embedding batch %s: creation failed or returned no job ID: %v", record.ID, cause)
 				if rejected {
 					summary.Rejected++
+					record.State = entity.EmbeddingBatchFailed
+					if saveErr := s.repo.SaveIntent(ctx, record); saveErr != nil {
+						return saveErr
+					}
 					return &apperr.CatalogPartialError{Err: ungerr.Unknown("Embedding submission was rejected. Wait for quota to reset or increase quota, or fix provider access or inputs before manual Restart; known jobs will be reused.")}
 				}
 				summary.Unknown++

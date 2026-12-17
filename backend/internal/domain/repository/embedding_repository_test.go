@@ -194,6 +194,7 @@ func TestEmbeddingRepository_CountAndListPendingCardsByModel(t *testing.T) {
 
 	states, err := repo.CountEmbeddingStates(ctx, model, "catalog", set.Code)
 	require.NoError(t, err)
+	assert.Equal(t, int64(2), states.Eligible)
 	assert.Equal(t, int64(4), states.Total)
 	assert.Equal(t, int64(1), states.NoImage)
 	assert.Equal(t, int64(1), states.Embedded)

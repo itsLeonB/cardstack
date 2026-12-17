@@ -2,8 +2,12 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +22,7 @@ import (
 )
 
 type CatalogRunService interface {
+	PreviewRestart(context.Context, dto.CatalogRunLookup) (dto.CatalogRestartPreview, error)
 	CheckWorker(context.Context, dto.CatalogRunLookup) (dto.CatalogWorkerStatus, error)
 	Start(context.Context) (dto.CatalogRunAdmission, error)
 	Retry(context.Context, dto.CatalogRunLookup) (dto.CatalogRunAdmission, error)
@@ -32,24 +37,26 @@ type catalogRunService struct {
 	transactor crud.Transactor
 	runs       repository.CatalogRunRepository
 	trigger    CatalogRunTrigger
+	model      string
 }
 
-func NewCatalogRunService(tx crud.Transactor, runs repository.CatalogRunRepository, trigger CatalogRunTrigger) CatalogRunService {
-	return &catalogRunService{tx, runs, trigger}
+func NewCatalogRunService(tx crud.Transactor, runs repository.CatalogRunRepository, trigger CatalogRunTrigger, model string) CatalogRunService {
+	return &catalogRunService{tx, runs, trigger, model}
 }
 
 func (s *catalogRunService) Start(ctx context.Context) (dto.CatalogRunAdmission, error) {
-	return s.admit(ctx, uuid.Nil)
+	return s.admit(ctx, dto.CatalogRunLookup{})
 }
 
 func (s *catalogRunService) Retry(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRunAdmission, error) {
 	if req.ID == uuid.Nil {
 		return dto.CatalogRunAdmission{}, ungerr.NotFoundError("Catalog run not found")
 	}
-	return s.admit(ctx, req.ID)
+	return s.admit(ctx, req)
 }
 
-func (s *catalogRunService) admit(ctx context.Context, restartID uuid.UUID) (dto.CatalogRunAdmission, error) {
+func (s *catalogRunService) admit(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRunAdmission, error) {
+	restartID := req.ID
 	var release func()
 	if restartID != uuid.Nil {
 		owned, unlock, err := s.runs.AcquireExecution(ctx)
@@ -86,6 +93,24 @@ func (s *catalogRunService) admit(ctx context.Context, restartID uuid.UUID) (dto
 			}
 			if run.State == "success" {
 				return ungerr.ConflictError("Catalog run already finished")
+			}
+			preview, previewErr := s.restartPreview(ctx, run)
+			if previewErr != nil {
+				return previewErr
+			}
+			if req.PreviewToken != "" && req.PreviewToken != preview.Token {
+				return ungerr.ConflictError("restart preview changed; load a new preview")
+			}
+			if preview.RequiresConfirmation && (!req.ConfirmUnknownAcceptance || req.PreviewToken == "") {
+				return ungerr.ConflictError("confirm unknown provider acceptance in a new Restart preview before submitting")
+			}
+			if run.AttemptNumber == 0 && run.LegacyOutcomes == nil {
+				outcomes := run.Outcomes
+				run.LegacyOutcomes = &outcomes
+			}
+			run.ConfirmedUnknown = []uuid.UUID{}
+			if preview.RequiresConfirmation {
+				run.ConfirmedUnknown = preview.Work.UnknownSubmissions
 			}
 			// The execution lock protects the saved step; pending delivery keeps its unconsumed ticket.
 			run.State, run.SafeError = "pending", ""
@@ -193,5 +218,47 @@ func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) 
 			out.Attempts = ezutil.MapSlice(attempts, mapper.ToCatalogAttemptSummary)
 		}
 	}
+	return out, nil
+}
+
+func (s *catalogRunService) PreviewRestart(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRestartPreview, error) {
+	owned, release, err := s.runs.AcquireExecution(ctx)
+	if err != nil {
+		return dto.CatalogRestartPreview{}, err
+	}
+	defer release()
+	run, err := s.getRun(owned, req.ID)
+	if err != nil {
+		return dto.CatalogRestartPreview{}, err
+	}
+	return s.restartPreview(owned, run)
+}
+
+func (s *catalogRunService) restartPreview(ctx context.Context, run entity.CatalogRun) (dto.CatalogRestartPreview, error) {
+	steps := []string{entity.CatalogIngest, entity.CatalogHostImages, entity.CatalogHostAssets, entity.CatalogSubmitEmbeddings, entity.CatalogCollectEmbeddings}
+	start := slices.Index(steps, run.Step)
+	if run.Step == "ingest-collector" {
+		start = 0
+	}
+	if start < 0 || run.State == "success" {
+		return dto.CatalogRestartPreview{}, ungerr.ConflictError("catalog run cannot restart")
+	}
+	work, err := s.runs.RestartWork(ctx, s.model)
+	if err != nil {
+		return dto.CatalogRestartPreview{}, err
+	}
+	out := dto.CatalogRestartPreview{Step: run.Step, Retained: slices.Clone(steps[:start]), Repeated: slices.Clone(steps[start:]), Work: work}
+	out.RequiresConfirmation = slices.Contains(out.Repeated, entity.CatalogSubmitEmbeddings) && len(work.UnknownSubmissions) > 0
+	encoded, err := json.Marshal(struct {
+		RunID      string
+		DispatchID string
+		Attempt    int
+		State      string
+		Preview    dto.CatalogRestartPreview
+	}{run.ID.String(), run.DispatchID.String(), run.AttemptNumber, run.State, out})
+	if err != nil {
+		return out, ungerr.Wrap(err, "encoding Restart preview")
+	}
+	out.Token = fmt.Sprintf("%x", sha256.Sum256(encoded))
 	return out, nil
 }

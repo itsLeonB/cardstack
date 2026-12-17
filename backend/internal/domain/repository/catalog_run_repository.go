@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,10 +17,12 @@ import (
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"github.com/jackc/pgx/v5/stdlib"
+	"gorm.io/gorm"
 )
 
 type CatalogRunRepository interface {
 	crud.Repository[entity.CatalogRun]
+	RestartWork(context.Context, string) (dto.CatalogRestartWork, error)
 	LockAdmission(context.Context) error
 	WithManualHosting(context.Context, func(context.Context) error) error
 	AcquireExecution(context.Context) (context.Context, func(), error)
@@ -324,4 +327,51 @@ func (r *catalogRunRepository) SaveAttempt(ctx context.Context, attempt entity.C
 		_, err = reports.Update(ctx, attempt)
 		return err
 	})
+}
+
+func (r *catalogRunRepository) RestartWork(ctx context.Context, model string) (dto.CatalogRestartWork, error) {
+	out := dto.CatalogRestartWork{SourceRecords: map[string]int64{}, KnownJobs: []string{}, UnknownSubmissions: []uuid.UUID{}}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return out, err
+	}
+	var records []entity.CardSourceRecord
+	if err := db.Select("source", "card_id", "expansion_set_id", "accepted_expansion_set_id", "number", "accepted_number", "reason", "comparison_failed", "image_state", "validated_image_version", "hosted_image_version", "hosted_image_key").Preload("Card", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id", "expansion_set_id")
+	}).Find(&records).Error; err != nil {
+		return out, ungerr.Wrap(err, "reading Restart source work")
+	}
+	for _, record := range records {
+		out.SourceRecords[record.RoutineWork()]++
+	}
+	cards, err := NewCardRepository(crud.NewRepository[entity.Card](db)).ListImageIDs(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.ImageCards = int64(len(cards))
+	var batches []entity.EmbeddingBatch
+	if err := db.Where("state IN ?", []string{"submitted", "uncertain"}).Order("id").Find(&batches).Error; err != nil {
+		return out, ungerr.Wrap(err, "reading Restart provider jobs")
+	}
+	for _, batch := range batches {
+		if batch.JobName != "" {
+			out.KnownJobs = append(out.KnownJobs, batch.JobName)
+		} else if batch.State == "uncertain" {
+			out.UnknownSubmissions = append(out.UnknownSubmissions, batch.ID)
+		}
+	}
+	embeddings := NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db))
+	states, err := embeddings.CountEmbeddingStates(WithCatalogSubmissionConsent(ctx, out.UnknownSubmissions), model, "catalog", "")
+	if err != nil {
+		return out, err
+	}
+	out.EligibleEmbeddings = states.Eligible
+	slices.Sort(out.KnownJobs)
+	return out, nil
+}
+
+type catalogSubmissionConsentKey struct{}
+
+func WithCatalogSubmissionConsent(ctx context.Context, ids []uuid.UUID) context.Context {
+	return context.WithValue(ctx, catalogSubmissionConsentKey{}, ids)
 }

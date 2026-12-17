@@ -171,7 +171,7 @@ func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmail
 		provider.ProvideScanReviewService(ds, photoStore, images, embedder, settings),
 		provider.ProvideWishlistService(ds, images),
 		provider.ProvideTradeService(ds, images),
-		provider.ProvideCatalogRunService(ds, workerSettings),
+		provider.ProvideCatalogRunService(ds, workerSettings, settings),
 		provider.ProvideCardIngestionService(ds, store, images),
 	)
 

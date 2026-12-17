@@ -3,6 +3,7 @@ package entity
 import (
 	"github.com/google/uuid"
 	crud "github.com/itsLeonB/go-crud"
+	"gorm.io/datatypes"
 )
 
 type CatalogIngestionOutcomes struct {
@@ -26,10 +27,12 @@ type CatalogIngestionOutcomes struct {
 // CatalogRun keeps the next operation, its last safe failure and ingestion outcomes.
 type CatalogRun struct {
 	crud.BaseEntity
-	State         string
-	Step          string
-	SafeError     string
-	Outcomes      CatalogIngestionOutcomes `gorm:"embedded;embeddedPrefix:ingestion_"`
-	DispatchID    uuid.UUID
-	AttemptNumber int
+	State            string
+	Step             string
+	SafeError        string
+	Outcomes         CatalogIngestionOutcomes `gorm:"embedded;embeddedPrefix:ingestion_"`
+	DispatchID       uuid.UUID
+	AttemptNumber    int
+	LegacyOutcomes   *CatalogIngestionOutcomes      `gorm:"serializer:json;type:jsonb"`
+	ConfirmedUnknown datatypes.JSONSlice[uuid.UUID] `gorm:"type:jsonb;not null;default:'[]'"`
 }

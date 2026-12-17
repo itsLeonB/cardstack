@@ -86,11 +86,13 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 		rejected, unknown int64
 		job               string
 		unsaved           int64
+		saveRejected      bool
 	}{
-		{"rejected", &embedding.SubmissionError{Rejected: true, Cause: errors.New("private refusal")}, 1, 0, "", 0},
-		{"lost response", &embedding.SubmissionError{Cause: errors.New("private timeout")}, 0, 1, "", 0},
-		{"missing job ID", nil, 0, 1, "", 0},
-		{"accepted job ID not saved", nil, 0, 0, "batches/accepted", 1},
+		{"rejected", &embedding.SubmissionError{Rejected: true, Cause: errors.New("private refusal")}, 1, 0, "", 0, false},
+		{"lost response", &embedding.SubmissionError{Cause: errors.New("private timeout")}, 0, 1, "", 0, false},
+		{"missing job ID", nil, 0, 1, "", 0, false},
+		{"accepted job ID not saved", nil, 0, 0, "batches/accepted", 1, false},
+		{"rejected outcome not saved", &embedding.SubmissionError{Rejected: true, Cause: errors.New("private refusal")}, 1, 0, "", 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var handler http.Handler
@@ -105,7 +107,7 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 			images.EXPECT().Fetch(mock.Anything, "https://fixture-images.test/cards/pending").Return("image/png", catalogPNG, nil).Once()
 			provider.EXPECT().Prepare(mock.Anything, mock.Anything).Return("files/input", nil).Once()
 			provider.EXPECT().Submit(mock.Anything, mock.Anything).Return(tc.job, tc.failure).Once()
-			if tc.unsaved > 0 {
+			if tc.unsaved > 0 || tc.saveRejected {
 				repo = &acceptedJobSaveFailureRepository{EmbeddingRepository: repo, jobName: tc.job}
 			}
 			job := service.NewEmbeddingService(repo, provider, images, mapper.NewImageHost("https://fixture-images.test"), api.model)
@@ -114,6 +116,8 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 			handler = worker.Handler()
 			admission := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
 			worker.Wait()
+			preview := restartPreview(t, api, c.bearerHeader, admission.Run.ID)
+			assert.Equal(t, tc.unknown > 0 || tc.unsaved > 0 || tc.saveRejected, preview.RequiresConfirmation)
 			for read := 0; read < 2; read++ {
 				saved := catalogView(t, api, c.bearerHeader, admission.Run.ID).Selected.Attempt
 				require.NotNil(t, saved)

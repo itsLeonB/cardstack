@@ -10,6 +10,7 @@ const operations = {
   "get-catalog-run": {},
   "check-catalog-worker": {},
   "retry-catalog-run": {},
+  "preview-catalog-restart": {},
   "get-admin-card": {},
   "create-admin-card": {},
   "update-admin-card": {},
