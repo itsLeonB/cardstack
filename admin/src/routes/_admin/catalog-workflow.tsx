@@ -391,6 +391,58 @@ function CatalogWorkflowPage() {
                                 Discovery and source record processing:{" "}
                                 {source.status.replaceAll("-", " ")}
                               </p>
+                              {source.version ? (
+                                <>
+                                  <p>
+                                    Expansion Sets:{" "}
+                                    {source.expansionSets ?? "Unknown"}
+                                  </p>
+                                  <p>
+                                    Discovered Card Source Records:{" "}
+                                    {source.discoveredRecords}
+                                  </p>
+                                  <p>
+                                    Listing size:{" "}
+                                    {source.listingSize ?? "Unknown"}
+                                  </p>
+                                  <p>
+                                    Processed source records: {source.processed}
+                                  </p>
+                                  <p>Failed source records: {source.failed}</p>
+                                  <p>
+                                    Unchanged source records: {source.unchanged}
+                                  </p>
+                                  <p>Pending reviews: {source.pendingReview}</p>
+                                  <p>New Cards: {source.newCards}</p>
+                                  <p>
+                                    Metadata changes: {source.metadataChanges}
+                                  </p>
+                                  <p>
+                                    Metadata takeovers:{" "}
+                                    {source.metadataTakeovers}
+                                  </p>
+                                  <p>
+                                    Blocked Card creations:{" "}
+                                    {source.blockedCreations ?? "Unknown"}
+                                  </p>
+                                  {source.blockedReason && (
+                                    <p>{source.blockedReason}</p>
+                                  )}
+                                  <p>
+                                    Unchanged records and pending reviews count
+                                    as processed successes. Card changes are
+                                    separate from source record counts. Metadata
+                                    takeovers are included in metadata changes.
+                                    These are saved attempt counts, not the live
+                                    review queue.
+                                  </p>
+                                </>
+                              ) : (
+                                <p>
+                                  Source counts were not recorded for this
+                                  attempt.
+                                </p>
+                              )}
                               {(source.failures ?? []).map((failure) => (
                                 <p
                                   role="alert"

@@ -21,6 +21,16 @@ type CardSourceDiscovery struct {
 	RarityID       uuid.UUID
 }
 
+// CardDiscoveryEvent reports observations without controlling ingestion or retry policy.
+type CardDiscoveryEvent struct {
+	Source    string
+	Operation string
+	Count     int
+	Failed    bool
+	RecordID  string
+	Outcome   string
+}
+
 type IngestCardRequest struct {
 	ImageSource string
 	Card        entity.Card

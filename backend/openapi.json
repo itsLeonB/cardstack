@@ -2005,6 +2005,31 @@
       "CatalogSourceReport": {
         "additionalProperties": false,
         "properties": {
+          "blockedCreations": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "blockedReason": {
+            "type": "string"
+          },
+          "discoveredRecords": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expansionSets": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
           "failures": {
             "items": {
               "$ref": "#/components/schemas/CatalogSourceFailure"
@@ -2014,16 +2039,62 @@
               "null"
             ]
           },
+          "listingSize": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "metadataChanges": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "metadataTakeovers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "newCards": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pendingReview": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "processed": {
+            "format": "int64",
+            "type": "integer"
+          },
           "source": {
             "type": "string"
           },
           "status": {
             "type": "string"
+          },
+          "unchanged": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "source",
-          "status"
+          "status",
+          "expansionSets",
+          "discoveredRecords",
+          "listingSize",
+          "processed",
+          "failed",
+          "unchanged",
+          "pendingReview",
+          "newCards",
+          "metadataChanges",
+          "metadataTakeovers",
+          "blockedCreations"
         ],
         "type": "object"
       },

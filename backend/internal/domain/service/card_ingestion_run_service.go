@@ -43,7 +43,10 @@ type cardDiscovery struct {
 	mu       sync.Mutex
 	pending  []dto.IngestCardRequest
 	outcomes map[string]string
+	reports  *ingestionSourceReports
 }
+
+func (d *cardDiscovery) ReportDiscovery(event dto.CardDiscoveryEvent) { d.reports.observe(event) }
 
 func (d *cardDiscovery) Save(_ context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
 	d.mu.Lock()
@@ -87,13 +90,15 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 	if result.State == "held" && (entity.CardSourceRecord{Reason: result.Reason}).RoutineWork() == "review" {
 		d.outcomes[key] = "review"
 	}
+	d.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: d.outcomes[key], Failed: result.RetryableError, Operation: "compare-source-image"})
 }
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
 	outcomes.Version = 1
 	if len(s.sources) > 0 {
 		outcomes.Sources = ezutil.MapSlice(s.sources, func(source CardDiscoverySource) entity.CatalogSourceReport {
-			return entity.CatalogSourceReport{Source: source.Source, Status: "not-started"}
+			zero := 0
+			return entity.CatalogSourceReport{Source: source.Source, Status: "not-started", Version: 1, BlockedCreations: &zero}
 		})
 	}
 	recordFailure := func(source, operation, reason string) {
@@ -110,7 +115,9 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	}
 	sourceCountsAvailable := false
 	outcomes.SourceCountsAvailable = &sourceCountsAvailable
-	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
+	reports := &ingestionSourceReports{sources: outcomes.Sources, records: map[string]map[string]string{}, incomplete: map[string]bool{}, listings: map[string]int{}}
+	defer reports.finish()
+	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}, reports: reports}
 	finished := make(map[int]bool)
 	defer func() {
 		unfinished := make(map[string]bool)
@@ -177,7 +184,11 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		outcomes.Sources[i].Status = "running"
 		if err := source.Discover(ctx, discovery); err != nil {
-			recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.")
+			if len(outcomes.Sources[i].Failures) == 0 {
+				recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.")
+			} else {
+				outcomes.Sources[i].Status = "partially-failed"
+			}
 			if !apperr.IsCatalogPartial(err) {
 				outcomes.Sources[i].Status = "failed"
 				return outcomes, errors.Join(failures, err)
@@ -194,6 +205,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		result, err := s.identity.Repair(ctx, req)
 		if err != nil {
+			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Failed: true, Operation: "repair-source-record"})
 			recordFailure(req.Observation.Source, "repair-source-record", "Source record repair failed. Completed writes were kept.")
 			return outcomes, err
 		}
@@ -222,6 +234,22 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	failures = errors.Join(failures, err)
 	// Keep successful observations and repairs, but incomplete discovery cannot authorize creates.
 	if incompleteDiscovery {
+		for i := range outcomes.Sources {
+			source := &outcomes.Sources[i]
+			source.BlockedReason = "Incomplete Source discovery blocks new Cards. Completed repairs and matches were kept."
+			if source.ListingSize == nil {
+				source.BlockedCreations = nil
+			}
+		}
+		for _, index := range creates {
+			req := discovery.pending[index]
+			for i := range outcomes.Sources {
+				source := &outcomes.Sources[i]
+				if source.Source == req.Observation.Source && source.BlockedCreations != nil {
+					(*source.BlockedCreations)++
+				}
+			}
+		}
 		return outcomes, failures
 	}
 	var created []entity.Card
@@ -233,6 +261,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		// Save repeats identity and Admin checks under the set lock, not a saved assessment.
 		result, err := s.identity.Save(ctx, req)
 		if err != nil {
+			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Failed: true, Operation: "save-source-record"})
 			recordFailure(req.Observation.Source, "save-source-record", "Source record processing failed. Completed writes were kept.")
 			return outcomes, err
 		}

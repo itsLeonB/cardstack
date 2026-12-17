@@ -57,9 +57,22 @@ type CatalogReportCount struct {
 }
 
 type CatalogSourceReport struct {
-	Source   string                 `json:"source"`
-	Status   string                 `json:"status"`
-	Failures []CatalogSourceFailure `json:"failures,omitempty"`
+	Source            string                 `json:"source"`
+	Status            string                 `json:"status"`
+	Version           int                    `json:"version,omitempty"`
+	ExpansionSets     *int                   `json:"expansionSets"`
+	DiscoveredRecords int                    `json:"discoveredRecords"`
+	ListingSize       *int                   `json:"listingSize"`
+	Processed         int                    `json:"processed"`
+	Failed            int                    `json:"failed"`
+	Unchanged         int                    `json:"unchanged"`
+	PendingReview     int                    `json:"pendingReview"`
+	NewCards          int                    `json:"newCards"`
+	MetadataChanges   int                    `json:"metadataChanges"`
+	MetadataTakeovers int                    `json:"metadataTakeovers"`
+	BlockedCreations  *int                   `json:"blockedCreations"`
+	BlockedReason     string                 `json:"blockedReason,omitempty"`
+	Failures          []CatalogSourceFailure `json:"failures,omitempty"`
 }
 
 type CatalogSourceFailure struct {

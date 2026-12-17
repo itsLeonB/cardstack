@@ -261,6 +261,16 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					assert.Equal(t, entity.SourcePokemonAsia, sources[0].Source)
 					assert.Equal(t, "blocked", sources[0].Status, "successful discovery cannot complete a Source with unsaved creates")
 					assert.Equal(t, "partially-failed", sources[1].Status)
+					assert.Equal(t, 2, sources[0].DiscoveredRecords)
+					assert.Equal(t, 1, sources[0].Processed)
+					assert.Equal(t, 1, sources[0].MetadataChanges)
+					assert.Equal(t, 1, sources[0].MetadataTakeovers)
+					require.NotNil(t, sources[0].BlockedCreations)
+					assert.Equal(t, 1, *sources[0].BlockedCreations)
+					assert.Nil(t, sources[1].ListingSize, "failed listing has unknown size, not zero")
+					assert.Nil(t, sources[1].BlockedCreations)
+					assert.NotEmpty(t, sources[0].BlockedReason)
+					assert.Equal(t, "list-source-records", sources[1].Failures[0].Operation)
 					var count int64
 					require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
 					assert.Equal(t, int64(1), count, "incomplete discovery must keep creates blocked")
@@ -280,7 +290,16 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						assert.Equal(t, entity.SourcePokemonAsia, sources[0].Source)
 						assert.Equal(t, "partially-failed", sources[0].Status)
 						require.NotEmpty(t, sources[0].Failures)
-						assert.Equal(t, "discover-source", sources[0].Failures[0].Operation)
+						assert.Equal(t, "fetch-source-detail", sources[0].Failures[0].Operation)
+						assert.Equal(t, 3, sources[0].DiscoveredRecords)
+						assert.Equal(t, 1, sources[0].Failed)
+						assert.Equal(t, 1, sources[0].Processed)
+						assert.Equal(t, 1, sources[0].MetadataChanges)
+						assert.Equal(t, 1, sources[0].MetadataTakeovers)
+						require.NotNil(t, sources[0].BlockedCreations)
+						assert.Equal(t, 1, *sources[0].BlockedCreations)
+						assert.Equal(t, 1, sources[1].Processed)
+						assert.Equal(t, 1, sources[1].Unchanged)
 						assert.NotContains(t, sources[0].Failures[0].Reason, "private")
 						assert.Equal(t, entity.SourceTCGCollector, sources[1].Source)
 						assert.Equal(t, "completed", sources[1].Status)
@@ -354,6 +373,13 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 					assert.Equal(t, "success", catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.State)
 					assert.Equal(t, "Admin after failure", api.cardRow(t, editedCardID).Name)
 					if tc.failedDetail {
+						previous := catalogView(t, api, c.bearerHeader, run.Run.ID, 1).Selected.Attempt
+						require.NotNil(t, previous)
+						assert.Equal(t, 1, previous.Steps[0].Outcomes.Sources[0].Failed)
+						assert.Equal(t, 3, previous.Steps[0].Outcomes.Sources[0].DiscoveredRecords)
+						latest := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.Attempt
+						require.NotNil(t, latest)
+						assert.Zero(t, latest.Steps[0].Outcomes.Sources[0].Failed)
 						var recoveredSource entity.CardSourceRecord
 						require.NoError(t, api.db.Where("source = ? AND upstream_id = ?", entity.SourcePokemonAsia, "103").First(&recoveredSource).Error)
 						assert.NotNil(t, recoveredSource.CardID, "an omitted source ID must retry from saved discovery")
@@ -411,6 +437,11 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				}
 				if tc.mode == "review" {
 					assert.Equal(t, 1, outcomes.PendingReview)
+					reports := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.Attempt.Steps[0].Outcomes.Sources
+					assert.Equal(t, 1, reports[0].PendingReview)
+					assert.Equal(t, 2, reports[0].Processed)
+					assert.Zero(t, reports[0].Failed)
+					assert.Equal(t, "completed-with-warnings", reports[0].Status)
 				}
 				assert.NotContains(t, response.Body.String(), "unused-fixture-key")
 				assert.NotContains(t, response.Body.String(), "raw")
@@ -615,6 +646,18 @@ func TestCatalogWorkerDiscoversNewCollectorSet(t *testing.T) {
 	require.True(t, admitted.Admitted)
 	worker.Wait()
 	view := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected
+	require.NotNil(t, view.Attempt)
+	reports := view.Attempt.Steps[0].Outcomes.Sources
+	require.Len(t, reports, 2)
+	require.NotNil(t, reports[0].ExpansionSets)
+	assert.Zero(t, *reports[0].ExpansionSets)
+	require.NotNil(t, reports[0].ListingSize)
+	assert.Zero(t, *reports[0].ListingSize, "a successful empty listing has a known zero size")
+	assert.Equal(t, 1, reports[1].DiscoveredRecords)
+	assert.Equal(t, 1, reports[1].Processed)
+	assert.Equal(t, 1, reports[1].NewCards)
+	assert.Zero(t, reports[1].MetadataChanges)
+	assert.Zero(t, reports[1].Failed)
 	require.Equal(t, "success", view.State, view.Error)
 	var set entity.ExpansionSet
 	require.NoError(t, api.db.Where("code = ?", "AS4D").First(&set).Error)
