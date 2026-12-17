@@ -40,6 +40,7 @@ import type {
   EnvelopeCardSourceRecord,
   EnvelopeCatalogRunAdmission,
   EnvelopeCatalogRunView,
+  EnvelopeCatalogWorkerStatus,
   EnvelopeExpansionSetSummary,
   EnvelopeListCardSourceRecord,
   EnvelopeReviewPhoto,
@@ -1890,6 +1891,103 @@ export const useRetryCatalogRun = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getRetryCatalogRunMutationOptions(options), queryClient);
+    }
+    export type checkCatalogWorkerResponse200 = {
+  data: EnvelopeCatalogWorkerStatus
+  status: 200
+}
+
+export type checkCatalogWorkerResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type checkCatalogWorkerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type checkCatalogWorkerResponseSuccess = (checkCatalogWorkerResponse200) & {
+  headers: Headers;
+};
+export type checkCatalogWorkerResponseError = (checkCatalogWorkerResponse503 | checkCatalogWorkerResponseDefault) & {
+  headers: Headers;
+};
+
+export type checkCatalogWorkerResponse = (checkCatalogWorkerResponseSuccess | checkCatalogWorkerResponseError)
+
+export const getCheckCatalogWorkerUrl = (id: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/catalog-runs/${id}/worker-status`
+}
+
+/**
+ * @summary Check worker ownership without dispatching or allowing Restart
+ */
+export const checkCatalogWorker = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<checkCatalogWorkerResponse> => {
+
+  return customFetch<checkCatalogWorkerResponse>(getCheckCatalogWorkerUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCheckCatalogWorkerMutationKey = () => ['checkCatalogWorker'] as const;
+
+export const getCheckCatalogWorkerMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkCatalogWorker>>, TError,CheckCatalogWorkerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkCatalogWorker>>, TError,CheckCatalogWorkerMutationVariables, TContext> => {
+
+const mutationKey = getCheckCatalogWorkerMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkCatalogWorker>>, CheckCatalogWorkerMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  checkCatalogWorker(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckCatalogWorkerMutationResult = NonNullable<Awaited<ReturnType<typeof checkCatalogWorker>>>
+
+    export type CheckCatalogWorkerMutationError = ErrorModel
+    export type CheckCatalogWorkerMutationVariables = {id: string}
+
+    /**
+ * @summary Check worker ownership without dispatching or allowing Restart
+ */
+export const useCheckCatalogWorker = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkCatalogWorker>>, TError,CheckCatalogWorkerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkCatalogWorker>>,
+        TError,
+        CheckCatalogWorkerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckCatalogWorkerMutationOptions(options), queryClient);
     }
     export type adminCheckResponse204 = {
   data: void

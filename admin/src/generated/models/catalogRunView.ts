@@ -7,10 +7,12 @@
  */
 import type { CatalogAttemptSummary } from './catalogAttemptSummary.ts';
 import type { CatalogRun } from './catalogRun.ts';
+import type { CatalogRunSummary } from './catalogRunSummary.ts';
 
 export interface CatalogRunView {
   active: CatalogRun | null;
   attempts?: CatalogAttemptSummary[];
   reportError?: string;
+  runs?: CatalogRunSummary[];
   selected: CatalogRun | null;
 }

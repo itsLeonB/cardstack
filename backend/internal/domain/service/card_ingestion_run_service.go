@@ -2,12 +2,12 @@ package service
 
 import (
 	"context"
-
 	"errors"
 	"slices"
 	"sync"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/itsLeonB/ezutil/v2"
 	"github.com/itsLeonB/ungerr"
@@ -49,10 +49,11 @@ type cardDiscovery struct {
 
 func (d *cardDiscovery) ReportDiscovery(event dto.CardDiscoveryEvent) { d.reports.observe(event) }
 
-func (d *cardDiscovery) Save(_ context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
+func (d *cardDiscovery) Save(ctx context.Context, req dto.IngestCardRequest) (dto.IngestCardResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = append(d.pending, req)
+	catalogprogress.Record(ctx, "Discover source records", int64(len(d.pending)), nil, "source records")
 	return dto.IngestCardResult{State: "deferred"}, nil
 }
 
@@ -188,6 +189,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			return outcomes, errors.Join(failures, err)
 		}
 		outcomes.Sources[i].Status = "running"
+		catalogprogress.Record(ctx, "Discover "+source.Source, 0, nil, "source records")
 		if err := source.Discover(ctx, discovery); err != nil {
 			if len(outcomes.Sources[i].Failures) == 0 {
 				recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.", "", err)
@@ -205,6 +207,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	}
 	incompleteDiscovery := failures != nil
 	var creates []int
+	catalogprogress.Record(ctx, "Repair source records", 0, new(int64(len(discovery.pending))), "source records")
 	for i, req := range discovery.pending {
 		if err := ctx.Err(); err != nil {
 			return outcomes, err
@@ -227,6 +230,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}
+		catalogprogress.Record(ctx, "Repair source records", int64(i+1), new(int64(len(discovery.pending))), "source records")
 		logger.Infof("[%d/%d] source %s/%s: %s", i+1, len(discovery.pending), req.Observation.Source, req.Observation.UpstreamID, result.State)
 	}
 	// Resolve both sources before hosting so Asia wins and Collector remains a fallback.
@@ -260,6 +264,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		return outcomes, failures
 	}
 	var created []entity.Card
+	catalogprogress.Record(ctx, "Process deferred source records", 0, new(int64(len(creates))), "source records")
 	for i, pendingIndex := range creates {
 		req := discovery.pending[pendingIndex]
 		if err := ctx.Err(); err != nil {
@@ -283,6 +288,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		if result.Outcome == "created" {
 			created = append(created, result.Card)
 		}
+		catalogprogress.Record(ctx, "Process deferred source records", int64(i+1), new(int64(len(creates))), "source records")
 		logger.Infof("[%d/%d] deferred source %s/%s: %s", i+1, len(creates), req.Observation.Source, req.Observation.UpstreamID, result.State)
 	}
 	if len(created) > 0 {
