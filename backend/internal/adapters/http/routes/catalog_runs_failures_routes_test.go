@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
@@ -140,17 +141,17 @@ func TestCatalogRepairFirstSavesIndependentFailures(t *testing.T) {
 				}},
 			}
 			cards := mocks.NewMockCardRepository(t)
-			snapshotStarted := false
+			var snapshotStarted atomic.Bool
 			var imageErr error = ungerr.ForbiddenError("private-secret /private/file")
 			if tc.snapshotErrors {
 				imageErr = errors.Join(&apperr.CatalogPartialError{Err: context.DeadlineExceeded}, imageErr, imageErr)
 			}
-			cards.EXPECT().ListImageIDs(mock.Anything).Run(func(context.Context) { snapshotStarted = true }).Return(nil, imageErr)
+			cards.EXPECT().ListImageIDs(mock.Anything).Run(func(context.Context) { snapshotStarted.Store(true) }).Return(nil, imageErr)
 			cards.EXPECT().ImageReportCounts(mock.Anything).Return(repository.CardImageReportCounts{}, nil)
 			if tc.snapshotErrors {
 				cards.EXPECT().CountWithoutHostedImage(mock.Anything).Return(0, ungerr.ForbiddenError("private-secret count"))
 				require.NoError(t, api.db.Callback().Query().Before("gorm:query").Register("fail-source-snapshot", func(db *gorm.DB) {
-					if snapshotStarted && db.Statement.Table == "card_source_records" {
+					if snapshotStarted.Load() && db.Statement.Table == "card_source_records" {
 						db.Error = errors.New("private-secret /private/file")
 					}
 				}))
