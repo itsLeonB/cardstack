@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -127,7 +128,12 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
 	attempt := entity.NewCatalogAttempt(run)
 	attempt.Status = "running"
+	heartbeat := time.Now().UTC()
+	attempt.HeartbeatAt = &heartbeat
+	w.saveReport(ctx, attempt)
+	stopHeartbeat := w.heartbeat(ctx, attempt.ID)
 	defer func() {
+		stopHeartbeat()
 		now := time.Now().UTC()
 		if attempt.Status == "running" || attempt.Status == "waiting-for-provider" {
 			attempt.Status = "interrupted"
@@ -155,7 +161,16 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			run.Step = step.Name
 		}
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
-		stepCtx, media := service.WithCatalogMediaReport(ctx, step.Name)
+		lastProgress := time.Time{}
+		stepCtx := catalogprogress.WithReporter(ctx, func(update catalogprogress.Update) {
+			changedOperation := report.Operation != update.Operation
+			report.Operation, report.Processed, report.Total, report.Unit = update.Operation, &update.Processed, update.Total, update.Unit
+			if changedOperation || time.Since(lastProgress) >= time.Second || (update.Total != nil && update.Processed == *update.Total) {
+				w.saveReport(ctx, attempt)
+				lastProgress = time.Now()
+			}
+		})
+		stepCtx, media := service.WithCatalogMediaReport(stepCtx, step.Name)
 		err := ctx.Err()
 		if err == nil {
 			if step.Ingest != nil {

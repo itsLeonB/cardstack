@@ -12,6 +12,10 @@ type CatalogRunLookup struct {
 	Attempt int
 }
 
+type CatalogWorkerStatus struct {
+	Status string `json:"status"`
+}
+
 type CatalogAttemptLookup struct {
 	RunID  uuid.UUID
 	Number int
@@ -40,7 +44,15 @@ type CatalogRunAdmission struct {
 	Run      CatalogRun `json:"run"`
 }
 
+type CatalogRunSummary struct {
+	ID           uuid.UUID `json:"id"`
+	State        string    `json:"state"`
+	CreatedAt    time.Time `json:"createdAt"`
+	AttemptCount int       `json:"attemptCount"`
+}
+
 type CatalogRunView struct {
+	Runs        []CatalogRunSummary     `json:"runs,omitempty" nullable:"false"`
 	Attempts    []CatalogAttemptSummary `json:"attempts,omitempty" nullable:"false"`
 	ReportError string                  `json:"reportError,omitempty"`
 	Active      *CatalogRun             `json:"active"`
@@ -56,13 +68,14 @@ type CatalogAttemptSummary struct {
 
 // CatalogAttempt contains only safe evidence recorded during this execution.
 type CatalogAttempt struct {
-	ID         uuid.UUID                  `json:"id"`
-	Number     int                        `json:"number"`
-	Version    int                        `json:"version"`
-	Complete   bool                       `json:"complete"`
-	Status     string                     `json:"status"`
-	StartedAt  time.Time                  `json:"startedAt"`
-	UpdatedAt  time.Time                  `json:"updatedAt"`
-	FinishedAt *time.Time                 `json:"finishedAt"`
-	Steps      []entity.CatalogStepReport `json:"steps" nullable:"false"`
+	HeartbeatAt *time.Time                 `json:"heartbeatAt,omitempty"`
+	ID          uuid.UUID                  `json:"id"`
+	Number      int                        `json:"number"`
+	Version     int                        `json:"version"`
+	Complete    bool                       `json:"complete"`
+	Status      string                     `json:"status"`
+	StartedAt   time.Time                  `json:"startedAt"`
+	UpdatedAt   time.Time                  `json:"updatedAt"`
+	FinishedAt  *time.Time                 `json:"finishedAt"`
+	Steps       []entity.CatalogStepReport `json:"steps" nullable:"false"`
 }
