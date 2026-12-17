@@ -99,10 +99,10 @@ func (s *catalogRunService) admit(ctx context.Context, req dto.CatalogRunLookup)
 				return previewErr
 			}
 			if req.PreviewToken != "" && req.PreviewToken != preview.Token {
-				return ungerr.ConflictError("Restart preview changed. Load a new preview.")
+				return ungerr.ConflictError("restart preview changed; load a new preview")
 			}
 			if preview.RequiresConfirmation && (!req.ConfirmUnknownAcceptance || req.PreviewToken == "") {
-				return ungerr.ConflictError("Confirm unknown provider acceptance in a new Restart preview before submitting.")
+				return ungerr.ConflictError("confirm unknown provider acceptance in a new Restart preview before submitting")
 			}
 			if run.AttemptNumber == 0 && run.LegacyOutcomes == nil {
 				outcomes := run.Outcomes
@@ -222,11 +222,16 @@ func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) 
 }
 
 func (s *catalogRunService) PreviewRestart(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRestartPreview, error) {
-	run, err := s.getRun(ctx, req.ID)
+	owned, release, err := s.runs.AcquireExecution(ctx)
 	if err != nil {
 		return dto.CatalogRestartPreview{}, err
 	}
-	return s.restartPreview(ctx, run)
+	defer release()
+	run, err := s.getRun(owned, req.ID)
+	if err != nil {
+		return dto.CatalogRestartPreview{}, err
+	}
+	return s.restartPreview(owned, run)
 }
 
 func (s *catalogRunService) restartPreview(ctx context.Context, run entity.CatalogRun) (dto.CatalogRestartPreview, error) {
@@ -236,7 +241,7 @@ func (s *catalogRunService) restartPreview(ctx context.Context, run entity.Catal
 		start = 0
 	}
 	if start < 0 || run.State == "success" {
-		return dto.CatalogRestartPreview{}, ungerr.ConflictError("Catalog run cannot restart")
+		return dto.CatalogRestartPreview{}, ungerr.ConflictError("catalog run cannot restart")
 	}
 	work, err := s.runs.RestartWork(ctx, s.model)
 	if err != nil {

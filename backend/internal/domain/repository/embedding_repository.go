@@ -52,6 +52,7 @@ type EmbeddingRepository interface {
 
 // EmbeddingStates counts cards of one scope by their embedding state for one model.
 type EmbeddingStates struct {
+	Eligible   int64
 	Total      int64
 	NoImage    int64
 	Embedded   int64
@@ -205,7 +206,9 @@ func (r *embeddingRepository) CountEmbeddingStates(ctx context.Context, model, s
 		Select(`COUNT(*) AS total,
 			COUNT(*) FILTER (WHERE cards.image_key = '' OR (cards.image_upload_pending AND cards.image_key = ('cards/' || cards.id::text))) AS no_image,
 			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+embeddedSQL+`) AS embedded,
-			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+inFlightSQL+`) AS in_flight`,
+			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+inFlightSQL+`) AS in_flight,
+			COUNT(*) FILTER (WHERE cards.image_key <> '' AND (NOT cards.image_upload_pending OR cards.image_key <> ('cards/' || cards.id::text)) AND NOT `+embeddedSQL+` AND NOT `+inFlightSQL+`) AS eligible`,
+			model, source, []string{"submitted", "uncertain"}, confirmedSubmissions(ctx), model, source,
 			model, source, []string{"submitted", "uncertain"}, confirmedSubmissions(ctx), model, source).
 		Scan(&states).
 		Error

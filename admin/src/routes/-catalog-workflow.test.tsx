@@ -379,68 +379,79 @@ function liveProgress(): CatalogRunView {
   return { active: live, selected: live }
 }
 
-it("reopens the saved restarted attempt and all legacy totals", async () => {
-  current = { active: null, selected: { ...run, state: "failed" } }
-  const live = liveProgress().selected!
-  const saved: CatalogRunView = {
-    active: null,
-    selected: {
-      ...live,
-      state: "success",
-      attemptNumber: 2,
-      legacyOutcomes: {
-        ...run.outcomes,
-        version: 1,
-        sourceCountsAvailable: true,
-        newCards: 91,
-        missingImages: 7,
-        cardsWithoutHostedImage: 6,
-        hostingOnly: 5,
-        missingSourceImages: 4,
-        invalidSourceImages: 3,
+it.each([true, false])(
+  "reopens the saved restarted attempt and legacy totals (source counts available: %s)",
+  async (sourceCountsAvailable) => {
+    current = { active: null, selected: { ...run, state: "failed" } }
+    const live = liveProgress().selected!
+    const saved: CatalogRunView = {
+      active: null,
+      selected: {
+        ...live,
+        state: "success",
+        attemptNumber: 2,
+        legacyOutcomes: {
+          ...run.outcomes,
+          version: 1,
+          sourceCountsAvailable,
+          newCards: 91,
+          missingImages: 7,
+          cardsWithoutHostedImage: 6,
+          hostingOnly: 5,
+          missingSourceImages: 4,
+          invalidSourceImages: 3,
+        },
+        attempt: {
+          ...live.attempt!,
+          number: 2,
+          status: "completed",
+          complete: true,
+          finishedAt: run.updatedAt,
+          steps: [],
+        },
       },
-      attempt: {
-        ...live.attempt!,
-        number: 2,
-        status: "completed",
-        complete: true,
-        finishedAt: run.updatedAt,
-        steps: [],
-      },
-    },
+    }
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, options?: RequestInit) => {
+        const response = await baseFetch(input, options)
+        if (options?.method === "POST") current = saved
+        return response
+      })
+    )
+    renderAdminAt("/catalog-workflow?run=" + runID)
+    fireEvent.click(await screen.findByRole("button", { name: "Restart" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start new attempt" })
+    )
+    await screen.findByRole("heading", { name: "Attempt 2" })
+    cleanup()
+    renderAdminAt("/catalog-workflow?run=" + runID)
+    expect(
+      await screen.findByRole("heading", { name: "Attempt 2" })
+    ).toBeTruthy()
+    fireEvent.click(screen.getByText("Legacy totals before Restart"))
+    expect(screen.getByText(/New Cards: 91/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        "Saved image gaps (mixed legacy total): 7; Cards without a hosted image: 6; hosting only: " +
+          (sourceCountsAvailable ? "5" : "Unknown") +
+          "."
+      )
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        "Source records with missing images: " +
+          (sourceCountsAvailable ? "4" : "Unknown") +
+          "; source records with invalid images: " +
+          (sourceCountsAvailable ? "3" : "Unknown") +
+          "."
+      )
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
   }
-  const baseFetch = fetch
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string, options?: RequestInit) => {
-      const response = await baseFetch(input, options)
-      if (options?.method === "POST") current = saved
-      return response
-    })
-  )
-  renderAdminAt("/catalog-workflow?run=" + runID)
-  fireEvent.click(await screen.findByRole("button", { name: "Restart" }))
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Start new attempt" })
-  )
-  await screen.findByRole("heading", { name: "Attempt 2" })
-  cleanup()
-  renderAdminAt("/catalog-workflow?run=" + runID)
-  expect(await screen.findByRole("heading", { name: "Attempt 2" })).toBeTruthy()
-  fireEvent.click(screen.getByText("Legacy totals before Restart"))
-  expect(screen.getByText(/New Cards: 91/)).toBeTruthy()
-  expect(
-    screen.getByText(
-      /Saved image gaps \(mixed legacy total\): 7; Cards without a hosted image: 6; hosting only: 5/
-    )
-  ).toBeTruthy()
-  expect(
-    screen.getByText(
-      /Source records with missing images: 4; source records with invalid images: 3/
-    )
-  ).toBeTruthy()
-  expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
-})
+)
 
 it("retries a failed Restart preview without dispatching work", async () => {
   current = { active: null, selected: { ...run, state: "failed" } }

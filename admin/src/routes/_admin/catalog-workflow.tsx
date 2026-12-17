@@ -332,7 +332,11 @@ function CatalogWorkflowPage() {
                 {selected.legacyOutcomes.missingImages}; Cards without a hosted
                 image:{" "}
                 {selected.legacyOutcomes.cardsWithoutHostedImage ?? "Unknown"};
-                hosting only: {selected.legacyOutcomes.hostingOnly}.
+                hosting only:{" "}
+                {hasSourceCounts(selected.legacyOutcomes)
+                  ? selected.legacyOutcomes.hostingOnly
+                  : "Unknown"}
+                .
               </p>
               <p>
                 Source records with missing images:{" "}

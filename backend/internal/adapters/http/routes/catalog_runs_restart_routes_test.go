@@ -35,6 +35,38 @@ func restartPreview(t *testing.T, api testAPI, token string, id uuid.UUID) dto.C
 	return out.Data
 }
 
+func TestCatalogRestartPreviewCountsRoutineWork(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	card := seedCatalogCard(t, api, c, "001", "cards/source")
+	confirmed := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, CardID: &card.ID, ExpansionSetID: card.ExpansionSetID, AcceptedExpansionSetID: &card.ExpansionSetID, Number: "001", AcceptedNumber: "001", ImageState: "hosted", ValidatedImageVersion: "v1", HostedImageVersion: "v1", HostedImageKey: "cards/source"}
+	for _, name := range []string{"final", "collector", "hosting", "review", "comparison", "metadata", "deleted"} {
+		record := confirmed
+		record.UpstreamID = name
+		switch name {
+		case "collector":
+			record.Source = entity.SourceTCGCollector
+		case "hosting":
+			record.ImageState = "validated"
+		case "review":
+			record.Reason = "number-mismatch"
+		case "comparison":
+			record.ComparisonFailed = true
+		case "metadata":
+			record.Reason = "metadata-unavailable"
+		case "deleted":
+			record.CardID = nil
+		}
+		require.NoError(t, api.db.WithContext(t.Context()).Create(&record).Error)
+	}
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	run, err := runs.Insert(t.Context(), entity.CatalogRun{State: "failed", Step: entity.CatalogIngest})
+	require.NoError(t, err)
+	preview := restartPreview(t, api, c.bearerHeader, run.ID)
+	assert.Equal(t, map[string]int64{"final": 1, "check-asia": 1, "hosting-only": 1, "review": 2, "unfinished": 2}, preview.Work.SourceRecords)
+	assert.Equal(t, int64(1), preview.Work.EligibleEmbeddings)
+}
+
 func TestCatalogRestartRechecksPreviewAndSerializesLegacyAttempts(t *testing.T) {
 	var handler http.Handler
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
@@ -110,8 +142,10 @@ func TestCatalogRestartRechecksPreviewAndSerializesLegacyAttempts(t *testing.T) 
 	assert.Equal(t, 91, saved.Selected.Outcomes.NewCards, "legacy totals remain on the run")
 	require.NotNil(t, saved.Selected.LegacyOutcomes)
 	assert.Equal(t, 91, saved.Selected.LegacyOutcomes.NewCards)
+	assert.Equal(t, http.StatusConflict, api.Get(path+"/restart-preview", c.bearerHeader).Code, "a live worker must block the preview even before its heartbeat is stale")
 	// A stale report is not permission to take execution away from the live worker.
-	require.NoError(t, api.db.Model(&entity.CatalogAttempt{}).Where("run_id = ?", legacy.ID).Update("heartbeat_at", time.Now().Add(-time.Hour)).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.CatalogAttempt{}).Where("run_id = ?", legacy.ID).Update("heartbeat_at", time.Now().Add(-time.Hour)).Error)
+	assert.Equal(t, http.StatusConflict, api.Get(path+"/restart-preview", c.bearerHeader).Code, "stale heartbeat must not permit a preview without execution ownership")
 	response = api.Post(path+"/retry", c.bearerHeader, map[string]any{"previewToken": preview.Token})
 	assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.Equal(t, int32(1), executions.Load())

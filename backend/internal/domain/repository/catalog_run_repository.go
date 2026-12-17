@@ -17,6 +17,7 @@ import (
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"github.com/jackc/pgx/v5/stdlib"
+	"gorm.io/gorm"
 )
 
 type CatalogRunRepository interface {
@@ -334,9 +335,11 @@ func (r *catalogRunRepository) RestartWork(ctx context.Context, model string) (d
 	if err != nil {
 		return out, err
 	}
-	records, err := crud.NewRepository[entity.CardSourceRecord](db).FindAll(ctx, crud.Specification[entity.CardSourceRecord]{PreloadRelations: []string{"Card"}})
-	if err != nil {
-		return out, err
+	var records []entity.CardSourceRecord
+	if err := db.Select("source", "card_id", "expansion_set_id", "accepted_expansion_set_id", "number", "accepted_number", "reason", "comparison_failed", "image_state", "validated_image_version", "hosted_image_version", "hosted_image_key").Preload("Card", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id", "expansion_set_id")
+	}).Find(&records).Error; err != nil {
+		return out, ungerr.Wrap(err, "reading Restart source work")
 	}
 	for _, record := range records {
 		out.SourceRecords[record.RoutineWork()]++
@@ -358,11 +361,11 @@ func (r *catalogRunRepository) RestartWork(ctx context.Context, model string) (d
 		}
 	}
 	embeddings := NewEmbeddingRepository(crud.NewRepository[entity.CardEmbedding](db))
-	pending, err := embeddings.ListPendingCards(WithCatalogSubmissionConsent(ctx, out.UnknownSubmissions), model, "catalog", "")
+	states, err := embeddings.CountEmbeddingStates(WithCatalogSubmissionConsent(ctx, out.UnknownSubmissions), model, "catalog", "")
 	if err != nil {
 		return out, err
 	}
-	out.EligibleEmbeddings = int64(len(pending))
+	out.EligibleEmbeddings = states.Eligible
 	slices.Sort(out.KnownJobs)
 	return out, nil
 }
