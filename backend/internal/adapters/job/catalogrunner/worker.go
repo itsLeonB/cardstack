@@ -15,6 +15,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 )
@@ -152,21 +153,28 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			run.Step = step.Name
 		}
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
+		stepCtx, media := service.WithCatalogMediaReport(ctx, step.Name)
 		err := ctx.Err()
 		if err == nil {
 			if step.Ingest != nil {
-				run.Outcomes, err = step.Ingest(ctx)
+				run.Outcomes, err = step.Ingest(stepCtx)
 				outcomes := run.Outcomes
 				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes
-				if run.Outcomes.ImageRepairs > 0 {
+				if run.Outcomes.ImageRepairs > 0 && len(media.Reports()) == 0 {
 					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}
 			} else if step.RunReport != nil {
-				report.Evidence, err = step.RunReport(ctx)
+				report.Evidence, err = step.RunReport(stepCtx)
 			} else {
-				err = step.Run(ctx)
+				err = step.Run(stepCtx)
+			}
+		}
+		for target, evidence := range media.Reports() {
+			index := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == target })
+			if index >= 0 {
+				attempt.Steps[index].Evidence = append(attempt.Steps[index].Evidence, evidence...)
 			}
 		}
 		if err == nil {
@@ -176,6 +184,9 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		report.FinishedAt = &finished
 		report.Status = "completed"
 		if err == nil && report.Outcomes != nil && (report.Outcomes.PendingReview > 0 || report.Outcomes.MissingSourceImages > 0 || report.Outcomes.InvalidSourceImages > 0 || (report.Outcomes.CardsWithoutHostedImage != nil && *report.Outcomes.CardsWithoutHostedImage > 0)) {
+			report.Status = "completed-with-warnings"
+		}
+		if err == nil && mediaWarnings(report.Evidence) {
 			report.Status = "completed-with-warnings"
 		}
 		if err != nil {
