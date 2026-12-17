@@ -291,6 +291,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						assert.Equal(t, "partially-failed", sources[0].Status)
 						require.NotEmpty(t, sources[0].Failures)
 						assert.Equal(t, "fetch-source-detail", sources[0].Failures[0].Operation)
+						assert.Contains(t, ezutil.MapSlice(failed.Attempt.Steps[0].Failures, func(failure entity.CatalogFailureReport) string { return failure.Source + "/" + failure.Operation }), entity.SourcePokemonAsia+"/fetch-source-detail")
 						assert.Equal(t, 3, sources[0].DiscoveredRecords)
 						assert.Equal(t, 1, sources[0].Failed)
 						assert.Equal(t, 1, sources[0].Processed)
