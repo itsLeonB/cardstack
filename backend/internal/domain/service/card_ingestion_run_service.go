@@ -207,6 +207,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	}
 	incompleteDiscovery := failures != nil
 	var creates []int
+	deferredCreations := map[int]bool{}
 	catalogprogress.Record(ctx, "Repair source records", 0, new(int64(len(discovery.pending))), "source records")
 	for i, req := range discovery.pending {
 		if err := ctx.Err(); err != nil {
@@ -219,6 +220,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 
 			return outcomes, err
 		}
+		deferredCreations[i] = result.State == "deferred"
 		if result.State == "deferred" || result.Reason == "comparison-image-unavailable" || result.Reason == "comparison-image-failed" {
 			creates = append(creates, i)
 		} else {
@@ -256,7 +258,12 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			req := discovery.pending[index]
 			for i := range outcomes.Sources {
 				source := &outcomes.Sources[i]
-				if source.Source == req.Observation.Source && source.BlockedCreations != nil {
+				if source.Source != req.Observation.Source {
+					continue
+				}
+				if !deferredCreations[index] {
+					source.BlockedCreations = nil
+				} else if source.BlockedCreations != nil {
 					(*source.BlockedCreations)++
 				}
 			}

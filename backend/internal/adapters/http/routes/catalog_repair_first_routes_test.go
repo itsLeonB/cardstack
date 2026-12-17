@@ -41,6 +41,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 		{name: "working Collector fallback", workingImage: true},
 		{name: "missing Collector image"},
 		{name: "partial discovery keeps repairs", workingImage: true, failedDetail: true},
+		{name: "incomplete discovery does not count comparisons as creates", workingImage: true, failedDetail: true, mode: "comparison-outage"},
 		{name: "Collector outage leaves Asia creates unfinished", workingImage: true, mode: "collector-outage"},
 		{name: "storage failure recovers on same run", workingImage: true, mode: "storage"},
 		{name: "logo outage keeps later asset hosting", workingImage: true, mode: "logo-outage"},
@@ -102,7 +103,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 
 			recovered := false
 			api.store.EXPECT().Get(mock.Anything, "working-fallback").RunAndReturn(func(context.Context, string) ([]byte, error) {
-				if tc.mode == "reused-outage" && !recovered {
+				if (tc.mode == "reused-outage" || tc.mode == "comparison-outage") && !recovered {
 					return nil, errors.New("private comparison storage outage")
 				}
 				return body, nil
@@ -253,6 +254,12 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				require.True(t, run.Admitted)
 				lastID = run.Run.ID
 				worker.Wait()
+				if tc.mode == "comparison-outage" {
+					failed := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected
+					require.NotNil(t, failed.Attempt)
+					assert.Nil(t, failed.Attempt.Steps[0].Outcomes.Sources[0].BlockedCreations, "a failed comparison does not prove that a source record would create a Card")
+					return
+				}
 				if tc.mode == "collector-outage" {
 					failed := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected
 					require.NotNil(t, failed.Attempt)
