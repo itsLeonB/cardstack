@@ -7,6 +7,8 @@
  */
 
 export interface CatalogSourceFailure {
+  code?: string;
   operation: string;
   reason: string;
+  recordId?: string;
 }

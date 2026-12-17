@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
+import { CatalogFailureDetails } from "@/components/catalog-failure-details"
 import { Button } from "@/components/ui/button"
 import {
   getGetCatalogRunQueryKey,
@@ -340,6 +341,9 @@ function CatalogWorkflowPage() {
                         )}{" "}
                         seconds
                       </p>
+                    )}
+                    {step.failures && step.failures.length > 0 && (
+                      <CatalogFailureDetails failures={step.failures} />
                     )}
                     {step.error && <p role="alert">{step.error}</p>}
                     {step.error && (
