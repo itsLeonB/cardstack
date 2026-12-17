@@ -52,10 +52,11 @@ type EmbeddingRepository interface {
 
 // EmbeddingStates counts cards of one scope by their embedding state for one model.
 type EmbeddingStates struct {
-	Total    int64
-	NoImage  int64
-	Embedded int64
-	InFlight int64
+	Total      int64
+	NoImage    int64
+	Embedded   int64
+	InFlight   int64
+	ReusedJobs int64
 }
 
 // CardDistance is the ID of a card and its cosine distance to a query vector.
@@ -202,7 +203,7 @@ func (r *embeddingRepository) CountEmbeddingStates(ctx context.Context, model, s
 	var states EmbeddingStates
 	err = cardsOfSet(db, setCode).
 		Select(`COUNT(*) AS total,
-			COUNT(*) FILTER (WHERE cards.image_key = '') AS no_image,
+			COUNT(*) FILTER (WHERE cards.image_key = '' OR (cards.image_upload_pending AND cards.image_key = ('cards/' || cards.id::text))) AS no_image,
 			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+embeddedSQL+`) AS embedded,
 			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+inFlightSQL+`) AS in_flight`,
 			model, source, []string{"submitted", "uncertain"}, model, source).
@@ -210,6 +211,14 @@ func (r *embeddingRepository) CountEmbeddingStates(ctx context.Context, model, s
 		Error
 	if err != nil {
 		return EmbeddingStates{}, ungerr.Wrap(err, "counting card embedding states")
+	}
+	err = cardsOfSet(db, setCode).
+		Joins("JOIN embedding_batch_cards ebc ON ebc.card_id = cards.id JOIN embedding_batches eb ON eb.id = ebc.batch_id").
+		Where("eb.state = ? AND eb.job_name <> '' AND eb.model = ? AND eb.source = ?", entity.EmbeddingBatchSubmitted, model, source).
+		Where("cards.image_key <> '' AND (eb.source <> 'catalog' OR (ebc.image_version = cards.image_version AND (NOT cards.image_upload_pending OR cards.image_key <> ('cards/' || cards.id::text))))").
+		Select("COUNT(DISTINCT eb.id)").Scan(&states.ReusedJobs).Error
+	if err != nil {
+		return EmbeddingStates{}, ungerr.Wrap(err, "counting reusable embedding jobs")
 	}
 	return states, nil
 }

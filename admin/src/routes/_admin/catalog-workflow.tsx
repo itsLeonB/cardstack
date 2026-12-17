@@ -441,6 +441,22 @@ function CatalogWorkflowPage() {
                         className="flex flex-col gap-2"
                       >
                         <h3>{operation.name.replaceAll("-", " ")}</h3>
+                        {operation.name === "submit-embedding-inputs" && (
+                          <>
+                            <p>
+                              Eligible Cards still need image preparation. One
+                              job can contain many input images. Reused jobs are
+                              a snapshot of saved jobs, not new submissions;
+                              Card snapshots can overlap.
+                            </p>
+                            <p>
+                              Failed provider submissions were rejected. If
+                              acceptance is unknown, the provider may have
+                              accepted the job: manual Restart can cause a
+                              duplicate charge. Known provider jobs are reused.
+                            </p>
+                          </>
+                        )}
                         <p>
                           Executed during:{" "}
                           {steps.get(operation.origin) ?? operation.origin}
