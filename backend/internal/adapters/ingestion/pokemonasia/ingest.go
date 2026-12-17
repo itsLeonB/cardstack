@@ -72,6 +72,7 @@ type IngestFailure struct {
 	ExpansionCode string
 	CardID        string // empty for a listing/results-page failure
 	Stage         string
+	Operation     string
 	Err           error
 }
 
@@ -132,6 +133,11 @@ func (in *Ingester) recordFailure(f IngestFailure) {
 	in.failuresMu.Lock()
 	in.failures = append(in.failures, f)
 	in.failuresMu.Unlock()
+	operation := f.Operation
+	if operation == "" {
+		operation = "process-source-record"
+	}
+	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: operation, RecordID: f.CardID, Failed: true, Cause: f.Err})
 }
 
 type rarityCacheKey struct {
@@ -313,7 +319,7 @@ func (in *Ingester) enumerateExpansions(ctx context.Context, seriesFilter, setFi
 			// job) - a page we can't reach means we can't discover what's
 			// beyond it, so stop paginating but keep whatever was already
 			// found rather than losing it.
-			in.recordFailure(IngestFailure{Stage: fmt.Sprintf("fetching expansion list page %d", pageNo), Err: err})
+			in.recordFailure(IngestFailure{Operation: "list-expansion-sets", Stage: fmt.Sprintf("fetching expansion list page %d", pageNo), Err: err})
 			break
 		}
 
@@ -335,6 +341,7 @@ func (in *Ingester) enumerateExpansions(ctx context.Context, seriesFilter, setFi
 			out = append(out, listing)
 		}
 	}
+	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: "list-expansion-sets", Count: len(out)})
 	return out, nil
 }
 
@@ -392,6 +399,11 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 			}()
 
 			if record, ok := known[id]; ok && record.Work != "unfinished" {
+				outcome := "skipped"
+				if record.Work == "review" {
+					outcome = "review"
+				}
+				service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, RecordID: id, Outcome: outcome})
 				logger.Infof("set %s: source %s: %s", expansionCode, id, record.Work)
 				if record.Work == "hosting-only" && record.CardID != nil && !in.discovering {
 					in.hostCardImage(groupCtx, entity.Card{BaseEntity: crud.BaseEntity{ID: *record.CardID}}, expansionCode, id, entity.SourcePokemonAsia)
@@ -448,7 +460,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 				if groupCtx.Err() != nil {
 					return fmt.Errorf("ingesting card %s: %w", id, err)
 				}
-				in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: err})
+				in.recordFailure(IngestFailure{Operation: "fetch-source-detail", ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: err})
 				return nil
 			}
 			pending[index] = item
@@ -514,6 +526,7 @@ func (in *Ingester) enumerateSetCardIDs(ctx context.Context, expansionCode strin
 			}
 			in.recordFailure(IngestFailure{
 				ExpansionCode: expansionCode,
+				Operation:     "list-source-records",
 				Stage:         fmt.Sprintf("fetching results page %d", pageNo),
 				Err:           err,
 			})
@@ -530,6 +543,7 @@ func (in *Ingester) enumerateSetCardIDs(ctx context.Context, expansionCode strin
 		}
 		ids = append(ids, page...)
 	}
+	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: "list-source-records", Count: len(ids)})
 	return ids, rarityOptions, nil
 }
 

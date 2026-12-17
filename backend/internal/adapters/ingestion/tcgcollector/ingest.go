@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
@@ -151,14 +152,17 @@ func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 
 	page, err := in.pages.Fetch(ctx, setsPageURL)
 	if err != nil {
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true, Cause: err})
 		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
 	listings, err := parseSets(page)
 	if err != nil {
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true, Cause: err})
 		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
+	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Count: len(listings)})
 	if opts.SetCode != "" {
 		// The flag takes either code, so SMP and SM-P both select the set.
 		listings = filterByCode(listings, normalizeSetCode(opts.SetCode))

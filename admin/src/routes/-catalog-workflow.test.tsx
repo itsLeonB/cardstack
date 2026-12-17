@@ -828,6 +828,20 @@ for (const available of [true, false])
                   {
                     source: "pokemon-asia",
                     status: "partially-failed",
+                    version: 1,
+                    expansionSets: 1,
+                    discoveredRecords: 3,
+                    listingSize: 3,
+                    processed: 1,
+                    failed: 1,
+                    unchanged: 0,
+                    pendingReview: 0,
+                    newCards: 0,
+                    metadataChanges: 1,
+                    metadataTakeovers: 1,
+                    blockedCreations: 1,
+                    blockedReason:
+                      "Incomplete Source discovery blocks new Cards. Completed repairs and matches were kept.",
                     failures: [
                       {
                         operation: "discover-source",
@@ -836,7 +850,23 @@ for (const available of [true, false])
                       },
                     ],
                   },
-                  { source: "tcgcollector", status: "completed", failures: [] },
+                  {
+                    source: "tcgcollector",
+                    status: "partially-failed",
+                    failures: [],
+                    version: 1,
+                    expansionSets: 1,
+                    discoveredRecords: 0,
+                    listingSize: null,
+                    processed: 2,
+                    failed: 0,
+                    unchanged: 1,
+                    pendingReview: 1,
+                    newCards: 0,
+                    metadataChanges: 0,
+                    metadataTakeovers: 0,
+                    blockedCreations: null,
+                  },
                 ],
                 missingSourceImages: 2,
                 invalidSourceImages: 3,
@@ -881,6 +911,30 @@ for (const available of [true, false])
       )
     ).toBeTruthy()
     expect(screen.queryByText("Skipped source records: 999")).toBeNull()
+    const asia = screen
+      .getByRole("heading", { name: "Source: Pokémon Asia" })
+      .closest("section")!
+    const collector = screen
+      .getByRole("heading", { name: "Source: TCG Collector" })
+      .closest("section")!
+    expect(
+      within(asia).getByText("Discovered Card Source Records: 3")
+    ).toBeTruthy()
+    expect(within(asia).getByText("Processed source records: 1")).toBeTruthy()
+    expect(within(asia).getByText("Failed source records: 1")).toBeTruthy()
+    expect(within(asia).getByText("Metadata takeovers: 1")).toBeTruthy()
+    expect(within(asia).getByText("Blocked Card creations: 1")).toBeTruthy()
+    expect(within(collector).getByText("Listing size: Unknown")).toBeTruthy()
+    expect(
+      within(collector).getByText("Blocked Card creations: Unknown")
+    ).toBeTruthy()
+    expect(
+      within(collector).getByText("Unchanged source records: 1")
+    ).toBeTruthy()
+    expect(within(collector).getByText("Pending reviews: 1")).toBeTruthy()
+    expect(
+      within(collector).getByText("Processed source records: 2")
+    ).toBeTruthy()
   })
 
 it("labels a pending first run as waiting, not legacy", async () => {

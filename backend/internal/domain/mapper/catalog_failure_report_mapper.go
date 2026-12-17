@@ -95,12 +95,12 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 			for _, failure := range source.Failures {
 				operation := failure.Operation
 				switch operation {
-				case "discover-source", "repair-source-record", "save-source-record", "compare-source-image":
+				case "discover-source", "repair-source-record", "save-source-record", "compare-source-image", "list-expansion-sets", "list-source-records", "fetch-source-detail", "process-source-record", "parse-source-record":
 				default:
 					operation = "process-source"
 				}
 				impact := "Completed writes and review decisions were kept. Affected source records remain unfinished."
-				if operation == "discover-source" {
+				if operation == "discover-source" || operation == "list-expansion-sets" || operation == "list-source-records" || operation == "fetch-source-detail" {
 					impact = "Discovery is incomplete. New Cards are blocked; completed observations and repairs are kept."
 				}
 				add(source.Source, operation, failure.Code, failure.RecordID, nil, "Card Source Records", impact)
