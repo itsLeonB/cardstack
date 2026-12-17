@@ -103,8 +103,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	outcomes.Version = 1
 	if len(s.sources) > 0 {
 		outcomes.Sources = ezutil.MapSlice(s.sources, func(source CardDiscoverySource) entity.CatalogSourceReport {
-			zero := 0
-			return entity.CatalogSourceReport{Source: source.Source, Status: "not-started", Version: 1, BlockedCreations: &zero}
+			return entity.CatalogSourceReport{Source: source.Source, Status: "not-started", Version: 1}
 		})
 	}
 	recordFailure := func(source, operation, reason, recordID string, cause error) {
@@ -161,7 +160,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		records, readErr := s.identity.ListSources(ctx, dto.CardSourceListRequest{Routine: true})
 		if readErr != nil {
-			err = errors.Join(err, readErr)
+			err = errors.Join(err, &mapper.CatalogOperationError{Operation: "list-source-records", Err: readErr})
 		} else {
 			sourceCountsAvailable = true
 			for _, record := range records {
@@ -178,7 +177,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		missing, countErr := s.images.CountWithoutHostedImage(ctx)
 		if countErr != nil {
-			err = errors.Join(err, countErr)
+			err = errors.Join(err, &mapper.CatalogOperationError{Operation: "count-unhosted-cards", Err: countErr})
 			return
 		}
 		outcomes.CardsWithoutHostedImage = &missing
@@ -191,7 +190,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		outcomes.Sources[i].Status = "running"
 		catalogprogress.Record(ctx, "Discover "+source.Source, 0, nil, "source records")
 		if err := source.Discover(ctx, discovery); err != nil {
-			if len(outcomes.Sources[i].Failures) == 0 {
+			if !apperr.IsCatalogPartial(err) || len(outcomes.Sources[i].Failures) == 0 {
 				recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.", "", err)
 			} else {
 				outcomes.Sources[i].Status = "partially-failed"
@@ -211,14 +210,14 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	catalogprogress.Record(ctx, "Repair source records", 0, new(int64(len(discovery.pending))), "source records")
 	for i, req := range discovery.pending {
 		if err := ctx.Err(); err != nil {
-			return outcomes, err
+			return outcomes, errors.Join(failures, err)
 		}
 		result, err := s.identity.Repair(ctx, req)
 		if err != nil {
 			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: "failed", Operation: "repair-source-record"})
 			recordFailure(req.Observation.Source, "repair-source-record", "Source record repair failed. Completed writes were kept.", req.Observation.UpstreamID, err)
 
-			return outcomes, err
+			return outcomes, errors.Join(failures, err)
 		}
 		deferredCreations[i] = result.State == "deferred"
 		if result.State == "deferred" || result.Reason == "comparison-image-unavailable" || result.Reason == "comparison-image-failed" {
@@ -235,22 +234,15 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		catalogprogress.Record(ctx, "Repair source records", int64(i+1), new(int64(len(discovery.pending))), "source records")
 		logger.Infof("[%d/%d] source %s/%s: %s", i+1, len(discovery.pending), req.Observation.Source, req.Observation.UpstreamID, result.State)
 	}
-	// Resolve both sources before hosting so Asia wins and Collector remains a fallback.
-	imageRepairs, err := s.images.Repair(ctx, dto.CatalogImagesRepair{})
-	outcomes.ImageRepairs = imageRepairs.Repaired
-	if err != nil {
-		if !apperr.IsCatalogPartial(err) {
-			return outcomes, errors.Join(failures, err)
-		}
-		outcomes.RetryableErrors++
+	for i := range outcomes.Sources {
+		outcomes.Sources[i].BlockedCreations = new(0)
 	}
-	failures = errors.Join(failures, err)
 	// Keep successful observations and repairs, but incomplete discovery cannot authorize creates.
 	if incompleteDiscovery {
 		for i := range outcomes.Sources {
 			source := &outcomes.Sources[i]
 			source.BlockedReason = "Incomplete Source discovery blocks new Cards. Completed repairs and matches were kept."
-			if source.ListingSize == nil {
+			if source.ListingSize == nil || source.ExpansionSets == nil || reports.listings[source.Source] != *source.ExpansionSets {
 				source.BlockedCreations = nil
 			}
 		}
@@ -268,6 +260,18 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 				}
 			}
 		}
+	}
+	// Resolve both sources before hosting so Asia wins and Collector remains a fallback.
+	imageRepairs, err := s.images.Repair(ctx, dto.CatalogImagesRepair{})
+	outcomes.ImageRepairs = imageRepairs.Repaired
+	if err != nil {
+		failures = errors.Join(failures, &mapper.CatalogOperationError{Operation: "repair-card-images", Err: err})
+		if !apperr.IsCatalogPartial(err) {
+			return outcomes, failures
+		}
+		outcomes.RetryableErrors++
+	}
+	if incompleteDiscovery {
 		return outcomes, failures
 	}
 	var created []entity.Card
@@ -275,7 +279,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	for i, pendingIndex := range creates {
 		req := discovery.pending[pendingIndex]
 		if err := ctx.Err(); err != nil {
-			return outcomes, err
+			return outcomes, errors.Join(failures, err)
 		}
 		// Save repeats identity and Admin checks under the set lock, not a saved assessment.
 		result, err := s.identity.Save(ctx, req)
@@ -283,7 +287,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: "failed", Operation: "save-source-record"})
 			recordFailure(req.Observation.Source, "save-source-record", "Source record processing failed. Completed writes were kept.", req.Observation.UpstreamID, err)
 
-			return outcomes, err
+			return outcomes, errors.Join(failures, err)
 		}
 		finished[pendingIndex] = true
 		discovery.record(req, result)
@@ -302,12 +306,12 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		repaired, repairErr := s.images.Repair(ctx, dto.CatalogImagesRepair{Cards: created})
 		outcomes.ImageRepairs += repaired.Repaired
 		if repairErr != nil {
+			failures = errors.Join(failures, &mapper.CatalogOperationError{Operation: "repair-card-images", Err: repairErr})
 			if !apperr.IsCatalogPartial(repairErr) {
-				return outcomes, errors.Join(failures, repairErr)
+				return outcomes, failures
 			}
 			outcomes.RetryableErrors++
 		}
-		failures = errors.Join(failures, repairErr)
 	}
 	return outcomes, failures
 }
