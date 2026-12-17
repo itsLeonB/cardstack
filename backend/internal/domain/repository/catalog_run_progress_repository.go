@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,10 +17,10 @@ func (r *catalogRunRepository) Heartbeat(ctx context.Context, id uuid.UUID) erro
 	}
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("getting catalog heartbeat database: %w", err)
 	}
 	if err := db.Model(&entity.CatalogAttempt{}).Where("id = ? AND complete = false", id).UpdateColumn("heartbeat_at", time.Now().UTC()).Error; err != nil {
-		return ungerr.Wrap(err, "saving catalog heartbeat")
+		return fmt.Errorf("saving catalog heartbeat: %w", err)
 	}
 	return nil
 }
