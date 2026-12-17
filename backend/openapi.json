@@ -1947,6 +1947,32 @@
         ],
         "type": "object"
       },
+      "CatalogRunSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "attemptCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "createdAt",
+          "attemptCount"
+        ],
+        "type": "object"
+      },
       "CatalogRunView": {
         "additionalProperties": false,
         "properties": {
@@ -1968,6 +1994,12 @@
           },
           "reportError": {
             "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRunSummary"
+            },
+            "type": "array"
           },
           "selected": {
             "oneOf": [

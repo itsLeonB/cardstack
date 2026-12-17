@@ -40,7 +40,15 @@ type CatalogRunAdmission struct {
 	Run      CatalogRun `json:"run"`
 }
 
+type CatalogRunSummary struct {
+	ID           uuid.UUID `json:"id"`
+	State        string    `json:"state"`
+	CreatedAt    time.Time `json:"createdAt"`
+	AttemptCount int       `json:"attemptCount"`
+}
+
 type CatalogRunView struct {
+	Runs        []CatalogRunSummary     `json:"runs,omitempty" nullable:"false"`
 	Attempts    []CatalogAttemptSummary `json:"attempts,omitempty" nullable:"false"`
 	ReportError string                  `json:"reportError,omitempty"`
 	Active      *CatalogRun             `json:"active"`

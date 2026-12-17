@@ -37,6 +37,7 @@ export * from './catalogReportCount.ts';
 export * from './catalogReportCountKind.ts';
 export * from './catalogRun.ts';
 export * from './catalogRunAdmission.ts';
+export * from './catalogRunSummary.ts';
 export * from './catalogRunView.ts';
 export * from './catalogSourceFailure.ts';
 export * from './catalogSourceReport.ts';

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, createFileRoute } from "@tanstack/react-router"
+import { CatalogRunHistory } from "@/components/admin/catalog-run-history"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
 import { Button } from "@/components/ui/button"
@@ -146,6 +147,15 @@ function CatalogWorkflowPage() {
           </Link>
         </p>
       )}
+      {view?.runs?.length ? (
+        <CatalogRunHistory
+          runs={view.runs}
+          run={run}
+          onSelect={(search) => {
+            void navigate({ search })
+          }}
+        />
+      ) : null}
       {error && <p role="alert">{error}</p>}
       {query.isPending ? (
         <p>Loading workflow…</p>
@@ -157,7 +167,11 @@ function CatalogWorkflowPage() {
           </Button>
         </div>
       ) : selected ? (
-        <section aria-label="Run progress" className="flex flex-col gap-4">
+        <section
+          key={selected.id + String(attemptNumber)}
+          aria-label="Run progress"
+          className="flex flex-col gap-4"
+        >
           {view.reportError && (
             <div role="alert" className="flex flex-col items-start gap-3">
               <p>{view.reportError}</p>
@@ -167,43 +181,47 @@ function CatalogWorkflowPage() {
             </div>
           )}
           {Boolean(view.attempts?.length) && (
-            <form
-              action="/catalog-workflow"
-              method="get"
-              className="flex flex-col items-start gap-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                const number = Number(
-                  new FormData(event.currentTarget).get("attempt")
-                )
-                const search: GetCatalogRunParams = { run: selected.id }
-                if (number > 0) search.attempt = number
-                void navigate({ search })
-              }}
-            >
-              <input type="hidden" name="run" value={selected.id} />
-              <label htmlFor="saved-attempt">Saved attempt</label>
-              <select
-                id="saved-attempt"
-                name="attempt"
-                key={selected.id + String(attemptNumber)}
-                defaultValue={attemptNumber ?? ""}
-                className="min-h-12 max-w-full rounded-md border bg-background px-3 py-2 text-foreground"
+            <details className="rounded-lg border p-4">
+              <summary className="cursor-pointer">Previous attempts</summary>
+              <form
+                aria-label="Attempt history"
+                action="/catalog-workflow"
+                method="get"
+                className="flex flex-col items-start gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const number = Number(
+                    new FormData(event.currentTarget).get("attempt")
+                  )
+                  const search: GetCatalogRunParams = { run: selected.id }
+                  if (number > 0) search.attempt = number
+                  void navigate({ search })
+                }}
               >
-                <option value="">Latest attempt</option>
-                {view.attempts?.map((item) => (
-                  <option key={item.number} value={item.number}>
-                    Attempt {item.number} ·{" "}
-                    {new Date(item.startedAt).toLocaleString()} ·{" "}
-                    {item.status.replaceAll("-", " ")}
-                    {item.complete ? "" : " (report incomplete)"}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit" variant="outline">
-                View attempt
-              </Button>
-            </form>
+                <input type="hidden" name="run" value={selected.id} />
+                <label htmlFor="saved-attempt">Saved attempt</label>
+                <select
+                  id="saved-attempt"
+                  name="attempt"
+                  key={selected.id + String(attemptNumber)}
+                  defaultValue={attemptNumber ?? ""}
+                  className="min-h-12 max-w-full rounded-md border bg-background px-3 py-2 text-foreground"
+                >
+                  <option value="">Latest attempt</option>
+                  {view.attempts?.map((item) => (
+                    <option key={item.number} value={item.number}>
+                      Attempt {item.number} ·{" "}
+                      {new Date(item.startedAt).toLocaleString()} ·{" "}
+                      {item.status.replaceAll("-", " ")}
+                      {item.complete ? "" : " (report incomplete)"}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" variant="outline">
+                  View attempt
+                </Button>
+              </form>
+            </details>
           )}
           {attempt && attempt.number !== selected.attemptNumber && (
             <p>
@@ -228,7 +246,7 @@ function CatalogWorkflowPage() {
             )}
           </details>
           <p role="status">
-            {selected.state.replaceAll("-", " ")}
+            Current run checkpoint: {selected.state.replaceAll("-", " ")}
             {selected.state === "success" &&
             ((selected.outcomes.cardsWithoutHostedImage ??
               selected.outcomes.missingImages) > 0 ||

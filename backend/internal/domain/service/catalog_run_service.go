@@ -146,6 +146,11 @@ func (s *catalogRunService) getRun(ctx context.Context, id uuid.UUID) (entity.Ca
 
 func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRunView, error) {
 	var out dto.CatalogRunView
+	history, err := s.runs.FindAll(ctx, crud.Specification[entity.CatalogRun]{})
+	if err != nil {
+		return out, err
+	}
+	out.Runs = ezutil.MapSlice(history, mapper.ToCatalogRunSummary)
 	active, err := s.runs.FindActive(ctx)
 	if err != nil {
 		return out, err
