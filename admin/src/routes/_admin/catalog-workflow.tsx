@@ -327,6 +327,24 @@ function CatalogWorkflowPage() {
                 retryable error groups:{" "}
                 {selected.legacyOutcomes.retryableErrors}.
               </p>
+              <p>
+                Saved image gaps (mixed legacy total):{" "}
+                {selected.legacyOutcomes.missingImages}; Cards without a hosted
+                image:{" "}
+                {selected.legacyOutcomes.cardsWithoutHostedImage ?? "Unknown"};
+                hosting only: {selected.legacyOutcomes.hostingOnly}.
+              </p>
+              <p>
+                Source records with missing images:{" "}
+                {hasSourceCounts(selected.legacyOutcomes)
+                  ? selected.legacyOutcomes.missingSourceImages
+                  : "Unknown"}
+                ; source records with invalid images:{" "}
+                {hasSourceCounts(selected.legacyOutcomes)
+                  ? selected.legacyOutcomes.invalidSourceImages
+                  : "Unknown"}
+                .
+              </p>
             </details>
           )}
           {attempt && attempt.number !== selected.attemptNumber && (
@@ -851,7 +869,6 @@ function CatalogRestart({
         disabled={busy || open}
         onClick={() => {
           setOpen(true)
-          void preview.refetch()
         }}
       >
         Restart
@@ -861,13 +878,16 @@ function CatalogRestart({
           <h2>Restart preview</h2>
           {preview.isFetching ? (
             <p role="status">Checking saved work…</p>
-          ) : !data ? (
-            <p role="alert">
+          ) : preview.isError || !data ? (
+            <div role="alert">
               {preview.data?.status !== 200
                 ? (preview.data?.data.detail ??
-                  "Could not load Restart preview. Cancel and try again.")
+                  "Could not load Restart preview.")
                 : "Could not load Restart preview."}
-            </p>
+              <Button variant="outline" onClick={() => void preview.refetch()}>
+                Retry preview
+              </Button>
+            </div>
           ) : (
             <>
               <p>
@@ -901,7 +921,7 @@ function CatalogRestart({
               </p>
               <p>
                 Known provider jobs to reuse:{" "}
-                {data.knownJobs.join(", ") || "None"}.
+                {data.work.knownJobs.join(", ") || "None"}.
               </p>
               {data.requiresConfirmation && (
                 <p role="alert">

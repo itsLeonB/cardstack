@@ -206,7 +206,7 @@ func (r *embeddingRepository) CountEmbeddingStates(ctx context.Context, model, s
 			COUNT(*) FILTER (WHERE cards.image_key = '' OR (cards.image_upload_pending AND cards.image_key = ('cards/' || cards.id::text))) AS no_image,
 			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+embeddedSQL+`) AS embedded,
 			COUNT(*) FILTER (WHERE cards.image_key <> '' AND `+inFlightSQL+`) AS in_flight`,
-			model, source, []string{"submitted", "uncertain"}, model, source).
+			model, source, []string{"submitted", "uncertain"}, confirmedSubmissions(ctx), model, source).
 		Scan(&states).
 		Error
 	if err != nil {
@@ -234,7 +234,7 @@ func (r *embeddingRepository) ListPendingCards(ctx context.Context, model, sourc
 		Select("cards.*").
 		Where("cards.image_key <> '' AND (NOT cards.image_upload_pending OR cards.image_key <> ('cards/' || cards.id::text))").
 		Where("NOT "+embeddedSQL, model, source).
-		Where("NOT "+inFlightSQL, []string{"submitted", "uncertain"}, model, source).
+		Where("NOT "+inFlightSQL, []string{"submitted", "uncertain"}, confirmedSubmissions(ctx), model, source).
 		Order("expansion_sets.code, cards.local_id").
 		Find(&cards).
 		Error
@@ -308,7 +308,7 @@ func currentCatalogImage(card, vector string) string {
 // pending until the batch is collected or failed.
 const (
 	embeddedSQL = "EXISTS (SELECT 1 FROM card_embeddings ce WHERE ce.card_id = cards.id AND ce.model = ? AND ce.source = ? AND (ce.source <> 'catalog' OR (ce.image_version = cards.image_version AND (NOT cards.image_upload_pending OR cards.image_key <> ('cards/' || cards.id::text)))))"
-	inFlightSQL = "cards.id IN (SELECT ebc.card_id FROM embedding_batch_cards ebc JOIN embedding_batches eb ON eb.id = ebc.batch_id WHERE eb.state IN ? AND ((eb.state = 'uncertain') OR (eb.model = ? AND eb.source = ? AND (eb.source <> 'catalog' OR (ebc.image_version = cards.image_version AND (NOT cards.image_upload_pending OR cards.image_key <> ('cards/' || cards.id::text)))))))"
+	inFlightSQL = "cards.id IN (SELECT ebc.card_id FROM embedding_batch_cards ebc JOIN embedding_batches eb ON eb.id = ebc.batch_id WHERE eb.state IN ? AND NOT (eb.state = 'uncertain' AND eb.job_name = '' AND eb.id IN ?) AND ((eb.state = 'uncertain') OR (eb.model = ? AND eb.source = ? AND (eb.source <> 'catalog' OR (ebc.image_version = cards.image_version AND (NOT cards.image_upload_pending OR cards.image_key <> ('cards/' || cards.id::text)))))))"
 )
 
 func (r *embeddingRepository) CreateBatch(ctx context.Context, batch *entity.EmbeddingBatch, cardIDs []uuid.UUID) error {
@@ -421,7 +421,7 @@ func (r *embeddingRepository) ClaimIntent(ctx context.Context, batch *entity.Emb
 		var pending []entity.Card
 		err = cardsOfSet(tx, "").Select("cards.*").Where("cards.id IN ?", ids).
 			Where("NOT "+embeddedSQL, batch.Model, batch.Source).
-			Where("NOT "+inFlightSQL, []string{"submitted", "uncertain"}, batch.Model, batch.Source).Find(&pending).Error
+			Where("NOT "+inFlightSQL, []string{"submitted", "uncertain"}, confirmedSubmissions(ctx), batch.Model, batch.Source).Find(&pending).Error
 		if err != nil {
 			return ungerr.Wrap(err, "rechecking embedding eligibility")
 		}
@@ -472,13 +472,19 @@ func (r *embeddingRepository) ReleaseUnknownSubmissions(ctx context.Context) err
 		if unconfirmed > 0 {
 			return ungerr.ConflictError("Provider acceptance changed. Load a new Restart preview and confirm the risk of another billable job.")
 		}
-		if len(approved) == 0 {
-			return nil
-		}
-		query = query.Where("id IN ?", approved)
+		// Consent applies only to this execution; never erase unknown acceptance.
+		return nil
 	}
 	if err := query.Update("state", "failed").Error; err != nil {
 		return ungerr.Wrap(err, "releasing unknown submissions for manual retry")
 	}
 	return nil
+}
+
+func confirmedSubmissions(ctx context.Context) []uuid.UUID {
+	ids, _ := ctx.Value(catalogSubmissionConsentKey{}).([]uuid.UUID)
+	if len(ids) == 0 {
+		return []uuid.UUID{uuid.Nil}
+	}
+	return ids
 }

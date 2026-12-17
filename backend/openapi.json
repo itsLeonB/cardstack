@@ -1949,12 +1949,6 @@
       "CatalogRestartPreview": {
         "additionalProperties": false,
         "properties": {
-          "knownJobs": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "repeated": {
             "items": {
               "type": "string"
@@ -1986,7 +1980,6 @@
           "retained",
           "repeated",
           "requiresConfirmation",
-          "knownJobs",
           "work"
         ],
         "type": "object"

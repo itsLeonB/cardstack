@@ -44,8 +44,8 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	require.NoError(t, repo.CreateBatch(t.Context(), batch, []uuid.UUID{known.ID}))
 	provider := mocks.NewMockBatchEmbedder(t)
 	images := mocks.NewMockImageFetcher(t)
-	images.EXPECT().Fetch(mock.Anything, "https://fixture-images.test/cards/unknown").Return("image/png", catalogPNG, nil).Twice()
-	provider.EXPECT().Prepare(mock.Anything, mock.MatchedBy(func(images []embedding.Image) bool { return len(images) == 1 && images[0].Key == unknown.ID.String() })).Return("files/input", nil).Twice()
+	images.EXPECT().Fetch(mock.Anything, "https://fixture-images.test/cards/unknown").Return("image/png", catalogPNG, nil).Times(3)
+	provider.EXPECT().Prepare(mock.Anything, mock.MatchedBy(func(images []embedding.Image) bool { return len(images) == 1 && images[0].Key == unknown.ID.String() })).Return("files/input", nil).Once()
 	var paidCreates atomic.Int32
 	provider.EXPECT().Submit(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, embedding.Submission) (string, error) {
 		if paidCreates.Add(1) == 1 {
@@ -90,18 +90,26 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	previewResponse := api.Get(path+"/restart-preview", c.bearerHeader)
 	require.Equal(t, http.StatusOK, previewResponse.Code, previewResponse.Body.String())
 	var preview struct {
-		Data struct {
-			Token                string   `json:"token"`
-			RequiresConfirmation bool     `json:"requiresConfirmation"`
-			KnownJobs            []string `json:"knownJobs"`
-		} `json:"data"`
+		Data dto.CatalogRestartPreview `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(previewResponse.Body.Bytes(), &preview))
 	assert.True(t, preview.Data.RequiresConfirmation)
-	assert.Equal(t, []string{"batches/known"}, preview.Data.KnownJobs)
+	assert.Equal(t, []string{"batches/known"}, preview.Data.Work.KnownJobs)
 	assert.Equal(t, http.StatusConflict, api.Post(path+"/retry", c.bearerHeader).Code)
 	assert.Equal(t, int32(1), paidCreates.Load(), "unconfirmed Restart must not submit work")
+	assert.Equal(t, int64(1), preview.Data.Work.EligibleEmbeddings, "preview includes inputs released only with consent")
+	provider.EXPECT().Prepare(mock.Anything, mock.Anything).Return("", errors.New("simulated preparation failure")).Once()
 	restartResponse := api.Post(path+"/retry", c.bearerHeader, map[string]any{"previewToken": preview.Data.Token, "confirmUnknownAcceptance": true})
+	require.Equal(t, http.StatusOK, restartResponse.Code, restartResponse.Body.String())
+	worker.Wait()
+	failedPreparation := catalogView(t, api, c.bearerHeader, admission.Run.ID).Selected
+	require.Equal(t, "failed", failedPreparation.State)
+	assert.Equal(t, int32(1), paidCreates.Load())
+	afterPreparation := restartPreview(t, api, c.bearerHeader, admission.Run.ID)
+	require.True(t, afterPreparation.RequiresConfirmation, "a preparation failure must not erase unknown provider acceptance")
+	assert.Equal(t, http.StatusConflict, api.Post(path+"/retry", c.bearerHeader).Code)
+	provider.EXPECT().Prepare(mock.Anything, mock.Anything).Return("files/input", nil).Once()
+	restartResponse = api.Post(path+"/retry", c.bearerHeader, map[string]any{"previewToken": afterPreparation.Token, "confirmUnknownAcceptance": true})
 	require.Equal(t, http.StatusOK, restartResponse.Code, restartResponse.Body.String())
 	var restarted struct {
 		Data dto.CatalogRunAdmission `json:"data"`

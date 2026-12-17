@@ -32,7 +32,6 @@ type CatalogRestartPreview struct {
 	Retained             []string           `json:"retained" nullable:"false"`
 	Repeated             []string           `json:"repeated" nullable:"false"`
 	RequiresConfirmation bool               `json:"requiresConfirmation"`
-	KnownJobs            []string           `json:"knownJobs" nullable:"false"`
 	Work                 CatalogRestartWork `json:"work"`
 }
 

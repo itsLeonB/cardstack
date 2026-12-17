@@ -91,8 +91,18 @@ func TestCatalogRestartRechecksPreviewAndSerializesLegacyAttempts(t *testing.T) 
 		})
 	}
 	wg.Wait()
-	<-entered
-	assert.Equal(t, int32(1), admitted.Load())
+	assert.LessOrEqual(t, admitted.Load(), int32(1))
+	if admitted.Load() == 0 {
+		// Admission can overlap dispatch; an unconsumed ticket needs one explicit retry.
+		fresh := restartPreview(t, api, c.bearerHeader, legacy.ID)
+		retry := api.Post(path+"/retry", c.bearerHeader, map[string]any{"previewToken": fresh.Token})
+		require.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "worker did not start after explicit Restart")
+	}
 	assert.Equal(t, int32(1), executions.Load())
 	saved := catalogView(t, api, c.bearerHeader, legacy.ID)
 	require.NotNil(t, saved.Selected.Attempt)

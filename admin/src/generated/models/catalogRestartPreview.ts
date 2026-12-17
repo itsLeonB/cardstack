@@ -8,7 +8,6 @@
 import type { CatalogRestartWork } from './catalogRestartWork.ts';
 
 export interface CatalogRestartPreview {
-  knownJobs: string[];
   repeated: string[];
   requiresConfirmation: boolean;
   retained: string[];
