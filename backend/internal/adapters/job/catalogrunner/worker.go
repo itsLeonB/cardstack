@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
@@ -182,6 +183,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		}
 		finished := time.Now().UTC()
 		report.FinishedAt = &finished
+		report.Failures = mapper.ToCatalogFailureReports(*report, err)
 		report.Status = "completed"
 		if err == nil && report.Outcomes != nil && (report.Outcomes.PendingReview > 0 || report.Outcomes.MissingSourceImages > 0 || report.Outcomes.InvalidSourceImages > 0 || (report.Outcomes.CardsWithoutHostedImage != nil && *report.Outcomes.CardsWithoutHostedImage > 0)) {
 			report.Status = "completed-with-warnings"

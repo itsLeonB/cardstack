@@ -5,6 +5,7 @@ import (
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 )
 
 // ReportCardDiscovery is optional for manual ingestion; it never controls execution.
@@ -62,7 +63,7 @@ func (r *ingestionSourceReports) observe(event dto.CardDiscoveryEvent) {
 			case "fetch-source-detail":
 				reason = "Source detail could not be read. Completed observations and repairs were kept."
 			}
-			failure := entity.CatalogSourceFailure{Operation: event.Operation, Reason: reason}
+			failure := mapper.ToCatalogSourceFailure(event.Operation, reason, event.RecordID, event.Cause)
 			found := false
 			for _, prior := range source.Failures {
 				if prior == failure {

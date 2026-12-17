@@ -1,0 +1,128 @@
+package mapper
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/ungerr"
+)
+
+// CatalogFailureCode classifies evidence by type, never by parsing an exception that may contain secrets.
+func CatalogFailureCode(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return "timeout"
+	}
+	if app, ok := errors.AsType[ungerr.AppError](err); ok {
+		switch app.HttpStatus() {
+		case http.StatusUnauthorized:
+			return "credentials"
+		case http.StatusForbidden:
+			return "access-denied"
+		}
+	}
+	return "operation-failed"
+}
+
+var catalogReportIdentifier = regexp.MustCompile(`^[0-9]{1,20}$`)
+
+func ToCatalogSourceFailure(operation, reason, recordID string, cause error) entity.CatalogSourceFailure {
+	if !catalogReportIdentifier.MatchString(recordID) {
+		recordID = ""
+	}
+	return entity.CatalogSourceFailure{Operation: operation, Reason: reason, RecordID: recordID, Code: CatalogFailureCode(cause)}
+}
+
+func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.CatalogFailureReport {
+	var groups []entity.CatalogFailureReport
+	recordedAt := time.Time{}
+	if step.FinishedAt != nil {
+		recordedAt = *step.FinishedAt
+	}
+	add := func(source, operation, code, id string, count *int, unit, impact string) {
+		failure := entity.CatalogFailureReport{Source: source, Operation: operation, RecordedAt: recordedAt, AffectedCount: count, Unit: unit, Impact: impact, Severity: "retryable-error", Reason: "Operation failed.", Action: "Check worker status and the service, then use manual Restart. Completed writes are kept; Restart reselects unfinished work."}
+		switch code {
+		case "timeout":
+			failure.Reason = "The operation timed out."
+			failure.Action = "Check worker status and service availability before manual Restart. A timeout does not prove the remote operation stopped."
+		case "access-denied":
+			failure.Severity, failure.Reason, failure.Action = "intervention", "Access was denied.", "Fix access permissions before manual Restart. Repeated retries will not fix access."
+		case "credentials":
+			failure.Severity, failure.Reason, failure.Action = "intervention", "Credentials were rejected.", "Check the service credentials on the server before manual Restart. Never copy credentials into a report."
+		case "unknown-acceptance":
+			failure.Severity, failure.Reason, failure.Action = "intervention", "Provider acceptance may be unknown.", "Check provider jobs before Restart. Another submission may create duplicate charges. Known jobs are reused; confirm uncertain acceptance before resubmitting."
+		case "missing-images":
+			failure.Severity, failure.Reason, failure.Action = "warning", "Source images are unavailable.", "Check source image availability. Missing images alone do not require Restart."
+		case "invalid-images":
+			failure.Severity, failure.Reason, failure.Action = "warning", "Source images are invalid.", "Check the source images. Invalid images alone do not require Restart."
+		case "reviews":
+			failure.Severity, failure.Reason, failure.Action = "warning", "Card Source Records need review.", "Open Review Card Matches. Pending reviews alone do not require Restart."
+		}
+		known := catalogReportIdentifier.MatchString(id)
+		for i := range groups {
+			group := &groups[i]
+			if group.Source == source && group.Operation == operation && group.Reason == failure.Reason {
+				if known && !slices.Contains(group.Identifiers, id) {
+					group.Identifiers = append(group.Identifiers, id)
+				}
+				// A listing failure or an unsafe identifier leaves the total unknown.
+				if !known {
+					group.AffectedCount = nil
+				} else if group.AffectedCount != nil {
+					group.AffectedCount = new(len(group.Identifiers))
+				}
+				return
+			}
+		}
+		if known {
+			failure.Identifiers, failure.AffectedCount = []string{id}, new(1)
+		}
+		groups = append(groups, failure)
+	}
+	if step.Outcomes != nil {
+		for _, source := range step.Outcomes.Sources {
+			if source.Source != "pokemon-asia" && source.Source != "tcgcollector" {
+				continue
+			}
+			for _, failure := range source.Failures {
+				operation := failure.Operation
+				switch operation {
+				case "discover-source", "repair-source-record", "save-source-record", "compare-source-image", "list-expansion-sets", "list-source-records", "fetch-source-detail", "process-source-record", "parse-source-record":
+				default:
+					operation = "process-source"
+				}
+				impact := "Completed writes and review decisions were kept. Affected source records remain unfinished."
+				if operation == "discover-source" || operation == "list-expansion-sets" || operation == "list-source-records" || operation == "fetch-source-detail" {
+					impact = "Discovery is incomplete. New Cards are blocked; completed observations and repairs are kept."
+				}
+				add(source.Source, operation, failure.Code, failure.RecordID, nil, "Card Source Records", impact)
+			}
+		}
+	}
+	if err != nil && len(groups) == 0 {
+		code := CatalogFailureCode(err)
+		if step.Name == entity.CatalogSubmitEmbeddings {
+			code = "unknown-acceptance"
+		}
+		add("", step.Name, code, "", nil, "items", "Completed writes were kept. Some work may remain unfinished; the affected count is unknown.")
+	}
+	if step.Outcomes != nil {
+		for _, warning := range []struct {
+			code  string
+			count int
+		}{{"missing-images", step.Outcomes.MissingSourceImages}, {"invalid-images", step.Outcomes.InvalidSourceImages}, {"reviews", step.Outcomes.PendingReview}} {
+			if warning.count > 0 {
+				add("", step.Name, warning.code, "", new(warning.count), "Card Source Records", "These records remain unfinished. This is not a count of failed Cards.")
+			}
+		}
+	}
+	return groups
+}

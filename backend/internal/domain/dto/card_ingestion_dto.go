@@ -23,6 +23,7 @@ type CardSourceDiscovery struct {
 
 // CardDiscoveryEvent reports observations without controlling ingestion or retry policy.
 type CardDiscoveryEvent struct {
+	Cause     error
 	Source    string
 	Operation string
 	Count     int

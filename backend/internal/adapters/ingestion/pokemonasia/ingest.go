@@ -137,7 +137,7 @@ func (in *Ingester) recordFailure(f IngestFailure) {
 	if operation == "" {
 		operation = "process-source-record"
 	}
-	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: operation, RecordID: f.CardID, Failed: true})
+	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: operation, RecordID: f.CardID, Failed: true, Cause: f.Err})
 }
 
 type rarityCacheKey struct {

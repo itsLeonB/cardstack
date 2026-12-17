@@ -412,7 +412,7 @@ func (in *Ingester) setCards(
 	}
 	if err != nil {
 		result.Failed = append(result.Failed, fmt.Sprintf("card list: %v", err))
-		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-source-records", Failed: true})
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-source-records", Failed: true, Cause: err})
 	}
 
 	if err == nil {
@@ -506,7 +506,7 @@ func (in *Ingester) setCards(
 		number, ok := cardNumber(card.Number)
 		text, isText := textCardID(card.Number)
 		if !ok && !isText {
-			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Operation: "parse-source-record", Failed: true})
+			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Operation: "parse-source-record", Failed: true, Cause: err})
 			result.Failed = append(result.Failed, fmt.Sprintf("%s: number %q has no digits", card.Name, card.Number))
 			continue
 		}
@@ -526,7 +526,7 @@ func (in *Ingester) setCards(
 		// set's local IDs instead.
 		if isText {
 			if seenText[text] && !approvedMetadata {
-				service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Operation: "parse-source-record", Failed: true})
+				service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Operation: "parse-source-record", Failed: true, Cause: err})
 				result.Failed = append(result.Failed, fmt.Sprintf("%s: number %q is listed more than once in this card list", card.Name, card.Number))
 				continue
 			}
@@ -567,7 +567,7 @@ func (in *Ingester) setCards(
 		label := fmt.Sprintf("%s %s", item.localID, item.listing.Name)
 		card, err := in.newCard(ctx, item.localID, item.listing, run)
 		if err != nil {
-			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: item.listing.TCGCollectorID, Operation: "fetch-source-detail", Failed: true})
+			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: item.listing.TCGCollectorID, Operation: "fetch-source-detail", Failed: true, Cause: err})
 			if in.discovering && !apperr.IsCatalogPartial(err) {
 				return result, err
 			}

@@ -13,6 +13,7 @@ import (
 	"github.com/itsLeonB/ungerr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
@@ -90,7 +91,11 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 	if result.State == "held" && (entity.CardSourceRecord{Reason: result.Reason}).RoutineWork() == "review" {
 		d.outcomes[key] = "review"
 	}
-	d.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: d.outcomes[key], Failed: result.RetryableError, Operation: "compare-source-image"})
+	outcome := d.outcomes[key]
+	if result.RetryableError && outcome != "review" && outcome != "skipped" {
+		outcome = "failed"
+	}
+	d.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: outcome})
 }
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
@@ -101,11 +106,11 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			return entity.CatalogSourceReport{Source: source.Source, Status: "not-started", Version: 1, BlockedCreations: &zero}
 		})
 	}
-	recordFailure := func(source, operation, reason string) {
+	recordFailure := func(source, operation, reason, recordID string, cause error) {
 		for i := range outcomes.Sources {
 			if outcomes.Sources[i].Source == source {
 				outcomes.Sources[i].Status = "partially-failed"
-				failure := entity.CatalogSourceFailure{Operation: operation, Reason: reason}
+				failure := mapper.ToCatalogSourceFailure(operation, reason, recordID, cause)
 				if !slices.Contains(outcomes.Sources[i].Failures, failure) {
 					outcomes.Sources[i].Failures = append(outcomes.Sources[i].Failures, failure)
 				}
@@ -185,10 +190,11 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		outcomes.Sources[i].Status = "running"
 		if err := source.Discover(ctx, discovery); err != nil {
 			if len(outcomes.Sources[i].Failures) == 0 {
-				recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.")
+				recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.", "", err)
 			} else {
 				outcomes.Sources[i].Status = "partially-failed"
 			}
+
 			if !apperr.IsCatalogPartial(err) {
 				outcomes.Sources[i].Status = "failed"
 				return outcomes, errors.Join(failures, err)
@@ -205,8 +211,9 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		result, err := s.identity.Repair(ctx, req)
 		if err != nil {
-			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Failed: true, Operation: "repair-source-record"})
-			recordFailure(req.Observation.Source, "repair-source-record", "Source record repair failed. Completed writes were kept.")
+			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: "failed", Operation: "repair-source-record"})
+			recordFailure(req.Observation.Source, "repair-source-record", "Source record repair failed. Completed writes were kept.", req.Observation.UpstreamID, err)
+
 			return outcomes, err
 		}
 		if result.State == "deferred" || result.Reason == "comparison-image-unavailable" || result.Reason == "comparison-image-failed" {
@@ -216,7 +223,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		discovery.record(req, result)
 		if result.RetryableError {
-			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.")
+			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.", req.Observation.UpstreamID, nil)
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}
@@ -261,14 +268,15 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		// Save repeats identity and Admin checks under the set lock, not a saved assessment.
 		result, err := s.identity.Save(ctx, req)
 		if err != nil {
-			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Failed: true, Operation: "save-source-record"})
-			recordFailure(req.Observation.Source, "save-source-record", "Source record processing failed. Completed writes were kept.")
+			discovery.ReportDiscovery(dto.CardDiscoveryEvent{Source: req.Observation.Source, RecordID: req.Observation.UpstreamID, Outcome: "failed", Operation: "save-source-record"})
+			recordFailure(req.Observation.Source, "save-source-record", "Source record processing failed. Completed writes were kept.", req.Observation.UpstreamID, err)
+
 			return outcomes, err
 		}
 		finished[pendingIndex] = true
 		discovery.record(req, result)
 		if result.RetryableError {
-			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.")
+			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.", req.Observation.UpstreamID, nil)
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}

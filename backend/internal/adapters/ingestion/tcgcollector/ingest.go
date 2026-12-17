@@ -152,13 +152,13 @@ func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 
 	page, err := in.pages.Fetch(ctx, setsPageURL)
 	if err != nil {
-		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true})
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true, Cause: err})
 		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
 	listings, err := parseSets(page)
 	if err != nil {
-		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true})
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true, Cause: err})
 		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
