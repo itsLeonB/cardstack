@@ -794,6 +794,106 @@ it("updates elapsed time while the saved report has not changed", async () => {
   expect(screen.getByText("Step elapsed: 5 seconds")).toBeTruthy()
 })
 
+it("expands saved failure groups and copies only the displayed safe details", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  })
+  const failure = {
+    source: "pokemon-asia",
+    operation: "compare-source-image",
+    reason: "Operation failed.",
+    severity: "retryable-error" as const,
+    recordedAt: "2026-01-01T00:01:00Z",
+    affectedCount: 2,
+    unit: "Card Source Records",
+    identifiers: ["123", "124"],
+    impact: "Completed writes were kept.",
+    action: "Check the service before manual Restart.",
+  }
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      attemptNumber: 1,
+      attempt: {
+        id: runID,
+        number: 1,
+        version: 1,
+        complete: true,
+        status: "failed",
+        startedAt: run.createdAt,
+        updatedAt: run.updatedAt,
+        finishedAt: run.updatedAt,
+        steps: [
+          {
+            name: "host-images",
+            operation: "host-images",
+            status: "failed",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            failures: [
+              failure,
+              {
+                ...failure,
+                source: "tcgcollector",
+                operation: "discover-source",
+                reason: "The operation timed out.",
+                affectedCount: null,
+                identifiers: [],
+                severity: "intervention",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }
+  renderAdminAt("/catalog-workflow?run=" + runID)
+  const summary = await screen.findByText(
+    "Pokémon Asia · compare source image · Retryable error"
+  )
+  expect(summary.closest("details")?.open).toBe(false)
+  fireEvent.click(summary)
+  expect(summary.closest("details")?.open).toBe(true)
+  expect(screen.getByText("Affected Card Source Records: 2")).toBeTruthy()
+  expect(screen.getByText("Affected Card Source Records: Unknown")).toBeTruthy()
+  expect(screen.getByText("Identifiers: 123, 124")).toBeTruthy()
+  const copy = screen.getAllByRole("button", { name: "Copy safe details" })[0]!
+  copy.focus()
+  expect(document.activeElement).toBe(copy)
+  fireEvent.click(copy)
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce())
+  expect(writeText.mock.calls[0]?.[0]).toBe(
+    [
+      "Source: Pokémon Asia",
+      "Operation: compare source image",
+      "Severity: Retryable error",
+      "Reason: Operation failed.",
+      "Observed: 2026-01-01T00:01:00Z",
+      "Affected Card Source Records: 2",
+      "Identifiers: 123, 124",
+      "Impact: Completed writes were kept.",
+      "Next action: Check the service before manual Restart.",
+    ].join("\n")
+  )
+  expect(await screen.findByText("Safe details copied.")).toBeTruthy()
+  writeText.mockRejectedValueOnce(new Error("private clipboard exception"))
+  fireEvent.click(copy)
+  expect(
+    await screen.findByText(
+      "Could not copy. Select the details and copy them manually."
+    )
+  ).toBeTruthy()
+  expect(screen.queryByText("private clipboard exception")).toBeNull()
+})
+
 it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {
   current = {
     active: null,

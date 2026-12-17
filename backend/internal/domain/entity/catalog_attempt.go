@@ -22,6 +22,7 @@ type CatalogAttempt struct {
 }
 
 type CatalogStepReport struct {
+	Failures      []CatalogFailureReport    `json:"failures,omitempty"`
 	Evidence      []CatalogOperationReport  `json:"evidence,omitempty"`
 	Name          string                    `json:"name"`
 	Status        string                    `json:"status" enum:"not-started,running,completed,completed-with-warnings,partially-failed,failed,blocked,interrupted,waiting-for-provider"`
@@ -63,6 +64,8 @@ type CatalogSourceReport struct {
 }
 
 type CatalogSourceFailure struct {
+	Code      string `json:"code,omitempty"`
+	RecordID  string `json:"recordId,omitempty"`
 	Operation string `json:"operation"`
 	Reason    string `json:"reason"`
 }
