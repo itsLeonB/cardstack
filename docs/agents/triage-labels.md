@@ -10,7 +10,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`            | `ready-for-human`      | Requires human implementation             |
 | `wontfix`                    | `wontfix`              | Will not be actioned                      |
 
-A finished issue sets `Status: done` (or `resolved` for a wayfinding ticket, see `issue-tracker.md`). Neither is a triage role.
+Set a finished issue’s Plane state to the project’s completed state. Triage labels remain separate from workflow states.
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 

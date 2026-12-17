@@ -1,30 +1,35 @@
-# Issue tracker: Local Markdown
+# Issue tracker: Plane
 
-Issues and specs for this repo live as markdown files in `.scratch/`.
+Issues and specs live in Plane’s **Cardstack** project, identifier `CARD`. Use Plane MCP for all tracker operations.
 
-## Conventions
+## Select the project
 
-- One feature per directory: `.scratch/<feature-slug>/`
-- The spec is `.scratch/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading
+Resolve the workspace and project through Plane MCP before reading or writing issues. Confirm both the project name `Cardstack` and identifier `CARD`; use the returned IDs for later calls. If the match is missing or ambiguous, ask for the project URL.
 
-## When a skill says "publish to the issue tracker"
+If Plane MCP is unavailable or access fails, report the block. Do not create a replacement issue in GitHub or `.scratch/`.
 
-Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
+## Publish issues and specs
 
-## When a skill says "fetch the relevant ticket"
+Create issues in the Cardstack project. Put the spec in a parent issue’s description and link implementation issues as children. Use Plane descriptions, comments, states, labels, and blocking links rather than local files.
 
-Read the file at the referenced path. If given an issue number without a full path, list `.scratch/<feature-slug>/issues/<NN>-*.md` and read the matching file.
+Use the label mapping in `triage-labels.md`; check existing project labels before creating a missing label. Read the project’s workflow states before setting a state.
+
+Return each created or updated issue’s `CARD-<number>` identifier and Plane URL.
+
+## Fetch a ticket
+
+Resolve `CARD-<number>` to the matching issue in the Cardstack project through Plane MCP. Use its returned internal ID for later calls; the sequence number is not the internal ID. Read its description, comments, parent, children, and blocking links as needed for the task.
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
+Use a parent issue as the map, with Notes, Decisions-so-far, and Fog sections in its description. Create one child issue per question.
 
-- **Map**: `.scratch/<effort>/map.md` (the Notes / Decisions-so-far / Fog body).
-- **Child ticket**: `.scratch/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records the ticket type (`research`/`prototype`/`grilling`/`task`); a `Status:` line records `claimed`/`resolved`.
-- **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
-- **Frontier**: scan `.scratch/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
-- **Claim**: set `Status: claimed` and save before any work.
-- **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+- **Type**: record `research`, `prototype`, `grilling`, or `task` in the child description.
+- **Blocking**: use Plane blocking links. A child is unblocked when all its blockers are complete.
+- **Frontier**: select open, unblocked, unclaimed children, lowest sequence number first.
+- **Claim**: assign the child to the acting account and set its in-progress state before work. If that account is unknown, ask before claiming.
+- **Resolve**: add the answer as a comment, set the completed state, and add a short answer with the child’s link to Decisions-so-far.
+
+## Existing local files
+
+Keep existing `.scratch/` issues and specs as history. Read a local file when explicitly referenced; do not migrate or delete it unless asked. Track new work in Plane.

@@ -6,7 +6,7 @@ Validate YAML with `yamllint`, and never hand-wrap lines in markdown (one line p
 
 ### Issue tracker
 
-Issues live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Issues live in Plane’s Cardstack project (`CARD-*`), accessed through Plane MCP. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
