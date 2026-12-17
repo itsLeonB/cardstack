@@ -19,7 +19,15 @@ func (s *catalogRunService) CheckWorker(ctx context.Context, req dto.CatalogRunL
 	owned, release, err := s.runs.AcquireExecution(ctx)
 	if err != nil {
 		if app, ok := errors.AsType[ungerr.AppError](err); ok && app.HttpStatus() == http.StatusConflict {
-			return dto.CatalogWorkerStatus{Status: "running"}, nil
+			attempt, err := s.runs.FindAttempt(ctx, run.DispatchID)
+			if err != nil {
+				return dto.CatalogWorkerStatus{}, err
+			}
+			if attempt.Complete {
+				return dto.CatalogWorkerStatus{Status: attempt.Status}, nil
+			}
+			// The global lock does not identify which attempt owns execution.
+			return dto.CatalogWorkerStatus{Status: "unknown"}, nil
 		}
 		return dto.CatalogWorkerStatus{}, err
 	}

@@ -52,7 +52,7 @@ func TestCatalogLiveProgressSurvivesReadsAndSlowWork(t *testing.T) {
 	assert.Equal(t, first.UpdatedAt, slow.UpdatedAt, "heartbeat must not pretend that progress advanced")
 	checked := api.Post("/admin/catalog-runs/"+admitted.Run.ID.String()+"/worker-status", c.bearerHeader)
 	require.Equal(t, http.StatusOK, checked.Code, checked.Body.String())
-	assert.Contains(t, checked.Body.String(), `"status":"running"`)
+	assert.Contains(t, checked.Body.String(), `"status":"unknown"`)
 	assert.Equal(t, "running", catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.Attempt.Status)
 }
 
@@ -81,4 +81,40 @@ func TestCatalogStatusConfirmsInterruptionWithoutRestart(t *testing.T) {
 	assert.True(t, saved.Attempt.Complete)
 	assert.Equal(t, "active", saved.State, "a status check must not change execution admission")
 	assert.Equal(t, 1, saved.AttemptNumber)
+}
+
+func TestCatalogStatusWhileAnotherCommandOwnsExecution(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		complete bool
+		status   string
+		want     string
+	}{
+		{name: "finished attempt", complete: true, status: "completed", want: "completed"},
+		{name: "incomplete attempt", status: "running", want: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := catalogTestAPI(t, config.CatalogWorker{})
+			c := api.seedAdminCatalog(t)
+			runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+			run, err := runs.Insert(t.Context(), entity.CatalogRun{State: "active", Step: entity.CatalogIngest, AttemptNumber: 1})
+			require.NoError(t, err)
+			run.DispatchID = run.ID
+			run, err = runs.Update(t.Context(), run)
+			require.NoError(t, err)
+			attempt := entity.NewCatalogAttempt(run)
+			attempt.Status, attempt.Complete = tc.status, tc.complete
+			require.NoError(t, runs.SaveAttempt(t.Context(), attempt))
+			_, release, err := runs.AcquireExecution(t.Context())
+			require.NoError(t, err)
+			defer release()
+			checked := api.Post("/admin/catalog-runs/"+run.ID.String()+"/worker-status", c.bearerHeader)
+			require.Equal(t, http.StatusOK, checked.Code, checked.Body.String())
+			assert.Contains(t, checked.Body.String(), `"status":"`+tc.want+`"`)
+			saved, err := runs.FindAttempt(t.Context(), run.DispatchID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, saved.Status)
+			assert.Equal(t, tc.complete, saved.Complete)
+		})
+	}
 }
