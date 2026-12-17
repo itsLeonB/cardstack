@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
 import {
   RouterProvider,
@@ -322,6 +323,100 @@ function liveProgress(): CatalogRunView {
   }
   return { active: live, selected: live }
 }
+
+it.each(["during", "after"])(
+  "keeps worker-check results with their attempt when selection changes %s the check",
+  async (timing) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+    current = liveProgress()
+    const old = current.selected!
+    const other = {
+      ...old,
+      attemptNumber: 2,
+      attempt: {
+        ...old.attempt!,
+        id: "00000000-0000-4000-8000-000000000002",
+        number: 2,
+      },
+    }
+    let resolve!: (response: Response) => void
+    const delayed = new Promise<Response>((done) => {
+      resolve = done
+    })
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string, options?: RequestInit) => {
+        if (String(input).endsWith("/worker-status")) return delayed
+        return baseFetch(input, options)
+      })
+    )
+    const router = renderAdminAt(
+      "/catalog-workflow?run=" + runID + "&attempt=1"
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check worker status" })
+    )
+    const message =
+      "A catalog worker still owns execution. Slow work does not mean it stopped."
+    if (timing === "after") {
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+      expect(await screen.findByText(message)).toBeTruthy()
+    }
+    current = { active: other, selected: other }
+    await act(async () => {
+      await router.navigate({
+        to: "/catalog-workflow",
+        search: { run: runID, attempt: 2 },
+      })
+    })
+    await screen.findByRole("heading", { name: "Attempt 2" })
+    if (timing === "during")
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+    expect(screen.queryByText(message)).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Check worker status" })
+        .hasAttribute("disabled")
+    ).toBe(false)
+  }
+)
+
+it.each(["http", "network"])(
+  "shows worker-check %s failures as a toast",
+  async (kind) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+    current = liveProgress()
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, options?: RequestInit) => {
+        if (String(input).endsWith("/worker-status")) {
+          if (kind === "network") throw new Error("private-worker-error")
+          return Response.json(
+            { detail: "Could not check worker status." },
+            { status: 503 }
+          )
+        }
+        return baseFetch(input, options)
+      })
+    )
+    renderAdminAt("/catalog-workflow")
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check worker status" })
+    )
+    expect(
+      await within(
+        screen.getByRole("region", { name: /Notifications/ })
+      ).findByText(/Could not check worker status/)
+    ).toBeTruthy()
+    expect(screen.queryByText("private-worker-error")).toBeNull()
+  }
+)
 
 it("keeps slow work running when independent heartbeats are fresh", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
@@ -993,6 +1088,7 @@ it("updates elapsed time while the saved report has not changed", async () => {
 })
 
 it("expands saved failure groups and copies only the displayed safe details", async () => {
+  const user = userEvent.setup()
   const writeText = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -1064,7 +1160,8 @@ it("expands saved failure groups and copies only the displayed safe details", as
   expect(screen.getByText("Affected Card Source Records: Unknown")).toBeTruthy()
   expect(screen.getByText("Identifiers: 123, 124")).toBeTruthy()
   const copy = screen.getAllByRole("button", { name: "Copy safe details" })[0]!
-  copy.focus()
+  for (let tabs = 0; tabs < 40 && document.activeElement !== copy; tabs++)
+    await user.tab()
   expect(document.activeElement).toBe(copy)
   fireEvent.click(copy)
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce())
@@ -1083,13 +1180,25 @@ it("expands saved failure groups and copies only the displayed safe details", as
   )
   expect(await screen.findByText("Safe details copied.")).toBeTruthy()
   writeText.mockRejectedValueOnce(new Error("private clipboard exception"))
-  fireEvent.click(copy)
+  await user.keyboard("{Enter}")
   expect(
-    await screen.findByText(
-      "Could not copy. Select the details and copy them manually."
-    )
+    await within(
+      screen.getByRole("region", { name: /Notifications/ })
+    ).findByText("Could not copy. Select the details and copy them manually.")
   ).toBeTruthy()
   expect(screen.queryByText("private clipboard exception")).toBeNull()
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  })
+  await user.keyboard("{Enter}")
+  expect(
+    await within(
+      screen.getByRole("region", { name: /Notifications/ })
+    ).findAllByText(
+      "Could not copy. Select the details and copy them manually."
+    )
+  ).not.toHaveLength(0)
 })
 
 it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {

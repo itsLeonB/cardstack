@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
@@ -253,7 +254,7 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 		if !ok {
 			seriesRow, err = in.upsertSeries(ctx, game.ID, listing.Series)
 			if err != nil {
-				in.recordFailure(IngestFailure{ExpansionCode: listing.Code, Stage: "upserting series " + listing.Series, Err: err})
+				in.recordFailure(IngestFailure{Operation: "save-series", ExpansionCode: listing.Code, Stage: "upserting series " + listing.Series, Err: err})
 				continue
 			}
 			seriesCache[listing.Series] = seriesRow
@@ -262,7 +263,7 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 
 		set, err := in.upsertExpansionSet(ctx, game.ID, locale.ID, seriesRow.ID, listing)
 		if err != nil {
-			in.recordFailure(IngestFailure{ExpansionCode: listing.Code, Stage: "upserting expansion set", Err: err})
+			in.recordFailure(IngestFailure{Operation: "save-expansion-set", ExpansionCode: listing.Code, Stage: "upserting expansion set", Err: err})
 			continue
 		}
 		summary.Sets++
@@ -309,6 +310,7 @@ func (in *Ingester) run(ctx context.Context, seriesFilter, setFilter string, cra
 // setFilter — see Run's doc comment).
 func (in *Ingester) enumerateExpansions(ctx context.Context, seriesFilter, setFilter string) ([]expansionListing, error) {
 	var out []expansionListing
+	catalogprogress.Record(ctx, "List Pokémon Asia Expansion Sets", 0, nil, "Expansion Sets")
 	for pageNo := 1; ; pageNo++ {
 		doc, _, err := in.client.expansionListPage(ctx, pageNo)
 		if err != nil {
@@ -340,6 +342,7 @@ func (in *Ingester) enumerateExpansions(ctx context.Context, seriesFilter, setFi
 			}
 			out = append(out, listing)
 		}
+		catalogprogress.Record(ctx, "List Pokémon Asia Expansion Sets", int64(len(out)), nil, "Expansion Sets")
 	}
 	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: "list-expansion-sets", Count: len(out)})
 	return out, nil
@@ -388,12 +391,18 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	var cardCount atomic.Int64
 	pending := make([]dto.IngestCardRequest, len(ids))
 	var processed atomic.Int64
+	var progressMu sync.Mutex
+	catalogprogress.Record(ctx, "Read Pokémon Asia source details", 0, new(int64(len(ids))), "source records")
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(maxConcurrency)
 	for index, id := range ids {
 		group.Go(func() error {
 			defer func() {
-				if done := processed.Add(1); done%20 == 0 || int(done) == len(ids) {
+				progressMu.Lock()
+				defer progressMu.Unlock()
+				done := processed.Add(1)
+				catalogprogress.Record(ctx, "Read Pokémon Asia source details", done, new(int64(len(ids))), "source records")
+				if done%20 == 0 || int(done) == len(ids) {
 					logger.Infof("set %s: processed %d/%d card(s)", expansionCode, done, len(ids))
 				}
 			}()
@@ -435,6 +444,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 					ExpansionCode: expansionCode,
 					CardID:        id,
 					Stage:         "resolving rarity",
+					Operation:     "resolve-rarity",
 					Err:           &apperr.CatalogPartialError{Err: fmt.Errorf("%s", reason)},
 				})
 				return nil
@@ -448,7 +458,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 					if groupCtx.Err() != nil {
 						return fmt.Errorf("ingesting card %s: %w", id, resolveErr)
 					}
-					in.recordFailure(IngestFailure{ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: fmt.Errorf("resolving rarity %s: %w", rarityCode, resolveErr)})
+					in.recordFailure(IngestFailure{Operation: "resolve-rarity", ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: fmt.Errorf("resolving rarity %s: %w", rarityCode, resolveErr)})
 					return nil
 				}
 			}
@@ -518,6 +528,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 func (in *Ingester) enumerateSetCardIDs(ctx context.Context, expansionCode string) ([]string, map[string]string, error) {
 	var ids []string
 	var rarityOptions map[string]string
+	catalogprogress.Record(ctx, "List Pokémon Asia source records", 0, nil, "source records")
 	for pageNo := 1; ; pageNo++ {
 		doc, _, err := in.client.resultsPage(ctx, expansionCode, pageNo)
 		if err != nil {
@@ -542,6 +553,7 @@ func (in *Ingester) enumerateSetCardIDs(ctx context.Context, expansionCode strin
 			break
 		}
 		ids = append(ids, page...)
+		catalogprogress.Record(ctx, "List Pokémon Asia source records", int64(len(ids)), nil, "source records")
 	}
 	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, Operation: "list-source-records", Count: len(ids)})
 	return ids, rarityOptions, nil
@@ -562,6 +574,8 @@ func (in *Ingester) enumerateSetCardIDs(ctx context.Context, expansionCode strin
 func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rarityOptions map[string]string) (map[string]string, bool, error) {
 	byCard := map[string]string{}
 	incomplete := false
+	var pages int64
+	catalogprogress.Record(ctx, "Read Pokémon Asia rarity listings", 0, nil, "listing pages")
 	for rarityFilterID, code := range rarityOptions {
 		for pageNo := 1; ; pageNo++ {
 			doc, _, err := in.client.rarityResultsPage(ctx, expansionCode, rarityFilterID, pageNo)
@@ -571,6 +585,7 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 				}
 				in.recordFailure(IngestFailure{
 					ExpansionCode: expansionCode,
+					Operation:     "list-rarity-records",
 					Stage:         fmt.Sprintf("fetching rarity %s results page %d", code, pageNo),
 					Err:           &apperr.CatalogPartialError{Err: err},
 				})
@@ -578,6 +593,8 @@ func (in *Ingester) sweepRarities(ctx context.Context, expansionCode string, rar
 				break
 			}
 
+			pages++
+			catalogprogress.Record(ctx, "Read Pokémon Asia rarity listings", pages, nil, "listing pages")
 			page := parseResultCardIDs(doc)
 			if len(page) == 0 {
 				break

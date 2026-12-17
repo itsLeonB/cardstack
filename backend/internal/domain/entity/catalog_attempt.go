@@ -47,10 +47,11 @@ const (
 )
 
 type CatalogOperationReport struct {
-	Name       string               `json:"name"`
-	Origin     string               `json:"origin"`
-	RecordedAt time.Time            `json:"recordedAt"`
-	Counts     []CatalogReportCount `json:"counts" nullable:"false"`
+	FailureCode string               `json:"failureCode,omitempty"`
+	Name        string               `json:"name"`
+	Origin      string               `json:"origin"`
+	RecordedAt  time.Time            `json:"recordedAt"`
+	Counts      []CatalogReportCount `json:"counts" nullable:"false"`
 }
 
 type CatalogReportCount struct {

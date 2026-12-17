@@ -1,3 +1,4 @@
+import { toast } from "sonner"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { CatalogFailureReport } from "@/generated/models/catalogFailureReport"
@@ -56,7 +57,7 @@ export function CatalogFailureDetails({
                     await navigator.clipboard.writeText(lines.join("\n"))
                     setCopyStatus("Safe details copied.")
                   } catch {
-                    setCopyStatus(
+                    toast.error(
                       "Could not copy. Select the details and copy them manually."
                     )
                   }

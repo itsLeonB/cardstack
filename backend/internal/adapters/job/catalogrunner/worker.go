@@ -178,7 +178,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 				outcomes := run.Outcomes
 				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes
-				if run.Outcomes.ImageRepairs > 0 && len(media.Reports()) == 0 {
+				if run.Outcomes.ImageRepairs > 0 {
 					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}
@@ -236,7 +236,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			}
 			run.Step = failedStep
 			if step.Name == entity.CatalogSubmitEmbeddings {
-				report.Error = submissionReportError(report.Evidence)
+				report.Error = submissionReportError(report.Failures)
 			} else if apperr.IsCatalogPartial(err) {
 				report.Error = "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
 			} else {

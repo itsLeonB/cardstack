@@ -58,7 +58,15 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 		case "credentials":
 			failure.Severity, failure.Reason, failure.Action = "intervention", "Credentials were rejected.", "Check the service credentials on the server before manual Restart. Never copy credentials into a report."
 		case "unknown-acceptance":
-			failure.Severity, failure.Reason, failure.Action = "intervention", "Provider acceptance may be unknown.", "Check provider jobs before Restart. Another submission may create duplicate charges. Known jobs are reused; confirm uncertain acceptance before resubmitting."
+			failure.Severity, failure.Reason, failure.Action = "intervention", "Provider acceptance may be unknown.", "Check provider jobs before Restart. Manual Restart may create another billable job and duplicate charges. Known jobs are reused; confirm uncertain acceptance before resubmitting."
+		case "accepted-job-unsaved":
+			failure.Severity, failure.Reason, failure.Action = "intervention", "The provider accepted a job, but its job ID could not be saved.", "Check provider jobs before Restart. Another submission may create duplicate charges; recover the accepted job before resubmitting."
+		case "rejected-submission":
+			failure.Severity, failure.Reason, failure.Action = "intervention", "Embedding submission was rejected.", "Fix provider access or inputs before manual Restart. Known provider jobs are reused."
+		case "preparation-failed":
+			failure.Reason, failure.Action = "Embedding inputs could not be prepared.", "Check image inputs before manual Restart. Failed preparations did not create provider jobs; known jobs are reused."
+		case "submission-not-sent":
+			failure.Reason, failure.Action = "Embedding submission did not reach the provider.", "Check worker status and inputs before manual Restart. Known provider jobs are reused."
 		case "missing-images":
 			failure.Severity, failure.Reason, failure.Action = "warning", "Source images are unavailable.", "Check source image availability. Missing images alone do not require Restart."
 		case "invalid-images":
@@ -95,7 +103,7 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 			for _, failure := range source.Failures {
 				operation := failure.Operation
 				switch operation {
-				case "discover-source", "repair-source-record", "save-source-record", "compare-source-image", "list-expansion-sets", "list-source-records", "fetch-source-detail", "process-source-record", "parse-source-record":
+				case "save-series", "save-expansion-set", "resolve-rarity", "list-rarity-records", "discover-source", "repair-source-record", "save-source-record", "compare-source-image", "list-expansion-sets", "list-source-records", "fetch-source-detail", "process-source-record", "parse-source-record":
 				default:
 					operation = "process-source"
 				}
@@ -111,6 +119,15 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 		code := CatalogFailureCode(err)
 		if step.Name == entity.CatalogSubmitEmbeddings {
 			code = "unknown-acceptance"
+			for _, operation := range step.Evidence {
+				if operation.Name == "submit-embedding-inputs" {
+					code = operation.FailureCode
+					if code == "" {
+						code = "submission-not-sent"
+					}
+					break
+				}
+			}
 		}
 		add("", step.Name, code, "", nil, "items", "Completed writes were kept. Some work may remain unfinished; the affected count is unknown.")
 	}

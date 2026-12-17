@@ -12,7 +12,18 @@ func ToCatalogSubmissionReport(summary dto.SubmitCatalogSummary, observedAt time
 	if summary.CountsAvailable {
 		total, noImage, embedded, inFlight, reused = &summary.Total, &summary.NoImage, &summary.AlreadyEmbedded, &summary.InFlight, &summary.ReusedJobs
 	}
-	return entity.CatalogOperationReport{Name: "submit-embedding-inputs", Origin: entity.CatalogSubmitEmbeddings, RecordedAt: observedAt, Counts: []entity.CatalogReportCount{
+	code := ""
+	switch {
+	case summary.UnsavedJobs > 0:
+		code = "accepted-job-unsaved"
+	case summary.Unknown > 0:
+		code = "unknown-acceptance"
+	case summary.Rejected > 0:
+		code = "rejected-submission"
+	case summary.Failed > 0:
+		code = "preparation-failed"
+	}
+	return entity.CatalogOperationReport{FailureCode: code, Name: "submit-embedding-inputs", Origin: entity.CatalogSubmitEmbeddings, RecordedAt: observedAt, Counts: []entity.CatalogReportCount{
 		{Name: "Cards checked", Unit: "Cards", Kind: "snapshot", Value: total},
 		{Name: "Cards without usable images", Unit: "Cards", Kind: "snapshot", Value: noImage},
 		{Name: "Cards already embedded", Unit: "Cards", Kind: "snapshot", Value: embedded},

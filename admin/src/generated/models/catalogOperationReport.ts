@@ -9,6 +9,7 @@ import type { CatalogReportCount } from './catalogReportCount.ts';
 
 export interface CatalogOperationReport {
   counts: CatalogReportCount[];
+  failureCode?: string;
   name: string;
   origin: string;
   recordedAt: string;

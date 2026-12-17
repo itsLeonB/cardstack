@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
 import {
   RouterProvider,
@@ -199,9 +200,11 @@ it("defaults to latest and submits run and collapsed attempt selection without c
   expect(
     within(select).getByRole("option", { name: /2 attempts/ }).textContent
   ).toContain(new Date(date).toLocaleString())
-  select.focus()
+  const user = userEvent.setup()
+  for (let tabs = 0; tabs < 30 && document.activeElement !== select; tabs++)
+    await user.tab()
   expect(document.activeElement).toBe(select)
-  fireEvent.change(select, { target: { value: olderID } })
+  await user.selectOptions(select, olderID)
   fireEvent.submit(screen.getByRole("form", { name: "Run history" }))
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ run: olderID })
@@ -212,9 +215,10 @@ it("defaults to latest and submits run and collapsed attempt selection without c
   const attempt = screen.getByRole<HTMLSelectElement>("combobox", {
     name: "Saved attempt",
   })
-  attempt.focus()
+  for (let tabs = 0; tabs < 30 && document.activeElement !== attempt; tabs++)
+    await user.tab()
   expect(document.activeElement).toBe(attempt)
-  fireEvent.change(attempt, { target: { value: "1" } })
+  await user.selectOptions(attempt, "1")
   fireEvent.submit(screen.getByRole("form", { name: "Attempt history" }))
   await screen.findByRole("heading", { name: "Attempt 1" })
   expect(router.state.location.search).toEqual({ run: olderID, attempt: 1 })

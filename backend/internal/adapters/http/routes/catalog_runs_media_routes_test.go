@@ -49,6 +49,9 @@ func TestCatalogAttemptSavesImageCoverageAndTransfers(t *testing.T) {
 	require.NoError(t, api.db.Model(&pending).Update("image_upload_pending", true).Error)
 	staging := seedCatalogCard(t, api, c, "006", "")
 	require.NoError(t, api.db.Model(&staging).Updates(map[string]any{"image_key": "cards/" + staging.ID.String(), "image_upload_pending": true}).Error)
+	relinked := seedCatalogCard(t, api, c, "007", "")
+	linkedSource := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: "007", Number: "007", ExpansionSetID: c.set.ID, CardID: &relinked.ID, AcceptedNumber: "007", AcceptedExpansionSetID: &c.set.ID, ImageState: "hosted", ValidatedImageVersion: "existing-version", HostedImageVersion: "existing-version", HostedImageKey: "cards/reused-hosted-image"}
+	require.NoError(t, api.db.Create(&linkedSource).Error)
 	body := readinessPNG(t, 90)
 	serveImages := func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -107,13 +110,14 @@ func TestCatalogAttemptSavesImageCoverageAndTransfers(t *testing.T) {
 				}
 			}
 		}
+		assert.Equal(t, int64(2), changes["Image repairs"], "upload and hosted-image relink each count once")
 		assert.Equal(t, int64(1), changes["Newly hosted images"])
 		assert.Equal(t, int64(2), changes["Download failures"])
 		assert.Equal(t, int64(2), changes["Upload failures"])
-		assert.Equal(t, int64(2), snapshots["Cards with a hosted image"])
+		assert.Equal(t, int64(3), snapshots["Cards with a hosted image"])
 		assert.Equal(t, int64(4), snapshots["Cards without a hosted image"])
-		assert.Equal(t, int64(1), snapshots["Cards using fallback"])
-		assert.Equal(t, int64(2), snapshots["Valid Source images"])
+		assert.Equal(t, int64(2), snapshots["Cards using fallback"])
+		assert.Equal(t, int64(3), snapshots["Valid Source images"])
 		assert.Equal(t, int64(1), snapshots["Missing Source images"])
 		assert.Equal(t, int64(1), snapshots["Invalid Source images"])
 		assert.Equal(t, entity.CatalogIngest, reports[0].Origin)

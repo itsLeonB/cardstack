@@ -1,3 +1,5 @@
+import { toast } from "sonner"
+import type { CatalogRunView } from "@/generated/models/catalogRunView"
 import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, createFileRoute } from "@tanstack/react-router"
@@ -45,12 +47,27 @@ const steps = new Map([
   ["collect-embeddings", "Collect known embedding jobs"],
 ])
 
+function isWatchingAttempt(
+  view: CatalogRunView | undefined,
+  attemptNumber: number | undefined
+) {
+  return Boolean(
+    view?.active &&
+    view.selected?.id === view.active.id &&
+    !view.selected.attempt?.finishedAt &&
+    (!attemptNumber || attemptNumber === view.selected.attemptNumber)
+  )
+}
+
 function CatalogWorkflowPage() {
   const { run, attempt: attemptNumber } = Route.useSearch()
   const navigate = Route.useNavigate()
   const client = useQueryClient()
   const [error, setError] = useState<string | null>(null)
-  const [workerMessage, setWorkerMessage] = useState<string | null>(null)
+  const [workerMessage, setWorkerMessage] = useState<{
+    attemptID: string | undefined
+    message: string
+  } | null>(null)
   const [visible, setVisible] = useState(
     () => import.meta.env.SSR || document.visibilityState === "visible"
   )
@@ -65,11 +82,7 @@ function CatalogWorkflowPage() {
           return !poll.state.error &&
             response?.status === 200 &&
             visible &&
-            response.data.data.active &&
-            response.data.data.selected?.id === response.data.data.active.id &&
-            !response.data.data.selected.attempt?.finishedAt &&
-            (!attemptNumber ||
-              attemptNumber === response.data.data.selected.attemptNumber)
+            isWatchingAttempt(response.data.data, attemptNumber)
             ? 5000
             : false
         },
@@ -80,12 +93,7 @@ function CatalogWorkflowPage() {
   const selected = view?.selected
   const attempt = selected?.attempt
   const [now, setNow] = useState(Date.now)
-  const watching = Boolean(
-    view?.active &&
-    selected?.id === view.active.id &&
-    !attempt?.finishedAt &&
-    (!attemptNumber || attemptNumber === selected?.attemptNumber)
-  )
+  const watching = isWatchingAttempt(view, attemptNumber)
   const { refetch } = query
   useEffect(() => {
     const onVisibility = () => {
@@ -103,30 +111,34 @@ function CatalogWorkflowPage() {
     mutation: {
       retry: false,
       onMutate: () => {
-        setError(null)
         setWorkerMessage(null)
+        return { attemptID: attempt?.id }
       },
-      onSuccess: async (response) => {
+      onSuccess: async (response, _variables, context) => {
         if (response.status !== 200) {
-          setError(response.data.detail ?? "Could not check worker status.")
+          toast.error(response.data.detail ?? "Could not check worker status.")
           return
         }
         const status = response.data.data.status
-        setWorkerMessage(
-          status === "interrupted"
-            ? "Worker stopped. Restart still checks saved checkpoints and provider jobs."
-            : status === "running"
-              ? "A catalog worker still owns execution. Slow work does not mean it stopped."
-              : "Worker status is not confirmed. Read the saved report before any Restart."
-        )
+        setWorkerMessage({
+          attemptID: context?.attemptID,
+          message:
+            status === "interrupted"
+              ? "Worker stopped. Restart still checks saved checkpoints and provider jobs."
+              : status === "running"
+                ? "A catalog worker still owns execution. Slow work does not mean it stopped."
+                : "Worker status is not confirmed. Read the saved report before any Restart.",
+        })
         await client.invalidateQueries({ queryKey: getGetCatalogRunQueryKey() })
       },
       onError: () =>
-        setError(
+        toast.error(
           "Could not check worker status. No interruption was confirmed."
         ),
     },
   })
+  const workerPending =
+    checkWorker.isPending && checkWorker.context?.attemptID === attempt?.id
   const staleHeartbeat =
     watching &&
     now -
@@ -356,16 +368,16 @@ function CatalogWorkflowPage() {
                   </p>
                   <Button
                     variant="outline"
-                    disabled={checkWorker.isPending}
+                    disabled={workerPending}
                     onClick={() => checkWorker.mutate({ id: selected.id })}
                   >
-                    {checkWorker.isPending
-                      ? "Checking worker…"
-                      : "Check worker status"}
+                    {workerPending ? "Checking worker…" : "Check worker status"}
                   </Button>
                 </div>
               )}
-              {workerMessage && <p role="status">{workerMessage}</p>}
+              {workerMessage?.attemptID === attempt.id && (
+                <p role="status">{workerMessage.message}</p>
+              )}
               <p>
                 Started:{" "}
                 <time dateTime={attempt.startedAt}>

@@ -30,14 +30,7 @@ func RecordCatalogMediaCount(ctx context.Context, step, operation string, count 
 	}
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	operations := report.reports[step]
-	i := slices.IndexFunc(operations, func(item entity.CatalogOperationReport) bool { return item.Name == operation })
-	if i < 0 {
-		operations = append(operations, entity.CatalogOperationReport{Name: operation, Origin: report.origin})
-		i = len(operations) - 1
-	}
-	operationReport := &operations[i]
-	operationReport.RecordedAt = time.Now().UTC()
+	operationReport := report.operation(step, operation)
 	j := slices.IndexFunc(operationReport.Counts, func(item entity.CatalogReportCount) bool { return item.Name == count.Name })
 	if j < 0 {
 		operationReport.Counts = append(operationReport.Counts, count)
@@ -46,7 +39,19 @@ func RecordCatalogMediaCount(ctx context.Context, step, operation string, count 
 	} else if count.Value != nil && operationReport.Counts[j].Value != nil {
 		operationReport.Counts[j].Value = new(*operationReport.Counts[j].Value + *count.Value)
 	}
-	report.reports[step] = operations
+}
+
+// operation requires the caller to hold mu while updating the returned counts.
+func (r *CatalogMediaReport) operation(step, name string) *entity.CatalogOperationReport {
+	operations := r.reports[step]
+	i := slices.IndexFunc(operations, func(item entity.CatalogOperationReport) bool { return item.Name == name })
+	if i < 0 {
+		operations = append(operations, entity.CatalogOperationReport{Name: name, Origin: r.origin})
+		i = len(operations) - 1
+		r.reports[step] = operations
+	}
+	operations[i].RecordedAt = time.Now().UTC()
+	return &operations[i]
 }
 
 func (r *CatalogMediaReport) Reports() map[string][]entity.CatalogOperationReport {

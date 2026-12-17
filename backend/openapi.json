@@ -1892,6 +1892,9 @@
             },
             "type": "array"
           },
+          "failureCode": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },

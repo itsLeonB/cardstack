@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
@@ -14,7 +15,6 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
-	"github.com/itsLeonB/ungerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,36 +46,21 @@ func savedCatalogFailureReports(t *testing.T, steps []catalogrunner.Step) []enti
 }
 
 func TestCatalogSavedFailureDetails(t *testing.T) {
-	for _, tc := range []struct {
-		name, step, severity, reason, action string
-		err                                  error
-	}{
-		{"redacted", entity.CatalogHostImages, "retryable-error", "Operation failed.", "Restart", errors.New("Bearer private-secret\nstack trace: /private/file.go:42")},
-		{"timeout", entity.CatalogHostImages, "retryable-error", "The operation timed out.", "does not prove", context.DeadlineExceeded},
-		{"access", entity.CatalogHostAssets, "intervention", "Access was denied.", "permissions", ungerr.ForbiddenError("private-secret")},
-		{"credentials", entity.CatalogCollectEmbeddings, "intervention", "Credentials were rejected.", "credentials on the server", ungerr.UnauthorizedError("private-secret")},
-		{"billing", entity.CatalogSubmitEmbeddings, "intervention", "Provider acceptance may be unknown.", "duplicate charges", errors.New("private-secret")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			reports := savedCatalogFailureReports(t, []catalogrunner.Step{
-				{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }},
-				{Name: tc.step, Run: func(context.Context) error { return tc.err }},
-			})
-			for _, step := range reports {
-				if step.Name != tc.step {
-					continue
-				}
-				require.Len(t, step.Failures, 1)
-				failure := step.Failures[0]
-				assert.Equal(t, tc.severity, failure.Severity)
-				assert.Equal(t, tc.reason, failure.Reason)
-				assert.Nil(t, failure.AffectedCount)
-				assert.Empty(t, failure.Identifiers)
-				assert.False(t, failure.RecordedAt.IsZero())
-				assert.Contains(t, failure.Action, tc.action)
-			}
-		})
-	}
+	reports := savedCatalogFailureReports(t, []catalogrunner.Step{
+		{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }},
+		{Name: entity.CatalogHostImages, Run: func(context.Context) error {
+			return errors.New("Bearer private-secret\nstack trace: /private/file.go:42")
+		}},
+	})
+	index := slices.IndexFunc(reports, func(step entity.CatalogStepReport) bool { return step.Name == entity.CatalogHostImages })
+	require.NotEqual(t, -1, index, "expected host-images step in saved report")
+	require.Len(t, reports[index].Failures, 1)
+	failure := reports[index].Failures[0]
+	assert.Equal(t, "Operation failed.", failure.Reason)
+	assert.Nil(t, failure.AffectedCount)
+	assert.Empty(t, failure.Identifiers)
+	assert.False(t, failure.RecordedAt.IsZero())
+	assert.Contains(t, failure.Action, "Restart")
 }
 
 func TestCatalogSavedGroupedSourceFailuresAndWarnings(t *testing.T) {

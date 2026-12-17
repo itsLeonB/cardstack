@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -130,6 +131,9 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 				assert.Equal(t, tc.unsaved, counts["Accepted provider jobs not saved"])
 				assert.Equal(t, tc.unsaved, counts["Confirmed new provider jobs"])
 				assert.Equal(t, int64(1), counts["Prepared input images"])
+				require.Len(t, report.Failures, 1)
+				assert.Equal(t, report.Failures[0].Reason+" "+report.Failures[0].Action, report.Error)
+				assert.Equal(t, tc.unknown > 0 || tc.unsaved > 0, strings.Contains(report.Failures[0].Action, "duplicate charges"))
 				assert.NotContains(t, report.Error, "private")
 				if tc.unsaved > 0 {
 					assert.Contains(t, report.Error, "job ID could not be saved")
