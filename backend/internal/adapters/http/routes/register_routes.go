@@ -137,16 +137,18 @@ func markBinderNullable(api huma.API) error {
 
 // Huma does not make an object $ref nullable when its Go pointer is nil.
 func markCatalogRunNullable(api huma.API) error {
-	view, ok := api.OpenAPI().Components.Schemas.Map()["CatalogRunView"]
-	if !ok {
-		return ungerr.Unknown("CatalogRunView schema is not registered")
-	}
-	for _, name := range []string{"active", "selected"} {
-		field, ok := view.Properties[name]
+	for schemaName, names := range map[string][]string{"CatalogRunView": {"active", "selected"}, "CatalogRun": {"attempt"}, "CatalogStepReport": {"outcomes"}} {
+		schema, ok := api.OpenAPI().Components.Schemas.Map()[schemaName]
 		if !ok {
-			return ungerr.Unknown("CatalogRunView property is not registered")
+			return ungerr.Unknown("Catalog report schema is not registered")
 		}
-		view.Properties[name] = &huma.Schema{OneOf: []*huma.Schema{{Ref: field.Ref}, {Type: "null"}}}
+		for _, name := range names {
+			field, ok := schema.Properties[name]
+			if !ok {
+				return ungerr.Unknown("Catalog report property is not registered")
+			}
+			schema.Properties[name] = &huma.Schema{OneOf: []*huma.Schema{{Ref: field.Ref}, {Type: "null"}}}
+		}
 	}
 	return nil
 }

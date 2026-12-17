@@ -16,13 +16,15 @@ type CatalogRunDispatch struct {
 }
 
 type CatalogRun struct {
-	Outcomes  entity.CatalogIngestionOutcomes `json:"outcomes"`
-	ID        uuid.UUID                       `json:"id"`
-	State     string                          `json:"state"`
-	Step      string                          `json:"step"`
-	Error     string                          `json:"error"`
-	CreatedAt time.Time                       `json:"createdAt"`
-	UpdatedAt time.Time                       `json:"updatedAt"`
+	AttemptNumber int                             `json:"attemptNumber"`
+	Attempt       *CatalogAttempt                 `json:"attempt"`
+	Outcomes      entity.CatalogIngestionOutcomes `json:"outcomes"`
+	ID            uuid.UUID                       `json:"id"`
+	State         string                          `json:"state"`
+	Step          string                          `json:"step"`
+	Error         string                          `json:"error"`
+	CreatedAt     time.Time                       `json:"createdAt"`
+	UpdatedAt     time.Time                       `json:"updatedAt"`
 }
 
 type CatalogRunAdmission struct {
@@ -33,4 +35,17 @@ type CatalogRunAdmission struct {
 type CatalogRunView struct {
 	Active   *CatalogRun `json:"active"`
 	Selected *CatalogRun `json:"selected"`
+}
+
+// CatalogAttempt contains only safe evidence recorded during this execution.
+type CatalogAttempt struct {
+	ID         uuid.UUID                  `json:"id"`
+	Number     int                        `json:"number"`
+	Version    int                        `json:"version"`
+	Complete   bool                       `json:"complete"`
+	Status     string                     `json:"status"`
+	StartedAt  time.Time                  `json:"startedAt"`
+	UpdatedAt  time.Time                  `json:"updatedAt"`
+	FinishedAt *time.Time                 `json:"finishedAt"`
+	Steps      []entity.CatalogStepReport `json:"steps" nullable:"false"`
 }

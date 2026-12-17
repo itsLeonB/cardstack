@@ -24,6 +24,8 @@ vi.mock("@clerk/react", () =>
 
 const runID = "00000000-0000-4000-8000-000000000001"
 const run = {
+  attempt: null,
+  attemptNumber: 0,
   id: runID,
   state: "active",
   step: "host-images",
@@ -99,6 +101,85 @@ function renderAdminAt(path: string) {
   render(<RouterProvider router={router} />)
   return router
 }
+
+it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      attemptNumber: 2,
+      attempt: {
+        id: "00000000-0000-4000-8000-000000000002",
+        number: 2,
+        version: 1,
+        complete: true,
+        status: "partially-failed",
+        startedAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:01:00Z",
+        finishedAt: "2026-01-01T00:01:00Z",
+        steps: [
+          {
+            name: "ingest-asia",
+            operation: "ingest-asia",
+            status: "completed",
+            startedAt: "2026-01-01T00:00:00Z",
+            finishedAt: "2026-01-01T00:00:20Z",
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+          },
+          {
+            name: "host-images",
+            operation: "host-images",
+            status: "failed",
+            startedAt: "2026-01-01T00:00:20Z",
+            finishedAt: "2026-01-01T00:01:00Z",
+            error: "Upload failed; completed writes were kept.",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+          },
+          ...["host-assets", "submit-embeddings", "collect-embeddings"].map(
+            (name) => ({
+              name,
+              operation: name,
+              status: "not-started" as const,
+              startedAt: null,
+              finishedAt: null,
+              error: "",
+              affectedCount: null,
+              unit: "operations",
+              outcomes: null,
+            })
+          ),
+        ],
+      },
+    },
+  }
+  for (let load = 0; load < 2; load++) {
+    renderAdminAt("/catalog-workflow?run=" + runID)
+    expect(
+      await screen.findByRole("heading", { name: "Attempt 2" })
+    ).toBeTruthy()
+    const failed = screen
+      .getByText("Check and host Card images · failed")
+      .closest("details")
+    expect(failed?.open).toBe(true)
+    expect(
+      screen
+        .getByText("Repair and discover Cards · completed")
+        .closest("details")?.open
+    ).toBe(false)
+    expect(screen.getByText("Technical details").closest("details")?.open).toBe(
+      false
+    )
+    expect(screen.getByText("Affected operations: Unknown")).toBeTruthy()
+    expect(screen.getByText("Elapsed: 60 seconds")).toBeTruthy()
+    cleanup()
+  }
+})
 
 it("shows unavailable source counts without hiding an available hosted Card count", async () => {
   current = {

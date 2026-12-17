@@ -25,9 +25,10 @@ type CatalogIngestionOutcomes struct {
 // CatalogRun keeps the next operation, its last safe failure and ingestion outcomes.
 type CatalogRun struct {
 	crud.BaseEntity
-	State      string
-	Step       string
-	SafeError  string
-	Outcomes   CatalogIngestionOutcomes `gorm:"embedded;embeddedPrefix:ingestion_"`
-	DispatchID uuid.UUID
+	State         string
+	Step          string
+	SafeError     string
+	Outcomes      CatalogIngestionOutcomes `gorm:"embedded;embeddedPrefix:ingestion_"`
+	DispatchID    uuid.UUID
+	AttemptNumber int
 }

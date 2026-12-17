@@ -164,6 +164,11 @@ func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) 
 	}
 	if !selected.IsZero() {
 		snapshot := mapper.ToCatalogRun(selected)
+		attempt, reportErr := s.runs.FindAttempt(ctx, selected.DispatchID)
+		if reportErr != nil {
+			return out, reportErr
+		}
+		snapshot.Attempt = mapper.ToCatalogAttempt(attempt)
 		out.Selected = &snapshot
 	}
 	return out, nil

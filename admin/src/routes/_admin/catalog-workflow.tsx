@@ -56,6 +56,7 @@ function CatalogWorkflowPage() {
   })
   const view = query.data?.status === 200 ? query.data.data.data : undefined
   const selected = view?.selected
+  const attempt = selected?.attempt
   const sourceCountsAvailable =
     selected?.outcomes.sourceCountsAvailable ??
     (!selected?.outcomes.version ||
@@ -136,13 +137,22 @@ function CatalogWorkflowPage() {
         </div>
       ) : selected ? (
         <section aria-label="Run progress" className="flex flex-col gap-4">
-          <Link
-            to="/catalog-workflow"
-            search={{ run: selected.id }}
-            className="break-all text-foreground underline"
-          >
-            Run {selected.id}
-          </Link>
+          <details className="rounded-lg border p-4">
+            <summary className="cursor-pointer">Technical details</summary>
+            <Link
+              to="/catalog-workflow"
+              search={{ run: selected.id }}
+              className="break-all text-foreground underline"
+            >
+              Run {selected.id}
+            </Link>
+            <p>Checkpoint: {selected.step}</p>
+            {attempt && (
+              <p className="break-all">
+                Attempt ID: {attempt.id} · Report version: {attempt.version}
+              </p>
+            )}
+          </details>
           <p role="status">
             {selected.state.replaceAll("-", " ")}
             {selected.state === "success" &&
@@ -155,63 +165,204 @@ function CatalogWorkflowPage() {
             · {steps.get(selected.step) ?? selected.step}
           </p>
           {selected.error && <p role="alert">{selected.error}</p>}
-          <section
-            aria-label="Ingestion outcomes"
-            className="flex flex-col gap-2"
-          >
-            <h2>Latest ingestion attempt</h2>
-            {selected.outcomes.version ||
-            selected.outcomes.cardsWithoutHostedImage !== undefined ? (
-              <>
-                <p>
-                  Cards without a usable hosted image:{" "}
-                  {selected.outcomes.cardsWithoutHostedImage ??
-                    "Unavailable for this attempt"}
-                </p>
-                <p>
-                  Source records with missing images:{" "}
-                  {sourceCountsAvailable
-                    ? selected.outcomes.missingSourceImages
-                    : "Unavailable for this attempt"}
-                </p>
-                <p>
-                  Source records with invalid images:{" "}
-                  {sourceCountsAvailable
-                    ? selected.outcomes.invalidSourceImages
-                    : "Unavailable for this attempt"}
-                </p>
-              </>
-            ) : (
+          {attempt ? (
+            <section
+              aria-label="Attempt report"
+              className="flex flex-col gap-4"
+            >
+              <h2>Attempt {attempt.number}</h2>
+              <p>Status: {attempt.status.replaceAll("-", " ")}</p>
               <p>
-                Legacy image-gap count: {selected.outcomes.missingImages}. This
-                saved run mixed source records and Cards; its Card count is not
-                available.
+                Started:{" "}
+                <time dateTime={attempt.startedAt}>
+                  {new Date(attempt.startedAt).toLocaleString()}
+                </time>
               </p>
-            )}
-            <p>
-              Hosting only:{" "}
-              {sourceCountsAvailable
-                ? selected.outcomes.hostingOnly
-                : "Unavailable for this attempt"}
+              <p>
+                Finished:{" "}
+                {attempt.finishedAt ? (
+                  <time dateTime={attempt.finishedAt}>
+                    {new Date(attempt.finishedAt).toLocaleString()}
+                  </time>
+                ) : (
+                  "Not finished"
+                )}
+              </p>
+              <p>
+                Elapsed:{" "}
+                {Math.max(
+                  0,
+                  Math.floor(
+                    (Date.parse(attempt.finishedAt ?? attempt.updatedAt) -
+                      Date.parse(attempt.startedAt)) /
+                      1000
+                  )
+                )}{" "}
+                seconds
+              </p>
+              {!attempt.complete && (
+                <p role="status">
+                  Reporting incomplete. Catalog work may have continued beyond
+                  this report. Checkpoints and provider jobs, not report totals,
+                  control Restart.
+                </p>
+              )}
+              <p>
+                Counts below describe this attempt only. Unknown does not mean
+                zero. Steps not started here may retain work from an earlier
+                checkpoint.
+              </p>
+              {attempt.steps.map((step) => (
+                <details
+                  key={attempt.id + step.name + step.status}
+                  open={[
+                    "running",
+                    "waiting-for-provider",
+                    "failed",
+                    "partially-failed",
+                    "blocked",
+                    "interrupted",
+                  ].includes(step.status)}
+                  className="rounded-lg border p-4"
+                >
+                  <summary className="cursor-pointer font-medium">
+                    {steps.get(step.name) ?? step.name} ·{" "}
+                    {step.status.replaceAll("-", " ")}
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-2">
+                    <p>Operation: {step.operation}</p>
+                    <p>
+                      Started:{" "}
+                      {step.startedAt ? (
+                        <time dateTime={step.startedAt}>
+                          {new Date(step.startedAt).toLocaleString()}
+                        </time>
+                      ) : (
+                        "Not started"
+                      )}
+                    </p>
+                    <p>
+                      Finished:{" "}
+                      {step.finishedAt ? (
+                        <time dateTime={step.finishedAt}>
+                          {new Date(step.finishedAt).toLocaleString()}
+                        </time>
+                      ) : (
+                        "Not finished"
+                      )}
+                    </p>
+                    {step.startedAt && (
+                      <p>
+                        Step elapsed:{" "}
+                        {Math.max(
+                          0,
+                          Math.floor(
+                            (Date.parse(step.finishedAt ?? attempt.updatedAt) -
+                              Date.parse(step.startedAt)) /
+                              1000
+                          )
+                        )}{" "}
+                        seconds
+                      </p>
+                    )}
+                    {step.error && <p role="alert">{step.error}</p>}
+                    {step.error && (
+                      <p>
+                        Affected {step.unit}: {step.affectedCount ?? "Unknown"}
+                      </p>
+                    )}
+                    {step.outcomes && (
+                      <>
+                        <p>New Cards: {step.outcomes.newCards}</p>
+                        <p>
+                          Metadata takeovers: {step.outcomes.metadataTakeovers}
+                        </p>
+                        <p>Image repairs: {step.outcomes.imageRepairs}</p>
+                        <p>Pending reviews: {step.outcomes.pendingReview}</p>
+                        <p>
+                          Retryable error groups:{" "}
+                          {step.outcomes.retryableErrors}
+                        </p>
+                        <p>
+                          Cards without a hosted image:{" "}
+                          {step.outcomes.cardsWithoutHostedImage ?? "Unknown"}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </details>
+              ))}
+            </section>
+          ) : selected.attemptNumber > 0 ? (
+            <p role="alert">
+              Reporting incomplete. The attempt report is unavailable; do not
+              infer outcomes from old totals.
             </p>
-            <p>Retryable error groups: {selected.outcomes.retryableErrors}</p>
-            <p>Image repairs: {selected.outcomes.imageRepairs}</p>
-            <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
-            <p>New Cards: {selected.outcomes.newCards}</p>
-            <p>Skipped source records: {selected.outcomes.skipped}</p>
-            <p>Pending review: {selected.outcomes.pendingReview}</p>
+          ) : (
             <p>
-              Image repairs do not change metadata ownership or publish
-              Expansion Sets. Missing images remain unfinished. Error groups
-              count failed source, image, or embedding operations; they are not
-              a count of failed Cards.
+              Legacy run: no attempt history was recorded. Saved totals below
+              are legacy, not evidence of individual attempts.
             </p>
-            <p>
-              A source-image gap does not mean a Card lacks a hosted image. A
-              working image from either source keeps the Card out of the
-              missing-Card count.
-            </p>
-          </section>
+          )}
+          {!attempt && (
+            <section
+              aria-label="Ingestion outcomes"
+              className="flex flex-col gap-2"
+            >
+              <h2>Latest ingestion attempt</h2>
+              {selected.outcomes.version ||
+              selected.outcomes.cardsWithoutHostedImage !== undefined ? (
+                <>
+                  <p>
+                    Cards without a usable hosted image:{" "}
+                    {selected.outcomes.cardsWithoutHostedImage ??
+                      "Unavailable for this attempt"}
+                  </p>
+                  <p>
+                    Source records with missing images:{" "}
+                    {sourceCountsAvailable
+                      ? selected.outcomes.missingSourceImages
+                      : "Unavailable for this attempt"}
+                  </p>
+                  <p>
+                    Source records with invalid images:{" "}
+                    {sourceCountsAvailable
+                      ? selected.outcomes.invalidSourceImages
+                      : "Unavailable for this attempt"}
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Legacy image-gap count: {selected.outcomes.missingImages}.
+                  This saved run mixed source records and Cards; its Card count
+                  is not available.
+                </p>
+              )}
+              <p>
+                Hosting only:{" "}
+                {sourceCountsAvailable
+                  ? selected.outcomes.hostingOnly
+                  : "Unavailable for this attempt"}
+              </p>
+              <p>Retryable error groups: {selected.outcomes.retryableErrors}</p>
+              <p>Image repairs: {selected.outcomes.imageRepairs}</p>
+              <p>Metadata takeovers: {selected.outcomes.metadataTakeovers}</p>
+              <p>New Cards: {selected.outcomes.newCards}</p>
+              <p>Skipped source records: {selected.outcomes.skipped}</p>
+              <p>Pending review: {selected.outcomes.pendingReview}</p>
+              <p>
+                Image repairs do not change metadata ownership or publish
+                Expansion Sets. Missing images remain unfinished. Error groups
+                count failed source, image, or embedding operations; they are
+                not a count of failed Cards.
+              </p>
+              <p>
+                A source-image gap does not mean a Card lacks a hosted image. A
+                working image from either source keeps the Card out of the
+                missing-Card count.
+              </p>
+            </section>
+          )}
           {selected.state !== "success" && (
             <>
               <p>
