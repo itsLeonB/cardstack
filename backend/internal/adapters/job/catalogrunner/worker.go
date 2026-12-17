@@ -162,7 +162,10 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		}
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
 		lastProgress := time.Time{}
+		var progressMu sync.Mutex
 		stepCtx := catalogprogress.WithReporter(ctx, func(update catalogprogress.Update) {
+			progressMu.Lock()
+			defer progressMu.Unlock()
 			changedOperation := report.Operation != update.Operation
 			report.Operation, report.Processed, report.Total, report.Unit = update.Operation, &update.Processed, update.Total, update.Unit
 			if changedOperation || time.Since(lastProgress) >= time.Second || (update.Total != nil && update.Processed == *update.Total) {
