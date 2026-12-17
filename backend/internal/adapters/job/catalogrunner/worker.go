@@ -2,9 +2,10 @@ package catalogrunner
 
 import (
 	"context"
-
 	"crypto/subtle"
+	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	crud "github.com/itsLeonB/go-crud"
+	"github.com/itsLeonB/ungerr"
 )
 
 // Step uses the same operations as the manual commands, without item-progress tables.
@@ -23,6 +25,7 @@ type Step struct {
 	// ResumeFrom accepts a saved checkpoint from before steps were combined.
 	ResumeFrom string
 	Run        func(context.Context) error
+	RunReport  func(context.Context) ([]entity.CatalogOperationReport, error)
 	Ingest     func(context.Context) (entity.CatalogIngestionOutcomes, error)
 }
 
@@ -119,9 +122,32 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
+	attempt := entity.NewCatalogAttempt(run)
+	attempt.Status = "running"
+	defer func() {
+		now := time.Now().UTC()
+		if attempt.Status == "running" {
+			attempt.Status = "interrupted"
+		}
+		attempt.FinishedAt = &now
+		attempt.Complete = true
+		w.saveReport(ctx, attempt)
+		if run.State != "active" {
+			w.save(ctx, run)
+		}
+	}()
 	failedStep := ""
 	for i := start; i < len(w.steps); i++ {
 		step := w.steps[i]
+		reportIndex := slices.IndexFunc(attempt.Steps, func(report entity.CatalogStepReport) bool { return report.Name == step.Name })
+		if reportIndex < 0 {
+			attempt.Steps = append(attempt.Steps, entity.CatalogStepReport{Name: step.Name, Operation: step.Name, Unit: "operations"})
+			reportIndex = len(attempt.Steps) - 1
+		}
+		report := &attempt.Steps[reportIndex]
+		now := time.Now().UTC()
+		report.Status, report.StartedAt = "running", &now
+		w.saveReport(ctx, attempt)
 		if failedStep == "" {
 			run.Step = step.Name
 		}
@@ -130,6 +156,15 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		if err == nil {
 			if step.Ingest != nil {
 				run.Outcomes, err = step.Ingest(ctx)
+				outcomes := run.Outcomes
+				outcomes.ImageRepairs = 0
+				report.Outcomes = &outcomes
+				if run.Outcomes.ImageRepairs > 0 {
+					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
+					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
+				}
+			} else if step.RunReport != nil {
+				report.Evidence, err = step.RunReport(ctx)
 			} else {
 				err = step.Run(ctx)
 			}
@@ -137,7 +172,20 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		if err == nil {
 			err = ctx.Err()
 		}
+		finished := time.Now().UTC()
+		report.FinishedAt = &finished
+		report.Status = "completed"
+		if err == nil && report.Outcomes != nil && (report.Outcomes.PendingReview > 0 || report.Outcomes.MissingSourceImages > 0 || report.Outcomes.InvalidSourceImages > 0 || (report.Outcomes.CardsWithoutHostedImage != nil && *report.Outcomes.CardsWithoutHostedImage > 0)) {
+			report.Status = "completed-with-warnings"
+		}
 		if err != nil {
+			report.Status = "failed"
+			if apperr.IsCatalogPartial(err) {
+				report.Status = "partially-failed"
+			}
+			if ctx.Err() != nil {
+				report.Status = "interrupted"
+			}
 			if step.Ingest == nil && apperr.IsCatalogPartial(err) {
 				run.Outcomes.RetryableErrors++
 			}
@@ -146,35 +194,37 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 				failedStep = step.Name
 			}
 			run.Step = failedStep
+			if step.Name == entity.CatalogSubmitEmbeddings {
+				report.Error = "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
+			} else if apperr.IsCatalogPartial(err) {
+				report.Error = "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
+			} else {
+				report.Error = "Step failed or stopped. Check worker logs, then Restart this step."
+			}
 			if run.SafeError != "" {
 				run.SafeError += " "
 			}
-			if step.Name == "submit-embeddings" {
-				run.SafeError += "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
-			} else if apperr.IsCatalogPartial(err) {
-				run.SafeError += "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
-			} else {
-				run.SafeError += "Step failed or stopped. Check worker logs, then Restart this step."
-			}
+			run.SafeError += report.Error
 			if ctx.Err() != nil || !apperr.IsCatalogPartial(err) {
 				run.State = "failed"
-				w.save(ctx, run)
+				attempt.Status = report.Status
 				return
 			}
-		} else {
-			if failedStep == "" && i+1 < len(w.steps) {
-				run.Step = w.steps[i+1].Name
-			}
+		} else if failedStep == "" && i+1 < len(w.steps) {
+			run.Step = w.steps[i+1].Name
 		}
 		if !w.save(ctx, run) {
 			return
 		}
+		w.saveReport(ctx, attempt)
 	}
-	run.State = "success"
+	run.State, attempt.Status = "success", "completed"
+	if slices.ContainsFunc(attempt.Steps, func(report entity.CatalogStepReport) bool { return report.Status == "completed-with-warnings" }) {
+		attempt.Status = "completed-with-warnings"
+	}
 	if failedStep != "" {
-		run.State, run.Step = "failed", failedStep
+		run.State, run.Step, attempt.Status = "failed", failedStep, "partially-failed"
 	}
-	w.save(ctx, run)
 }
 
 func (w *Worker) save(ctx context.Context, run entity.CatalogRun) bool {
@@ -185,6 +235,25 @@ func (w *Worker) save(ctx context.Context, run entity.CatalogRun) bool {
 		return false
 	}
 	return true
+}
+
+// Retry evidence writes only: never repeat catalog or provider operations.
+func (w *Worker) saveReport(ctx context.Context, attempt entity.CatalogAttempt) {
+	for retry := range 3 {
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		err := w.runs.SaveAttempt(saveCtx, attempt)
+		cancel()
+		if err == nil {
+			return
+		}
+		logger.Errorf("catalog attempt %s: report write failed: %v", attempt.ID, err)
+		if app, ok := errors.AsType[ungerr.AppError](err); ok && app.HttpStatus() == http.StatusConflict {
+			return
+		}
+		if retry < 2 {
+			time.Sleep(time.Duration(retry+1) * 100 * time.Millisecond)
+		}
+	}
 }
 
 // Wait runs after HTTP shutdown, so admission cannot race WaitGroup.Wait.

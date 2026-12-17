@@ -6,5 +6,16 @@ import (
 )
 
 func ToCatalogRun(run entity.CatalogRun) dto.CatalogRun {
-	return dto.CatalogRun{ID: run.ID, State: run.State, Step: run.Step, Error: run.SafeError, Outcomes: run.Outcomes, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}
+	return dto.CatalogRun{AttemptNumber: run.AttemptNumber, ID: run.ID, State: run.State, Step: run.Step, Error: run.SafeError, Outcomes: run.Outcomes, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}
+}
+
+func ToCatalogAttempt(attempt entity.CatalogAttempt) *dto.CatalogAttempt {
+	if attempt.IsZero() {
+		return nil
+	}
+	return &dto.CatalogAttempt{ID: attempt.ID, Number: attempt.Number, Version: attempt.Version, Complete: attempt.Complete, Status: attempt.Status, StartedAt: attempt.StartedAt, UpdatedAt: attempt.UpdatedAt, FinishedAt: attempt.FinishedAt, Steps: attempt.Steps}
+}
+
+func ToCatalogAttemptSummary(attempt entity.CatalogAttempt) dto.CatalogAttemptSummary {
+	return dto.CatalogAttemptSummary{Number: attempt.Number, Status: attempt.Status, StartedAt: attempt.StartedAt, Complete: attempt.Complete}
 }

@@ -8,4 +8,8 @@
 
 export type GetCatalogRunParams = {
 run?: string;
+/**
+ * @minimum 1
+ */
+attempt?: number;
 };

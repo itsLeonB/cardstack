@@ -35,6 +35,11 @@ func TestCatalogBackgroundMigration_RoundTripWithoutWorkflowHistory(t *testing.T
 		require.NoError(t, tx.Raw(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'catalog_%_items'`).Scan(&historyTables).Error)
 		assert.Zero(t, historyTables, "the runner does not create per-item workflow tables")
 
+		reportSQL, err := Migrations.ReadFile("20261226000000_catalog_attempt_reports.sql")
+		require.NoError(t, err)
+		_, reportDown, found := strings.Cut(string(reportSQL), "-- +goose Down")
+		require.True(t, found)
+		require.NoError(t, tx.Exec(reportDown).Error)
 		require.NoError(t, tx.Exec(down).Error)
 		var removed bool
 		require.NoError(t, tx.Raw(`SELECT to_regclass('public.catalog_runs') IS NULL`).Scan(&removed).Error)

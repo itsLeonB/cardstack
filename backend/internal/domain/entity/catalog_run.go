@@ -6,8 +6,9 @@ import (
 )
 
 type CatalogIngestionOutcomes struct {
-	Version               int   `json:"version,omitempty"`
-	SourceCountsAvailable *bool `json:"sourceCountsAvailable,omitempty"`
+	Sources               []CatalogSourceReport `json:"sources,omitempty" gorm:"-"`
+	Version               int                   `json:"version,omitempty"`
+	SourceCountsAvailable *bool                 `json:"sourceCountsAvailable,omitempty"`
 	// MissingImages retains the mixed source-record/legacy-Card count from old runs.
 	MissingImages           int  `json:"missingImages"`
 	CardsWithoutHostedImage *int `json:"cardsWithoutHostedImage,omitempty"`
@@ -25,9 +26,10 @@ type CatalogIngestionOutcomes struct {
 // CatalogRun keeps the next operation, its last safe failure and ingestion outcomes.
 type CatalogRun struct {
 	crud.BaseEntity
-	State      string
-	Step       string
-	SafeError  string
-	Outcomes   CatalogIngestionOutcomes `gorm:"embedded;embeddedPrefix:ingestion_"`
-	DispatchID uuid.UUID
+	State         string
+	Step          string
+	SafeError     string
+	Outcomes      CatalogIngestionOutcomes `gorm:"embedded;embeddedPrefix:ingestion_"`
+	DispatchID    uuid.UUID
+	AttemptNumber int
 }

@@ -19,13 +19,17 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
+	"github.com/itsLeonB/ezutil/v2"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
@@ -37,6 +41,7 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 		{name: "working Collector fallback", workingImage: true},
 		{name: "missing Collector image"},
 		{name: "partial discovery keeps repairs", workingImage: true, failedDetail: true},
+		{name: "Collector outage leaves Asia creates unfinished", workingImage: true, mode: "collector-outage"},
 		{name: "storage failure recovers on same run", workingImage: true, mode: "storage"},
 		{name: "logo outage keeps later asset hosting", workingImage: true, mode: "logo-outage"},
 		{name: "cover outage keeps independent discovery", workingImage: true, mode: "cover-outage"},
@@ -204,6 +209,9 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				}
 
 				if strings.Contains(url, "/sets/1/fixture") {
+					if tc.mode == "collector-outage" {
+						return nil, errors.New("private Collector listing outage")
+					}
 					listing := collectorFixtureList(t, []string{"002/100"}, "v1")
 					if !tc.workingImage && tc.mode != "fallback" && tc.mode != "fallback-outage" {
 						listing = strings.ReplaceAll(listing, "https://static.tcgcollector.com/fixture/collector-image-v1", "")
@@ -245,6 +253,19 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				require.True(t, run.Admitted)
 				lastID = run.Run.ID
 				worker.Wait()
+				if tc.mode == "collector-outage" {
+					failed := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected
+					require.NotNil(t, failed.Attempt)
+					sources := failed.Attempt.Steps[0].Outcomes.Sources
+					require.Len(t, sources, 2)
+					assert.Equal(t, entity.SourcePokemonAsia, sources[0].Source)
+					assert.Equal(t, "blocked", sources[0].Status, "successful discovery cannot complete a Source with unsaved creates")
+					assert.Equal(t, "partially-failed", sources[1].Status)
+					var count int64
+					require.NoError(t, api.db.Model(&entity.Card{}).Where("expansion_set_id = ?", set.ID).Count(&count).Error)
+					assert.Equal(t, int64(1), count, "incomplete discovery must keep creates blocked")
+					return
+				}
 				if tc.failedDetail || tc.mode == "fallback-outage" || tc.mode == "storage" || tc.mode == "logo-outage" || tc.mode == "reused-outage" || tc.mode == "cover-outage" {
 					failed := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected
 					wantStep := "ingest-asia"
@@ -252,6 +273,18 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						wantStep = "host-images"
 					}
 					assert.Equal(t, wantStep, failed.Step)
+					if tc.failedDetail {
+						require.NotNil(t, failed.Attempt)
+						sources := failed.Attempt.Steps[0].Outcomes.Sources
+						require.Len(t, sources, 2)
+						assert.Equal(t, entity.SourcePokemonAsia, sources[0].Source)
+						assert.Equal(t, "partially-failed", sources[0].Status)
+						require.NotEmpty(t, sources[0].Failures)
+						assert.Equal(t, "discover-source", sources[0].Failures[0].Operation)
+						assert.NotContains(t, sources[0].Failures[0].Reason, "private")
+						assert.Equal(t, entity.SourceTCGCollector, sources[1].Source)
+						assert.Equal(t, "completed", sources[1].Status)
+					}
 					var hostedSeries int64
 					require.NoError(t, api.db.Model(&entity.Series{}).Where("image_key <> ?", "").Count(&hostedSeries).Error)
 					assert.Positive(t, hostedSeries, "production asset hosting must finish despite the earlier error")
@@ -462,6 +495,77 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 				if strings.Contains(request, "pageNo=") {
 					assert.Equal(t, 4, count, fmt.Sprintf("one shared listing pass per run: %s", request))
 				}
+			}
+		})
+	}
+}
+
+func TestCatalogSourceStatusTracksUnfinishedRecords(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		cancel       bool
+		failedRepair int
+		failedCreate bool
+		want         []string
+	}{
+		{name: "cancel after discovery", cancel: true, want: []string{"interrupted", "interrupted"}},
+		{name: "first repair fails", failedRepair: 1, want: []string{"partially-failed", "blocked"}},
+		{name: "finished Source survives later repair failure", failedRepair: 2, want: []string{"completed", "partially-failed"}},
+		{name: "deferred create fails", failedCreate: true, want: []string{"partially-failed", "blocked"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const secret = "source-progress-test"
+			var handler http.Handler
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+			defer server.Close()
+			api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+			c := api.seedAdminCatalog(t)
+			requests := []dto.IngestCardRequest{
+				{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "001", Name: "First Source Card", Category: "Pokémon"}, Observation: dto.CardSourceObservation{Source: entity.SourcePokemonAsia, UpstreamID: "source-first", Number: "001"}},
+				{Card: entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: "002", Name: "Second Source Card", Category: "Pokémon"}, Observation: dto.CardSourceObservation{Source: entity.SourceTCGCollector, UpstreamID: "source-second", Number: "002"}},
+			}
+			if tc.failedRepair == 2 {
+				card := seedCatalogCard(t, api, c, "001", "hosted-first")
+				require.NoError(t, api.db.Model(&card).Update("image_version", "v1").Error)
+				require.NoError(t, api.db.Create(&entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: "source-first", ExpansionSetID: c.set.ID, Number: "001", CardID: &card.ID, AcceptedExpansionSetID: &c.set.ID, AcceptedNumber: "001", ImageState: "hosted", ValidatedImageVersion: "v1", HostedImageVersion: "v1", HostedImageKey: card.ImageKey}).Error)
+			}
+			if tc.failedRepair > 0 {
+				requests[tc.failedRepair-1].Card.ExpansionSetID = uuid.New()
+			}
+			if tc.failedCreate {
+				require.NoError(t, api.db.Callback().Create().Before("gorm:create").Register("fail-deferred-card", func(db *gorm.DB) {
+					if db.Statement.Table == "cards" {
+						db.Error = errors.New("simulated Card insert failure")
+					}
+				}))
+				defer func() { require.NoError(t, api.db.Callback().Create().Remove("fail-deferred-card")) }()
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			sources := ezutil.MapSlice(requests, func(req dto.IngestCardRequest) service.CardDiscoverySource {
+				return service.CardDiscoverySource{Source: req.Observation.Source, Discover: func(ctx context.Context, writer service.CardIngestionService) error {
+					_, err := writer.Save(ctx, req)
+					if tc.cancel && req.Observation.Source == entity.SourceTCGCollector {
+						cancel()
+					}
+					return err
+				}}
+			})
+			cardRepo := repository.NewCardRepository(crud.NewRepository[entity.Card](api.db))
+			sourceRepo := repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db))
+			images := service.NewCatalogImageService(crud.NewTransactor(api.db), cardRepo, pokemonasia.NewIngester(api.db, api.store, 0), sourceRepo)
+			ingestion := service.NewCardIngestionRunService(resolutionIngester(api), sources, images)
+			worker := catalogrunner.NewWorker(ctx, repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: entity.CatalogIngest, Ingest: ingestion.RepairFirst}}, secret)
+			defer worker.Wait()
+			handler = worker.Handler()
+			admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+			worker.Wait()
+			saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.Attempt
+			require.NotNil(t, saved)
+			reports := saved.Steps[0].Outcomes.Sources
+			require.Len(t, reports, 2)
+			for i := range reports {
+				assert.Equal(t, tc.want[i], reports[i].Status, reports[i].Source)
 			}
 		})
 	}

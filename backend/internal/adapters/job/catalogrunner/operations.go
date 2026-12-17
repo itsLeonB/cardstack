@@ -37,34 +37,44 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 	images := service.NewCatalogImageService(crud.NewTransactor(db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), source, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)))
 	assets := service.NewCatalogAssetService(crud.NewTransactor(db), crud.NewRepository[entity.Series](db), crud.NewRepository[entity.ExpansionSet](db), service.NewAssetImageService(store, imagetool.Resize), source)
 	identity := service.NewCardIngestionService(crud.NewTransactor(db), crud.NewRepository[entity.ExpansionSet](db), repository.NewCardRepository(crud.NewRepository[entity.Card](db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), pokemonasia.NewCardImageReader(asiaRequestInterval), crud.NewRepository[entity.CardEmbedding](db), store, mapper.NewImageHost(config.Global.BaseURL))
-	ingestion := service.NewCardIngestionRunService(identity, []service.CardDiscoverySource{source, collector}, images)
-	return []Step{
-		{Name: "ingest-asia", ResumeFrom: "ingest-collector", Ingest: ingestion.RepairFirst},
-		{Name: "host-images", Run: func(ctx context.Context) error {
+	ingestion := service.NewCardIngestionRunService(identity, []service.CardDiscoverySource{{Source: entity.SourcePokemonAsia, Discover: source.Discover}, {Source: entity.SourceTCGCollector, Discover: collector.Discover}}, images)
+	steps := []Step{
+		{Name: entity.CatalogIngest, ResumeFrom: "ingest-collector", Ingest: ingestion.RepairFirst},
+		{Name: entity.CatalogHostImages, Run: func(ctx context.Context) error {
 			return errors.Join(source.HostSetLogos(ctx), images.Refresh(ctx))
 		}},
-		{Name: "host-assets", Run: assets.Host},
-		{Name: "submit-embeddings", Run: func(ctx context.Context) error {
+		{Name: entity.CatalogHostAssets, Run: assets.Host},
+	}
+	return append(steps, EmbeddingSteps(embeddings)...), nil
+}
+
+// EmbeddingSteps keeps execution and the returned provider evidence together.
+func EmbeddingSteps(embeddings service.EmbeddingService) []Step {
+	return []Step{
+		{Name: entity.CatalogSubmitEmbeddings, RunReport: func(ctx context.Context) ([]entity.CatalogOperationReport, error) {
 			summary, err := embeddings.SubmitCatalog(ctx, dto.SubmitCatalogRequest{})
+			evidence := []entity.CatalogOperationReport{mapper.ToCatalogSubmissionReport(summary, time.Now().UTC())}
 			if err != nil {
-				return err
+				return evidence, err
 			}
 			if summary.Failed > 0 {
-				return &apperr.CatalogPartialError{Err: ungerr.Unknown("Some embedding inputs could not be prepared")}
+				return evidence, &apperr.CatalogPartialError{Err: ungerr.Unknown("Some embedding inputs could not be prepared")}
 			}
-			return nil
+			return evidence, nil
 		}},
-		{Name: "collect-embeddings", Run: func(ctx context.Context) error {
+		{Name: entity.CatalogCollectEmbeddings, RunReport: func(ctx context.Context) ([]entity.CatalogOperationReport, error) {
+			var evidence []entity.CatalogOperationReport
 			for {
 				summary, err := embeddings.CollectBatches(ctx)
+				evidence = append(evidence, mapper.ToCatalogCollectionReport(summary, time.Now().UTC()))
 				if err != nil {
-					return err
+					return evidence, err
 				}
 				if summary.Failed > 0 || summary.FailedBatches > 0 {
-					return ungerr.Unknown("Embedding collection has failures; known jobs and successful vectors were kept")
+					return evidence, ungerr.Unknown("Embedding collection has failures; known jobs and successful vectors were kept")
 				}
 				if summary.Running == 0 {
-					return nil
+					return evidence, nil
 				}
 				logger.Info("embedding jobs are running; checking in 60 seconds")
 				wait := summary.CheckAfter
@@ -75,10 +85,10 @@ func Operations(ctx context.Context, db *gorm.DB, store objectstore.ObjectStore,
 				select {
 				case <-ctx.Done():
 					timer.Stop()
-					return ctx.Err()
+					return evidence, ctx.Err()
 				case <-timer.C:
 				}
 			}
 		}},
-	}, nil
+	}
 }
