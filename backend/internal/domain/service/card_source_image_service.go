@@ -52,6 +52,7 @@ func (s *cardImageService) refreshSources(ctx context.Context, req dto.CardSourc
 						state = imageErr.State
 					}
 					if state == "fetch-failed" {
+						recordImageTransfer(ctx, "Download failures")
 						failures = errors.Join(failures, &apperr.CatalogPartialError{Err: err})
 					}
 				}
@@ -79,6 +80,7 @@ func (s *cardImageService) refreshSources(ctx context.Context, req dto.CardSourc
 		}
 		if !hosted {
 			if err := s.host.StoreCardImage(ctx, image); err != nil {
+				recordImageTransfer(ctx, "Upload failures")
 				return out, errors.Join(failures, &apperr.CatalogPartialError{Err: err})
 			}
 		}
@@ -89,6 +91,9 @@ func (s *cardImageService) refreshSources(ctx context.Context, req dto.CardSourc
 		if !saved.Applied {
 			out.Warning = "Card or source changed during image work; the later edit was preserved."
 			return out, failures
+		}
+		if !hosted {
+			recordImageTransfer(ctx, "Newly hosted images")
 		}
 		out.State, out.Warning, out.ImageVersion, out.UpstreamVersion = "success", "Linked source image hosted.", image.Version, image.Version
 		if hosted && req.Card.ImageKey == image.Key && req.Card.ImageVersion == image.Version {
