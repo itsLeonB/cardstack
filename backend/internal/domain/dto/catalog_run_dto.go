@@ -12,6 +12,10 @@ type CatalogRunLookup struct {
 	Attempt int
 }
 
+type CatalogWorkerStatus struct {
+	Status string `json:"status"`
+}
+
 type CatalogAttemptLookup struct {
 	RunID  uuid.UUID
 	Number int
@@ -64,13 +68,14 @@ type CatalogAttemptSummary struct {
 
 // CatalogAttempt contains only safe evidence recorded during this execution.
 type CatalogAttempt struct {
-	ID         uuid.UUID                  `json:"id"`
-	Number     int                        `json:"number"`
-	Version    int                        `json:"version"`
-	Complete   bool                       `json:"complete"`
-	Status     string                     `json:"status"`
-	StartedAt  time.Time                  `json:"startedAt"`
-	UpdatedAt  time.Time                  `json:"updatedAt"`
-	FinishedAt *time.Time                 `json:"finishedAt"`
-	Steps      []entity.CatalogStepReport `json:"steps" nullable:"false"`
+	HeartbeatAt *time.Time                 `json:"heartbeatAt,omitempty"`
+	ID          uuid.UUID                  `json:"id"`
+	Number      int                        `json:"number"`
+	Version     int                        `json:"version"`
+	Complete    bool                       `json:"complete"`
+	Status      string                     `json:"status"`
+	StartedAt   time.Time                  `json:"startedAt"`
+	UpdatedAt   time.Time                  `json:"updatedAt"`
+	FinishedAt  *time.Time                 `json:"finishedAt"`
+	Steps       []entity.CatalogStepReport `json:"steps" nullable:"false"`
 }

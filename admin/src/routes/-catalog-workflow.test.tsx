@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -84,6 +85,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -103,6 +105,148 @@ function renderAdminAt(path: string) {
   return router
 }
 
+function liveProgress(): CatalogRunView {
+  const live = {
+    ...run,
+    attemptNumber: 1,
+    attempt: {
+      id: runID,
+      number: 1,
+      version: 1,
+      complete: false,
+      status: "running",
+      startedAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:02Z",
+      heartbeatAt: "2026-01-01T00:00:10Z",
+      finishedAt: null,
+      steps: [
+        {
+          name: "host-images",
+          operation: "Read source records",
+          processed: 3,
+          total: 12,
+          status: "running" as const,
+          startedAt: run.createdAt,
+          finishedAt: null,
+          error: "",
+          affectedCount: null,
+          unit: "source records",
+          outcomes: null,
+        },
+      ],
+    },
+  }
+  return { active: live, selected: live }
+}
+
+it("keeps slow work running when independent heartbeats are fresh", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+  current = liveProgress()
+  current.selected!.attempt!.heartbeatAt = "2026-01-01T00:00:59Z"
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText("Status: running", {}, { timeout: 10000 })
+  ).toBeTruthy()
+  expect(
+    screen.queryByRole("button", { name: "Check worker status" })
+  ).toBeNull()
+  expect(screen.getByText("Elapsed: 60 seconds")).toBeTruthy()
+})
+
+it("shows saved live counts after reload and only known percentages", async () => {
+  current = liveProgress()
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText(
+      "Processed: 3 of 12 source records (25%)",
+      {},
+      { timeout: 10000 }
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Last progress update:")).toBeTruthy()
+  expect(screen.queryByText(/ETA/)).toBeNull()
+  cleanup()
+  current.selected!.attempt!.steps[0].total = undefined
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText("Processed: 3 source records · Total unknown")
+  ).toBeTruthy()
+  expect(screen.queryByText(/25%/)).toBeNull()
+})
+
+it("polls every five seconds, pauses hidden tabs, refreshes on return and stops finished reports", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+  vi.setSystemTime(new Date("2026-01-01T00:00:10Z"))
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+  current = liveProgress()
+  renderAdminAt("/catalog-workflow")
+  await screen.findByText("Attempt 1")
+  const reads = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([input, options]) =>
+          String(input).includes("/admin/catalog-runs") &&
+          options?.method !== "POST"
+      ).length
+  const initial = reads()
+  await act(() => vi.advanceTimersByTimeAsync(4999))
+  expect(reads()).toBe(initial)
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(reads()).toBe(initial + 1)
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+  fireEvent(document, new Event("visibilitychange"))
+  await act(() => vi.advanceTimersByTimeAsync(15000))
+  expect(reads()).toBe(initial + 1)
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+  fireEvent(document, new Event("visibilitychange"))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  await waitFor(() => expect(reads()).toBe(initial + 2))
+  current.active = null
+  current.selected!.state = "success"
+  current.selected!.attempt!.status = "completed"
+  current.selected!.attempt!.finishedAt = "2026-01-01T00:00:30Z"
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await screen.findByText("Status: completed")
+  const finishedReads = reads()
+  await act(() => vi.advanceTimersByTimeAsync(15000))
+  expect(reads()).toBe(finishedReads)
+})
+
+it("does not infer interruption from stale progress or a stale heartbeat", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+  current = liveProgress()
+  renderAdminAt("/catalog-workflow")
+  const check = await screen.findByRole(
+    "button",
+    {
+      name: "Check worker status",
+    },
+    { timeout: 10000 }
+  )
+  expect(screen.getByText("Status: running")).toBeTruthy()
+  const baseFetch = fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, options?: RequestInit) => {
+      if (String(input).endsWith("/worker-status")) {
+        current.selected!.attempt!.status = "interrupted"
+        current.selected!.attempt!.finishedAt = "2026-01-01T00:01:00Z"
+        return Response.json({ data: { status: "interrupted" } })
+      }
+      return baseFetch(input, options)
+    })
+  )
+  fireEvent.click(check)
+  expect(await screen.findByText("Status: interrupted")).toBeTruthy()
+  expect(posts).toEqual([])
+  expect(
+    screen.getByText(
+      "Worker stopped. Restart still checks saved checkpoints and provider jobs."
+    )
+  ).toBeTruthy()
+})
 it.each([
   { outcome: "submitted", submitted: 1, rejected: 0, unknown: 0 },
   { outcome: "reused", submitted: 0, rejected: 0, unknown: 0 },

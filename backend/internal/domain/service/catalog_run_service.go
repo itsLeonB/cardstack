@@ -18,6 +18,7 @@ import (
 )
 
 type CatalogRunService interface {
+	CheckWorker(context.Context, dto.CatalogRunLookup) (dto.CatalogWorkerStatus, error)
 	Start(context.Context) (dto.CatalogRunAdmission, error)
 	Retry(context.Context, dto.CatalogRunLookup) (dto.CatalogRunAdmission, error)
 	View(context.Context, dto.CatalogRunLookup) (dto.CatalogRunView, error)

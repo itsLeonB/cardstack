@@ -17,7 +17,7 @@ func ToCatalogAttempt(attempt entity.CatalogAttempt) *dto.CatalogAttempt {
 	if attempt.IsZero() {
 		return nil
 	}
-	return &dto.CatalogAttempt{ID: attempt.ID, Number: attempt.Number, Version: attempt.Version, Complete: attempt.Complete, Status: attempt.Status, StartedAt: attempt.StartedAt, UpdatedAt: attempt.UpdatedAt, FinishedAt: attempt.FinishedAt, Steps: attempt.Steps}
+	return &dto.CatalogAttempt{HeartbeatAt: attempt.HeartbeatAt, ID: attempt.ID, Number: attempt.Number, Version: attempt.Version, Complete: attempt.Complete, Status: attempt.Status, StartedAt: attempt.StartedAt, UpdatedAt: attempt.UpdatedAt, FinishedAt: attempt.FinishedAt, Steps: attempt.Steps}
 }
 
 func ToCatalogAttemptSummary(attempt entity.CatalogAttempt) dto.CatalogAttemptSummary {
