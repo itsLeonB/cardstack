@@ -587,6 +587,62 @@ func (_c *MockCardRepository_GetGormInstance_Call) RunAndReturn(run func(context
 	return _c
 }
 
+// ImageReportCounts provides a mock function with given fields: _a0
+func (_m *MockCardRepository) ImageReportCounts(_a0 context.Context) (repository.CardImageReportCounts, error) {
+	ret := _m.Called(_a0)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ImageReportCounts")
+	}
+
+	var r0 repository.CardImageReportCounts
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (repository.CardImageReportCounts, error)); ok {
+		return rf(_a0)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) repository.CardImageReportCounts); ok {
+		r0 = rf(_a0)
+	} else {
+		r0 = ret.Get(0).(repository.CardImageReportCounts)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(_a0)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCardRepository_ImageReportCounts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ImageReportCounts'
+type MockCardRepository_ImageReportCounts_Call struct {
+	*mock.Call
+}
+
+// ImageReportCounts is a helper method to define mock.On call
+//   - _a0 context.Context
+func (_e *MockCardRepository_Expecter) ImageReportCounts(_a0 interface{}) *MockCardRepository_ImageReportCounts_Call {
+	return &MockCardRepository_ImageReportCounts_Call{Call: _e.mock.On("ImageReportCounts", _a0)}
+}
+
+func (_c *MockCardRepository_ImageReportCounts_Call) Run(run func(_a0 context.Context)) *MockCardRepository_ImageReportCounts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockCardRepository_ImageReportCounts_Call) Return(_a0 repository.CardImageReportCounts, _a1 error) *MockCardRepository_ImageReportCounts_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCardRepository_ImageReportCounts_Call) RunAndReturn(run func(context.Context) (repository.CardImageReportCounts, error)) *MockCardRepository_ImageReportCounts_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Insert provides a mock function with given fields: ctx, model
 func (_m *MockCardRepository) Insert(ctx context.Context, model entity.Card) (entity.Card, error) {
 	ret := _m.Called(ctx, model)

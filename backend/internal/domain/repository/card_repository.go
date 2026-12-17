@@ -21,6 +21,7 @@ type CardRepository interface {
 	ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error)
 	ListImageIDs(context.Context) ([]entity.Card, error)
 	CountWithoutHostedImage(context.Context) (int, error)
+	ImageReportCounts(context.Context) (CardImageReportCounts, error)
 	// FindForDisplay omits Raw; use FindFirst for read-modify-write operations.
 	FindForDisplay(ctx context.Context, setID uuid.UUID, localID string) (entity.Card, error)
 	// CountsByExpansionSet returns the Card count and the count without a
@@ -31,6 +32,12 @@ type CardRepository interface {
 	// user, so a Card of an unpublished set counts as absent. It counts rows
 	// instead of loading one, so the Card's raw HTML is never read.
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
+}
+
+type CardImageReportCounts struct {
+	Covered, Uncovered                       int64
+	Valid, Missing, Invalid, Unknown, Hosted int64
+	Fallback                                 int64
 }
 
 // CardCounts is one Expansion Set's Card totals.
@@ -105,6 +112,36 @@ func (r *cardRepository) CountWithoutHostedImage(ctx context.Context) (int, erro
 		return 0, ungerr.Wrap(err, "counting Cards without a usable hosted image")
 	}
 	return int(count), nil
+}
+
+func (r *cardRepository) ImageReportCounts(ctx context.Context) (CardImageReportCounts, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return CardImageReportCounts{}, err
+	}
+	var counts CardImageReportCounts
+	err = db.Raw(`
+SELECT coverage.*, sources.*
+FROM (
+	SELECT COUNT(*) FILTER (WHERE image_key <> '' AND (NOT image_upload_pending OR image_key <> 'cards/' || id::text)) AS covered,
+		COUNT(*) FILTER (WHERE image_key = '' OR (image_upload_pending AND image_key = 'cards/' || id::text)) AS uncovered
+	FROM cards
+) AS coverage
+CROSS JOIN (
+	SELECT COUNT(*) FILTER (WHERE s.image_state IN ('hosted', 'validated')) AS valid,
+		COUNT(*) FILTER (WHERE s.image_state = 'missing') AS missing,
+		COUNT(*) FILTER (WHERE s.image_state = 'invalid') AS invalid,
+		COUNT(*) - COUNT(*) FILTER (WHERE s.image_state IN ('hosted', 'validated', 'missing', 'invalid')) AS unknown,
+		COUNT(*) FILTER (WHERE s.image_state = 'hosted' AND s.hosted_image_key <> '' AND s.hosted_image_version <> '' AND s.hosted_image_version = s.validated_image_version) AS hosted,
+		COUNT(DISTINCT c.id) FILTER (WHERE s.source = ? AND (NOT c.image_upload_pending OR c.image_key <> 'cards/' || c.id::text)
+			AND s.hosted_image_key <> '' AND c.image_key = s.hosted_image_key AND c.image_version = s.hosted_image_version) AS fallback
+	FROM card_source_records AS s
+	LEFT JOIN cards AS c ON c.id = s.card_id
+) AS sources`, entity.SourceTCGCollector).Scan(&counts).Error
+	if err != nil {
+		return CardImageReportCounts{}, ungerr.Wrap(err, "counting catalog image coverage")
+	}
+	return counts, nil
 }
 
 func (r *cardRepository) ListImageStatesInSet(ctx context.Context, setID uuid.UUID) ([]entity.Card, error) {

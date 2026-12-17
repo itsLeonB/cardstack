@@ -43,15 +43,17 @@ func TestCatalogAttemptSavesImageCoverageAndTransfers(t *testing.T) {
 	for _, item := range []struct{ number, path string }{{"002", "invalid"}, {"003", "download"}, {"004", "upload"}} {
 		row := seedCatalogCard(t, api, c, item.number, "")
 		record := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: item.number, Number: item.number, ExpansionSetID: c.set.ID, CardID: &row.ID, AcceptedNumber: item.number, AcceptedExpansionSetID: &c.set.ID, ImageURL: "https://asia.pokemon-card.com/" + item.path + ".png"}
-		require.NoError(t, api.db.Create(&record).Error)
+		require.NoError(t, api.db.WithContext(t.Context()).Create(&record).Error)
 	}
 	pending := seedCatalogCard(t, api, c, "005", "cards/protected-image")
-	require.NoError(t, api.db.Model(&pending).Update("image_upload_pending", true).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&pending).Update("image_upload_pending", true).Error)
 	staging := seedCatalogCard(t, api, c, "006", "")
-	require.NoError(t, api.db.Model(&staging).Updates(map[string]any{"image_key": "cards/" + staging.ID.String(), "image_upload_pending": true}).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&staging).Updates(map[string]any{"image_key": "cards/" + staging.ID.String(), "image_upload_pending": true}).Error)
 	relinked := seedCatalogCard(t, api, c, "007", "")
 	linkedSource := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: "007", Number: "007", ExpansionSetID: c.set.ID, CardID: &relinked.ID, AcceptedNumber: "007", AcceptedExpansionSetID: &c.set.ID, ImageState: "hosted", ValidatedImageVersion: "existing-version", HostedImageVersion: "existing-version", HostedImageKey: "cards/reused-hosted-image"}
-	require.NoError(t, api.db.Create(&linkedSource).Error)
+	duplicateSource := linkedSource
+	duplicateSource.UpstreamID = "007-alternate"
+	require.NoError(t, api.db.WithContext(t.Context()).Create(&[]entity.CardSourceRecord{linkedSource, duplicateSource}).Error)
 	body := readinessPNG(t, 90)
 	serveImages := func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -117,7 +119,7 @@ func TestCatalogAttemptSavesImageCoverageAndTransfers(t *testing.T) {
 		assert.Equal(t, int64(3), snapshots["Cards with a hosted image"])
 		assert.Equal(t, int64(4), snapshots["Cards without a hosted image"])
 		assert.Equal(t, int64(2), snapshots["Cards using fallback"])
-		assert.Equal(t, int64(3), snapshots["Valid Source images"])
+		assert.Equal(t, int64(4), snapshots["Valid Source images"])
 		assert.Equal(t, int64(1), snapshots["Missing Source images"])
 		assert.Equal(t, int64(1), snapshots["Invalid Source images"])
 		assert.Equal(t, entity.CatalogIngest, reports[0].Origin)
@@ -138,17 +140,17 @@ func TestCatalogAttemptSavesAssetsByType(t *testing.T) {
 		{GameID: c.set.GameID, Code: "scarlet-violet", Name: "New"},
 		{GameID: c.set.GameID, Code: "not-bundled", Name: "Missing"},
 	} {
-		require.NoError(t, api.db.Create(&row).Error)
+		require.NoError(t, api.db.WithContext(t.Context()).Create(&row).Error)
 	}
 	for _, row := range []entity.ExpansionSet{
 		{GameID: c.set.GameID, LocaleID: c.set.LocaleID, CreatedBy: entity.SourceAdmin, UpdatedBy: entity.SourceAdmin, Code: "DONE", Name: "Done", ImageKey: "original", CoverKey: "cover", LogoKey: "logo"},
 		{GameID: c.set.GameID, LocaleID: c.set.LocaleID, CreatedBy: entity.SourceAdmin, UpdatedBy: entity.SourceAdmin, Code: "NEW", Name: "New", ImageKey: "new-original", SourceLogoURL: "https://static.tcgcollector.com/logo.png"},
 		{GameID: c.set.GameID, LocaleID: c.set.LocaleID, CreatedBy: entity.SourceAdmin, UpdatedBy: entity.SourceAdmin, Code: "FAIL", Name: "Failed", ImageKey: "fail-original", SourceLogoURL: "https://static.tcgcollector.com/denied.png"},
 	} {
-		require.NoError(t, api.db.Create(&row).Error)
+		require.NoError(t, api.db.WithContext(t.Context()).Create(&row).Error)
 	}
 	absent := entity.ExpansionSet{GameID: c.set.GameID, LocaleID: c.set.LocaleID, Code: "ABSENT", Name: "Absent logo", CoverKey: "cover", CreatedBy: entity.SourceAdmin, UpdatedBy: entity.SourceAdmin, SourceLogoURL: "https://static.tcgcollector.com/absent.png"}
-	require.NoError(t, api.db.Create(&absent).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Create(&absent).Error)
 	logoBody := readinessPNG(t, 80)
 	api.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", logoBody).Return(nil).Once()
 	ready := make(chan struct{})
