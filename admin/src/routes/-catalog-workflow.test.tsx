@@ -50,27 +50,82 @@ const run = {
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 }
+
+it("cancels Restart without work and requires an explicit choice for unknown provider acceptance", async () => {
+  current = {
+    active: null,
+    selected: { ...run, state: "failed", step: "submit-embeddings" },
+  }
+  unknownAcceptance = true
+  renderAdminAt("/catalog-workflow?run=" + runID)
+  fireEvent.click(await screen.findByRole("button", { name: "Restart" }))
+  expect(
+    await screen.findByText("Known provider jobs to reuse: batches/known.")
+  ).toBeTruthy()
+  expect(
+    screen.getByRole("region", { name: "Restart preview" }).textContent
+  ).toContain("duplicate charges")
+  expect(screen.queryByRole("button", { name: "Start new attempt" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(posts).toEqual([])
+  expect(screen.queryByRole("region", { name: "Restart preview" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Restart" }))
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Accept risk and restart" })
+  )
+  await waitFor(() =>
+    expect(posts).toEqual(["/admin/catalog-runs/" + runID + "/retry"])
+  )
+  expect(postBodies).toEqual([
+    { previewToken: "current-preview", confirmUnknownAcceptance: true },
+  ])
+})
 let current: CatalogRunView
 let posts: string[]
+let postBodies: unknown[]
 let readStatus: number
 let postStatus: number
 let losePostResponse: boolean
+let unknownAcceptance: boolean
 
 beforeEach(() => {
   vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_catalog")
   current = { active: null, selected: null }
   posts = []
+  postBodies = []
   readStatus = 200
   postStatus = 200
   losePostResponse = false
+  unknownAcceptance = false
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, options?: RequestInit) => {
       const url = new URL(input, "http://localhost")
       if (url.pathname === "/admin/check")
         return new Response(null, { status: 204 })
+      if (url.pathname.endsWith("/restart-preview"))
+        return Response.json({
+          data: {
+            token: "current-preview",
+            step: current.selected?.step,
+            retained: ["ingest-asia"],
+            repeated: [current.selected?.step],
+            knownJobs: ["batches/known"],
+            requiresConfirmation: unknownAcceptance,
+            work: {
+              sourceRecords: { unfinished: 2, review: 1 },
+              imageCards: 3,
+              eligibleEmbeddings: 2,
+              knownJobs: ["batches/known"],
+              unknownSubmissions: unknownAcceptance ? [runID] : [],
+            },
+          },
+        })
       if (options?.method === "POST") {
         posts.push(url.pathname)
+        postBodies.push(
+          options.body ? JSON.parse(String(options.body)) : undefined
+        )
         if (postStatus !== 200)
           return Response.json(
             { detail: "Worker is unavailable" },
@@ -1764,10 +1819,12 @@ it.each(["failed", "active", "pending"])(
     expect(screen.getByRole("alert").textContent).toContain(
       "Saved safe failure"
     )
-    expect(
-      screen.getByText(/manual Restart may create another billable job/)
-    ).not.toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Restart" }))
+    await screen.findByRole("region", { name: "Restart preview" })
+    expect(posts).toEqual([])
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start new attempt" })
+    )
     await waitFor(() =>
       expect(posts).toEqual([`/admin/catalog-runs/${runID}/retry`])
     )

@@ -133,6 +133,9 @@ func TestEmbeddingSubmissionRejectedGuidance(t *testing.T) {
 	provider.EXPECT().Prepare(mock.Anything, mock.Anything).Return("inputs/prepared", nil).Once()
 	repo.EXPECT().ClaimIntent(mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Once()
 	provider.EXPECT().Submit(mock.Anything, mock.Anything).Return("", &embedding.SubmissionError{Rejected: true, Cause: errors.New("private quota detail")}).Once()
+	repo.EXPECT().SaveIntent(mock.Anything, mock.MatchedBy(func(batch entity.EmbeddingBatch) bool {
+		return batch.State == entity.EmbeddingBatchFailed && batch.JobName == ""
+	})).Return(nil).Once()
 	job := NewEmbeddingService(repo, provider, images, mapper.NewImageHost("https://images.test"), "model")
 
 	summary, err := job.SubmitCatalog(t.Context(), dto.SubmitCatalogRequest{})

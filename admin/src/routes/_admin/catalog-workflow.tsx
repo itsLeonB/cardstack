@@ -14,9 +14,11 @@ import {
   useStartCatalogRun,
   useRetryCatalogRun,
   useCheckCatalogWorker,
+  usePreviewCatalogRestart,
 } from "@/generated/endpoints/admin/admin"
 import type { startCatalogRun } from "@/generated/endpoints/admin/admin"
 import type { GetCatalogRunParams } from "@/generated/models/getCatalogRunParams"
+import type { CatalogRunRetryInputBody } from "@/generated/models/catalogRunRetryInputBody"
 import type { CatalogIngestionOutcomes } from "@/generated/models/catalogIngestionOutcomes"
 import { pageHead } from "@/lib/site"
 
@@ -303,6 +305,28 @@ function CatalogWorkflowPage() {
                   View attempt
                 </Button>
               </form>
+            </details>
+          )}
+          {selected.legacyOutcomes && (
+            <details className="rounded-lg border p-4">
+              <summary className="cursor-pointer">
+                Legacy totals before Restart
+              </summary>
+              <p>
+                Saved totals only. Detailed historical steps and failure reasons
+                are not available.
+              </p>
+              <p>
+                New Cards: {selected.legacyOutcomes.newCards}; metadata
+                takeovers: {selected.legacyOutcomes.metadataTakeovers}; image
+                repairs: {selected.legacyOutcomes.imageRepairs}.
+              </p>
+              <p>
+                Skipped source records: {selected.legacyOutcomes.skipped};
+                pending review: {selected.legacyOutcomes.pendingReview};
+                retryable error groups:{" "}
+                {selected.legacyOutcomes.retryableErrors}.
+              </p>
             </details>
           )}
           {attempt && attempt.number !== selected.attemptNumber && (
@@ -790,33 +814,125 @@ function CatalogWorkflowPage() {
               </section>
             )}
           {selected.state !== "success" && (
-            <>
-              <p>
-                Restart uses this run and its saved step. It keeps completed
-                outer steps and reselects current source and image work. It will
-                not interrupt a live worker. After a worker stops or a trigger
-                is lost, Restart is manual.
-              </p>
-              <p>
-                If embedding acceptance is unknown, manual Restart may create
-                another billable job. Known provider jobs are reused.
-              </p>
-              <Button
-                variant="outline"
-                disabled={
-                  busy || Boolean(view.active && view.active.id !== selected.id)
-                }
-                onClick={() => restart.mutate({ id: selected.id })}
-              >
-                {restart.isPending ? "Restarting…" : "Restart"}
-              </Button>
-            </>
+            <CatalogRestart
+              key={selected.id}
+              id={selected.id}
+              busy={
+                busy || Boolean(view.active && view.active.id !== selected.id)
+              }
+              onRestart={(data) => restart.mutate({ id: selected.id, data })}
+            />
           )}
         </section>
       ) : (
         <p>No catalog run yet. Start runs the catalog commands in order.</p>
       )}
     </PageContainer>
+  )
+}
+
+function CatalogRestart({
+  id,
+  busy,
+  onRestart,
+}: {
+  id: string
+  busy: boolean
+  onRestart: (data: CatalogRunRetryInputBody) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const preview = usePreviewCatalogRestart(id, {
+    query: { enabled: open, retry: false, refetchOnWindowFocus: false },
+  })
+  const data = preview.data?.status === 200 ? preview.data.data.data : undefined
+  return (
+    <section aria-label="Restart">
+      <Button
+        disabled={busy || open}
+        onClick={() => {
+          setOpen(true)
+          void preview.refetch()
+        }}
+      >
+        Restart
+      </Button>
+      {open && (
+        <section aria-label="Restart preview" className="flex flex-col gap-3">
+          <h2>Restart preview</h2>
+          {preview.isFetching ? (
+            <p role="status">Checking saved work…</p>
+          ) : !data ? (
+            <p role="alert">
+              {preview.data?.status !== 200
+                ? (preview.data?.data.detail ??
+                  "Could not load Restart preview. Cancel and try again.")
+                : "Could not load Restart preview."}
+            </p>
+          ) : (
+            <>
+              <p>
+                Keep completed outer steps:{" "}
+                {data.retained
+                  .map((name) => steps.get(name) ?? name)
+                  .join(", ") || "None"}
+                .
+              </p>
+              <p>
+                Repeat from the saved checkpoint:{" "}
+                {data.repeated
+                  .map((name) => steps.get(name) ?? name)
+                  .join(", ")}
+                .
+              </p>
+              <p>
+                Current saved source records:{" "}
+                {Object.entries(data.work.sourceRecords)
+                  .map(([work, count]) => count + " " + work)
+                  .join(", ") || "None"}
+                . Discovery can find more records. Final records and records
+                waiting only for review do not repeat source ingestion;
+                non-Final availability checks can repeat.
+              </p>
+              <p>
+                Current image check candidates: {data.work.imageCards} Cards.
+                Current eligible embedding inputs:{" "}
+                {data.work.eligibleEmbeddings} Cards. Restart reselects current
+                work; these counts can change during earlier steps.
+              </p>
+              <p>
+                Known provider jobs to reuse:{" "}
+                {data.knownJobs.join(", ") || "None"}.
+              </p>
+              {data.requiresConfirmation && (
+                <p role="alert">
+                  Provider acceptance is unknown for{" "}
+                  {data.work.unknownSubmissions.length} saved submissions.
+                  Restart may create another billable job and duplicate charges.
+                  Continue only if you accept this risk.
+                </p>
+              )}
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false)
+                  onRestart({
+                    previewToken: data.token,
+                    confirmUnknownAcceptance: data.requiresConfirmation,
+                  })
+                }}
+              >
+                {data.requiresConfirmation
+                  ? "Accept risk and restart"
+                  : "Start new attempt"}
+              </Button>
+            </>
+          )}
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+        </section>
+      )}
+    </section>
   )
 }
 

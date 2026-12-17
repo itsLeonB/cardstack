@@ -14,6 +14,7 @@ export interface CatalogRun {
   createdAt: string;
   error: string;
   id: string;
+  legacyOutcomes?: CatalogIngestionOutcomes;
   outcomes: CatalogIngestionOutcomes;
   state: string;
   step: string;

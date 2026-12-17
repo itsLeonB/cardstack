@@ -459,7 +459,25 @@ func (r *embeddingRepository) ReleaseUnknownSubmissions(ctx context.Context) err
 	if err != nil {
 		return err
 	}
-	if err := db.Model(&entity.EmbeddingBatch{}).Where("state = 'uncertain' AND job_name = ''").Update("state", "failed").Error; err != nil {
+	query := db.Model(&entity.EmbeddingBatch{}).Where("state = 'uncertain' AND job_name = ''")
+	if approved, guarded := ctx.Value(catalogSubmissionConsentKey{}).([]uuid.UUID); guarded {
+		var unconfirmed int64
+		check := db.Model(&entity.EmbeddingBatch{}).Where("state = 'uncertain' AND job_name = ''")
+		if len(approved) > 0 {
+			check = check.Where("id NOT IN ?", approved)
+		}
+		if err := check.Count(&unconfirmed).Error; err != nil {
+			return ungerr.Wrap(err, "checking submission consent")
+		}
+		if unconfirmed > 0 {
+			return ungerr.ConflictError("Provider acceptance changed. Load a new Restart preview and confirm the risk of another billable job.")
+		}
+		if len(approved) == 0 {
+			return nil
+		}
+		query = query.Where("id IN ?", approved)
+	}
+	if err := query.Update("state", "failed").Error; err != nil {
 		return ungerr.Wrap(err, "releasing unknown submissions for manual retry")
 	}
 	return nil

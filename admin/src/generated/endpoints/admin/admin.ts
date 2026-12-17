@@ -29,6 +29,7 @@ import type {
   CardImageUploadInputBody,
   CardMergeConfirmation,
   CardMergeRequest,
+  CatalogRunRetryInputBody,
   CreateCardInputBody,
   CreateExpansionSetInputBody,
   EnvelopeAdminCard,
@@ -38,6 +39,7 @@ import type {
   EnvelopeCardReviewBatchPreview,
   EnvelopeCardReviewBatchResult,
   EnvelopeCardSourceRecord,
+  EnvelopeCatalogRestartPreview,
   EnvelopeCatalogRunAdmission,
   EnvelopeCatalogRunView,
   EnvelopeCatalogWorkerStatus,
@@ -1795,7 +1797,131 @@ export const useStartCatalogRun = <TError = ErrorModel,
       > => {
       return useMutation(getStartCatalogRunMutationOptions(options), queryClient);
     }
-    export type retryCatalogRunResponse200 = {
+    export type previewCatalogRestartResponse200 = {
+  data: EnvelopeCatalogRestartPreview
+  status: 200
+}
+
+export type previewCatalogRestartResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type previewCatalogRestartResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type previewCatalogRestartResponseSuccess = (previewCatalogRestartResponse200) & {
+  headers: Headers;
+};
+export type previewCatalogRestartResponseError = (previewCatalogRestartResponse503 | previewCatalogRestartResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewCatalogRestartResponse = (previewCatalogRestartResponseSuccess | previewCatalogRestartResponseError)
+
+export const getPreviewCatalogRestartUrl = (id: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/catalog-runs/${id}/restart-preview`
+}
+
+/**
+ * @summary Preview current checkpoints, eligible work and provider acceptance risk without dispatch
+ */
+export const previewCatalogRestart = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<previewCatalogRestartResponse> => {
+
+  return customFetch<previewCatalogRestartResponse>(getPreviewCatalogRestartUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPreviewCatalogRestartQueryKey = (id: string,) => {
+    return [
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/admin/catalog-runs/${id}/restart-preview`
+    ] as const;
+    }
+
+
+export const getPreviewCatalogRestartQueryOptions = <TData = Awaited<ReturnType<typeof previewCatalogRestart>>, TError = ErrorModel>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewCatalogRestart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPreviewCatalogRestartQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof previewCatalogRestart>>> = ({ signal }) => previewCatalogRestart(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof previewCatalogRestart>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PreviewCatalogRestartQueryResult = NonNullable<Awaited<ReturnType<typeof previewCatalogRestart>>>
+export type PreviewCatalogRestartQueryError = ErrorModel
+
+
+export function usePreviewCatalogRestart<TData = Awaited<ReturnType<typeof previewCatalogRestart>>, TError = ErrorModel>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewCatalogRestart>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewCatalogRestart>>,
+          TError,
+          Awaited<ReturnType<typeof previewCatalogRestart>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePreviewCatalogRestart<TData = Awaited<ReturnType<typeof previewCatalogRestart>>, TError = ErrorModel>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewCatalogRestart>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewCatalogRestart>>,
+          TError,
+          Awaited<ReturnType<typeof previewCatalogRestart>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePreviewCatalogRestart<TData = Awaited<ReturnType<typeof previewCatalogRestart>>, TError = ErrorModel>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewCatalogRestart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Preview current checkpoints, eligible work and provider acceptance risk without dispatch
+ */
+
+export function usePreviewCatalogRestart<TData = Awaited<ReturnType<typeof previewCatalogRestart>>, TError = ErrorModel>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewCatalogRestart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPreviewCatalogRestartQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type retryCatalogRunResponse200 = {
   data: EnvelopeCatalogRunAdmission
   status: 200
 }
@@ -1830,14 +1956,29 @@ export const getRetryCatalogRunUrl = (id: string,) => {
 /**
  * @summary Restart the same run; reselect unfinished work and keep completed outer steps
  */
-export const retryCatalogRun = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<retryCatalogRunResponse> => {
+export const retryCatalogRun = async (id: string,
+    catalogRunRetryInputBody?: CatalogRunRetryInputBody, options?: Parameters<typeof customFetch>[1]): Promise<retryCatalogRunResponse> => {
 
-  return customFetch<retryCatalogRunResponse>(getRetryCatalogRunUrl(id),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<retryCatalogRunResponse>(getRetryCatalogRunUrl(id),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(catalogRunRetryInputBody)
   }
 );}
 
@@ -1862,9 +2003,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryCatalogRun>>, RetryCatalogRunMutationVariables> = (props) => {
-          const {id} = props ?? {};
+          const {id,data} = props ?? {};
 
-          return  retryCatalogRun(id,requestOptions)
+          return  retryCatalogRun(id,data,requestOptions)
         }
 
 
@@ -1875,9 +2016,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type RetryCatalogRunMutationResult = NonNullable<Awaited<ReturnType<typeof retryCatalogRun>>>
-
+    export type RetryCatalogRunMutationBody = CatalogRunRetryInputBody | undefined
     export type RetryCatalogRunMutationError = ErrorModel
-    export type RetryCatalogRunMutationVariables = {id: string}
+    export type RetryCatalogRunMutationVariables = {id: string;data?: CatalogRunRetryInputBody}
 
     /**
  * @summary Restart the same run; reselect unfinished work and keep completed outer steps

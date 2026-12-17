@@ -18,6 +18,7 @@ import (
 )
 
 type CatalogRunService interface {
+	PreviewRestart(context.Context, dto.CatalogRunLookup) (dto.CatalogRestartPreview, error)
 	CheckWorker(context.Context, dto.CatalogRunLookup) (dto.CatalogWorkerStatus, error)
 	Start(context.Context) (dto.CatalogRunAdmission, error)
 	Retry(context.Context, dto.CatalogRunLookup) (dto.CatalogRunAdmission, error)
@@ -32,24 +33,26 @@ type catalogRunService struct {
 	transactor crud.Transactor
 	runs       repository.CatalogRunRepository
 	trigger    CatalogRunTrigger
+	model      string
 }
 
-func NewCatalogRunService(tx crud.Transactor, runs repository.CatalogRunRepository, trigger CatalogRunTrigger) CatalogRunService {
-	return &catalogRunService{tx, runs, trigger}
+func NewCatalogRunService(tx crud.Transactor, runs repository.CatalogRunRepository, trigger CatalogRunTrigger, model string) CatalogRunService {
+	return &catalogRunService{tx, runs, trigger, model}
 }
 
 func (s *catalogRunService) Start(ctx context.Context) (dto.CatalogRunAdmission, error) {
-	return s.admit(ctx, uuid.Nil)
+	return s.admit(ctx, dto.CatalogRunLookup{})
 }
 
 func (s *catalogRunService) Retry(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRunAdmission, error) {
 	if req.ID == uuid.Nil {
 		return dto.CatalogRunAdmission{}, ungerr.NotFoundError("Catalog run not found")
 	}
-	return s.admit(ctx, req.ID)
+	return s.admit(ctx, req)
 }
 
-func (s *catalogRunService) admit(ctx context.Context, restartID uuid.UUID) (dto.CatalogRunAdmission, error) {
+func (s *catalogRunService) admit(ctx context.Context, req dto.CatalogRunLookup) (dto.CatalogRunAdmission, error) {
+	restartID := req.ID
 	var release func()
 	if restartID != uuid.Nil {
 		owned, unlock, err := s.runs.AcquireExecution(ctx)
@@ -86,6 +89,24 @@ func (s *catalogRunService) admit(ctx context.Context, restartID uuid.UUID) (dto
 			}
 			if run.State == "success" {
 				return ungerr.ConflictError("Catalog run already finished")
+			}
+			preview, previewErr := s.restartPreview(ctx, run)
+			if previewErr != nil {
+				return previewErr
+			}
+			if req.PreviewToken != "" && req.PreviewToken != preview.Token {
+				return ungerr.ConflictError("Restart preview changed. Load a new preview.")
+			}
+			if preview.RequiresConfirmation && (!req.ConfirmUnknownAcceptance || req.PreviewToken == "") {
+				return ungerr.ConflictError("Confirm unknown provider acceptance in a new Restart preview before submitting.")
+			}
+			if run.AttemptNumber == 0 && run.LegacyOutcomes == nil {
+				outcomes := run.Outcomes
+				run.LegacyOutcomes = &outcomes
+			}
+			run.ConfirmedUnknown = []uuid.UUID{}
+			if preview.RequiresConfirmation {
+				run.ConfirmedUnknown = preview.Work.UnknownSubmissions
 			}
 			// The execution lock protects the saved step; pending delivery keeps its unconsumed ticket.
 			run.State, run.SafeError = "pending", ""

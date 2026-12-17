@@ -11,6 +11,6 @@ import (
 
 func ProvideCatalogWorkerSettings() config.CatalogWorker { return config.Global.CatalogWorker }
 
-func ProvideCatalogRunService(ds *DataSources, settings config.CatalogWorker) service.CatalogRunService {
-	return service.NewCatalogRunService(crud.NewTransactor(ds.Gorm), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](ds.Gorm)), catalogrunner.NewClient(settings.URL, settings.Token))
+func ProvideCatalogRunService(ds *DataSources, settings config.CatalogWorker, match service.MatchSettings) service.CatalogRunService {
+	return service.NewCatalogRunService(crud.NewTransactor(ds.Gorm), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](ds.Gorm)), catalogrunner.NewClient(settings.URL, settings.Token), match.Model)
 }

@@ -10,7 +10,7 @@ func ToCatalogRunSummary(run entity.CatalogRun) dto.CatalogRunSummary {
 }
 
 func ToCatalogRun(run entity.CatalogRun) dto.CatalogRun {
-	return dto.CatalogRun{AttemptNumber: run.AttemptNumber, ID: run.ID, State: run.State, Step: run.Step, Error: run.SafeError, Outcomes: run.Outcomes, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}
+	return dto.CatalogRun{LegacyOutcomes: run.LegacyOutcomes, AttemptNumber: run.AttemptNumber, ID: run.ID, State: run.State, Step: run.Step, Error: run.SafeError, Outcomes: run.Outcomes, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}
 }
 
 func ToCatalogAttempt(attempt entity.CatalogAttempt) *dto.CatalogAttempt {

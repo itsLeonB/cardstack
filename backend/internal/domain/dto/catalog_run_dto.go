@@ -8,12 +8,32 @@ import (
 )
 
 type CatalogRunLookup struct {
-	ID      uuid.UUID
-	Attempt int
+	ID                       uuid.UUID
+	Attempt                  int
+	PreviewToken             string
+	ConfirmUnknownAcceptance bool
 }
 
 type CatalogWorkerStatus struct {
 	Status string `json:"status"`
+}
+
+type CatalogRestartWork struct {
+	SourceRecords      map[string]int64 `json:"sourceRecords"`
+	ImageCards         int64            `json:"imageCards"`
+	EligibleEmbeddings int64            `json:"eligibleEmbeddings"`
+	KnownJobs          []string         `json:"knownJobs" nullable:"false"`
+	UnknownSubmissions []uuid.UUID      `json:"unknownSubmissions" nullable:"false"`
+}
+
+type CatalogRestartPreview struct {
+	Token                string             `json:"token"`
+	Step                 string             `json:"step"`
+	Retained             []string           `json:"retained" nullable:"false"`
+	Repeated             []string           `json:"repeated" nullable:"false"`
+	RequiresConfirmation bool               `json:"requiresConfirmation"`
+	KnownJobs            []string           `json:"knownJobs" nullable:"false"`
+	Work                 CatalogRestartWork `json:"work"`
 }
 
 type CatalogAttemptLookup struct {
@@ -28,15 +48,16 @@ type CatalogRunDispatch struct {
 }
 
 type CatalogRun struct {
-	AttemptNumber int                             `json:"attemptNumber"`
-	Attempt       *CatalogAttempt                 `json:"attempt"`
-	Outcomes      entity.CatalogIngestionOutcomes `json:"outcomes"`
-	ID            uuid.UUID                       `json:"id"`
-	State         string                          `json:"state"`
-	Step          string                          `json:"step"`
-	Error         string                          `json:"error"`
-	CreatedAt     time.Time                       `json:"createdAt"`
-	UpdatedAt     time.Time                       `json:"updatedAt"`
+	LegacyOutcomes *entity.CatalogIngestionOutcomes `json:"legacyOutcomes,omitempty"`
+	AttemptNumber  int                              `json:"attemptNumber"`
+	Attempt        *CatalogAttempt                  `json:"attempt"`
+	Outcomes       entity.CatalogIngestionOutcomes  `json:"outcomes"`
+	ID             uuid.UUID                        `json:"id"`
+	State          string                           `json:"state"`
+	Step           string                           `json:"step"`
+	Error          string                           `json:"error"`
+	CreatedAt      time.Time                        `json:"createdAt"`
+	UpdatedAt      time.Time                        `json:"updatedAt"`
 }
 
 type CatalogRunAdmission struct {

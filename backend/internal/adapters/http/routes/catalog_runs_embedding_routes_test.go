@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -85,7 +86,28 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	var creates int64
 	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.EmbeddingBatch{}).Count(&creates).Error)
 	assert.Equal(t, int64(2), creates, "one unknown create and the pre-existing known job")
-	restart := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs/"+admission.Run.ID.String()+"/retry")
+	path := "/admin/catalog-runs/" + admission.Run.ID.String()
+	previewResponse := api.Get(path+"/restart-preview", c.bearerHeader)
+	require.Equal(t, http.StatusOK, previewResponse.Code, previewResponse.Body.String())
+	var preview struct {
+		Data struct {
+			Token                string   `json:"token"`
+			RequiresConfirmation bool     `json:"requiresConfirmation"`
+			KnownJobs            []string `json:"knownJobs"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(previewResponse.Body.Bytes(), &preview))
+	assert.True(t, preview.Data.RequiresConfirmation)
+	assert.Equal(t, []string{"batches/known"}, preview.Data.KnownJobs)
+	assert.Equal(t, http.StatusConflict, api.Post(path+"/retry", c.bearerHeader).Code)
+	assert.Equal(t, int32(1), paidCreates.Load(), "unconfirmed Restart must not submit work")
+	restartResponse := api.Post(path+"/retry", c.bearerHeader, map[string]any{"previewToken": preview.Data.Token, "confirmUnknownAcceptance": true})
+	require.Equal(t, http.StatusOK, restartResponse.Code, restartResponse.Body.String())
+	var restarted struct {
+		Data dto.CatalogRunAdmission `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(restartResponse.Body.Bytes(), &restarted))
+	restart := restarted.Data
 	require.True(t, restart.Admitted)
 	assert.Equal(t, admission.Run.ID, restart.Run.ID)
 	replacement := <-requests

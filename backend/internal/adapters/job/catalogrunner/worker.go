@@ -126,6 +126,7 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
+	ctx = repository.WithCatalogSubmissionConsent(ctx, run.ConfirmedUnknown)
 	attempt := entity.NewCatalogAttempt(run)
 	attempt.Status = "running"
 	heartbeat := time.Now().UTC()

@@ -20,6 +20,7 @@ import (
 
 type CatalogRunRepository interface {
 	crud.Repository[entity.CatalogRun]
+	RestartWork(context.Context, string) (dto.CatalogRestartWork, error)
 	LockAdmission(context.Context) error
 	WithManualHosting(context.Context, func(context.Context) error) error
 	AcquireExecution(context.Context) (context.Context, func(), error)

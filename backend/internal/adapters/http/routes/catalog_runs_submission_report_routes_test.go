@@ -114,6 +114,8 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 			handler = worker.Handler()
 			admission := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
 			worker.Wait()
+			preview := restartPreview(t, api, c.bearerHeader, admission.Run.ID)
+			assert.Equal(t, tc.unknown > 0 || tc.unsaved > 0, preview.RequiresConfirmation)
 			for read := 0; read < 2; read++ {
 				saved := catalogView(t, api, c.bearerHeader, admission.Run.ID).Selected.Attempt
 				require.NotNil(t, saved)
