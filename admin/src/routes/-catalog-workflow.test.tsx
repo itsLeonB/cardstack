@@ -103,6 +103,138 @@ function renderAdminAt(path: string) {
   return router
 }
 
+it.each([
+  { outcome: "submitted", submitted: 1, rejected: 0, unknown: 0 },
+  { outcome: "reused", submitted: 0, rejected: 0, unknown: 0 },
+  { outcome: "rejected", submitted: 0, rejected: 1, unknown: 0 },
+  { outcome: "unknown", submitted: 0, rejected: 0, unknown: 1 },
+])(
+  "reopens saved embedding submission counts and guidance: $outcome",
+  async ({ submitted, rejected, unknown }) => {
+    current = {
+      active: null,
+      selected: {
+        ...run,
+        state: "success",
+        attemptNumber: 2,
+        attempt: {
+          id: runID,
+          number: 1,
+          version: 1,
+          complete: true,
+          status: "completed",
+          startedAt: run.createdAt,
+          updatedAt: run.updatedAt,
+          finishedAt: run.updatedAt,
+          steps: [
+            {
+              name: "submit-embeddings",
+              operation: "submit-embeddings",
+              status: rejected || unknown ? "partially-failed" : "completed",
+              startedAt: run.createdAt,
+              finishedAt: run.updatedAt,
+              error: "",
+              affectedCount: null,
+              unit: "jobs",
+              outcomes: null,
+              evidence: [
+                {
+                  name: "submit-embedding-inputs",
+                  origin: "submit-embeddings",
+                  recordedAt: run.updatedAt,
+                  counts: [
+                    {
+                      name: "Cards checked",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 7,
+                    },
+                    {
+                      name: "Cards already embedded",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 1,
+                    },
+                    {
+                      name: "Cards without usable images",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 2,
+                    },
+                    {
+                      name: "Eligible Cards",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 1,
+                    },
+                    {
+                      name: "Prepared input images",
+                      unit: "images",
+                      kind: "attempt-change",
+                      value: 1,
+                    },
+                    {
+                      name: "Confirmed new provider jobs",
+                      unit: "jobs",
+                      kind: "attempt-change",
+                      value: submitted,
+                    },
+                    {
+                      name: "Reused provider jobs",
+                      unit: "jobs",
+                      kind: "snapshot",
+                      value: 2,
+                    },
+                    {
+                      name: "Failed provider submissions",
+                      unit: "jobs",
+                      kind: "attempt-change",
+                      value: rejected,
+                    },
+                    {
+                      name: "Unknown provider acceptance",
+                      unit: "jobs",
+                      kind: "attempt-change",
+                      value: unknown,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }
+    for (let load = 0; load < 2; load++) {
+      renderAdminAt("/catalog-workflow?run=" + runID + "&attempt=1")
+      const heading = await screen.findByRole("heading", {
+        name: "submit embedding inputs",
+      })
+      const report = heading.closest("section")!
+      const counts = within(report)
+      for (const [name, value] of [
+        ["Cards checked (snapshot):", "7 Cards"],
+        ["Cards without usable images (snapshot):", "2 Cards"],
+        ["Eligible Cards (snapshot):", "1 Cards"],
+        ["Prepared input images (attempt change):", "1 images"],
+        ["Confirmed new provider jobs (attempt change):", submitted + " jobs"],
+        ["Reused provider jobs (snapshot):", "2 jobs"],
+        ["Failed provider submissions (attempt change):", rejected + " jobs"],
+        ["Unknown provider acceptance (attempt change):", unknown + " jobs"],
+      ]) {
+        const term = counts.getByText(name)
+        expect(term.nextElementSibling?.textContent).toBe(value)
+      }
+      expect(
+        counts.getByText(/Eligible Cards still need image preparation/)
+      ).toBeTruthy()
+      expect(counts.getByText(/unknown.*duplicate charge/i)).toBeTruthy()
+      expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
+      cleanup()
+    }
+  }
+)
+
 it("keeps checkpoints and Restart visible when report reads fail", async () => {
   current = {
     active: null,
