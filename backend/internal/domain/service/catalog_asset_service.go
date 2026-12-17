@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
@@ -86,7 +87,7 @@ func (s *CatalogAssetService) Host(ctx context.Context) error {
 func (s *CatalogAssetService) hostSeries(ctx context.Context, id uuid.UUID) (string, error) {
 	row, err := s.series.FindFirst(ctx, crud.Specification[entity.Series]{Model: entity.Series{BaseEntity: crud.BaseEntity{ID: id}}, ForUpdate: true})
 	if err != nil {
-		return "Failed", err
+		return "Failed", fmt.Errorf("looking up Series %s: %w", id, err)
 	}
 	if row.IsZero() {
 		return "Missing", nil
@@ -101,11 +102,11 @@ func (s *CatalogAssetService) hostSeries(ctx context.Context, id uuid.UUID) (str
 	}
 	key, err := s.images.HostSeries(ctx, dto.SeriesImageRequest{Code: row.Code, Content: content, ImageKey: row.ImageKey})
 	if err != nil {
-		return "Failed", err
+		return "Failed", fmt.Errorf("hosting Series logo %s: %w", id, err)
 	}
 	row.ImageKey = key
 	if _, err := s.series.Update(ctx, row); err != nil {
-		return "Failed", err
+		return "Failed", fmt.Errorf("updating Series logo %s: %w", id, err)
 	}
 	return "Newly hosted", nil
 }
@@ -113,7 +114,7 @@ func (s *CatalogAssetService) hostSeries(ctx context.Context, id uuid.UUID) (str
 func (s *CatalogAssetService) hostCover(ctx context.Context, id uuid.UUID) (string, error) {
 	row, err := s.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: id}}, ForUpdate: true})
 	if err != nil {
-		return "Failed", err
+		return "Failed", fmt.Errorf("looking up Expansion Set %s: %w", id, err)
 	}
 	if row.CoverKey != "" {
 		return "Already hosted", nil
@@ -124,21 +125,21 @@ func (s *CatalogAssetService) hostCover(ctx context.Context, id uuid.UUID) (stri
 	if row.ImageKey == "" {
 		key, err := s.source.HostExpansionSetCover(ctx, row)
 		if err != nil {
-			return "Failed", err
+			return "Failed", fmt.Errorf("hosting Expansion Set cover %s: %w", id, err)
 		}
 		row.ImageKey = key
 		// Keep successful original hosting even if pre-sizing fails below.
 		if _, err := s.sets.Update(ctx, row); err != nil {
-			return "Failed", err
+			return "Failed", fmt.Errorf("updating Expansion Set original image %s: %w", id, err)
 		}
 	}
 	key, err := s.images.PresizeCover(ctx, dto.SetCoverRequest{ID: row.ID, ImageKey: row.ImageKey, CoverKey: row.CoverKey})
 	if err != nil {
-		return "Failed", err
+		return "Failed", fmt.Errorf("presizing Expansion Set cover %s: %w", id, err)
 	}
 	row.CoverKey = key
 	if _, err := s.sets.Update(ctx, row); err != nil {
-		return "Failed", err
+		return "Failed", fmt.Errorf("updating Expansion Set cover %s: %w", id, err)
 	}
 	return "Newly hosted", nil
 }
