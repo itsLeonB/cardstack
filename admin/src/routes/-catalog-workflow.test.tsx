@@ -187,7 +187,7 @@ it("shows provider waiting separately from failures and reopens saved collection
     active: run,
     selected: { ...run, step: "collect-embeddings", attemptNumber: 1, attempt },
   }
-  renderAdminAt("/catalog-workflow?run=" + runID)
+  await renderAdminAt("/catalog-workflow?run=" + runID).load()
   expect(
     await screen.findByText(
       "Waiting for provider. Pending jobs are not failures. Saved results are kept."
@@ -257,7 +257,7 @@ it("shows provider waiting separately from failures and reopens saved collection
     },
   }
   cleanup()
-  renderAdminAt("/catalog-workflow?run=" + runID)
+  await renderAdminAt("/catalog-workflow?run=" + runID).load()
   expect(await screen.findByText("Status: partially failed")).toBeTruthy()
   expect(
     screen.queryByText(
