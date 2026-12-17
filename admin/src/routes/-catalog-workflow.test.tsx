@@ -235,6 +235,152 @@ it.each([
   }
 )
 
+it("separates image coverage and asset outcomes from hidden execution details", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      attemptNumber: 1,
+      attempt: {
+        id: "media-attempt",
+        number: 1,
+        version: 1,
+        complete: true,
+        status: "partially-failed",
+        startedAt: run.createdAt,
+        finishedAt: run.updatedAt,
+        updatedAt: run.updatedAt,
+        steps: [
+          {
+            name: "host-images",
+            operation: "host-images",
+            status: "partially-failed",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            evidence: [
+              {
+                name: "Card image coverage",
+                origin: "ingest-asia",
+                recordedAt: run.updatedAt,
+                counts: [
+                  {
+                    name: "Cards with a hosted image",
+                    unit: "Cards",
+                    kind: "snapshot",
+                    value: 1,
+                  },
+                  {
+                    name: "Missing Source images",
+                    unit: "Source images",
+                    kind: "snapshot",
+                    value: 1,
+                  },
+                  {
+                    name: "Cards using fallback",
+                    unit: "Cards",
+                    kind: "snapshot",
+                    value: 1,
+                  },
+                  {
+                    name: "Invalid Source images",
+                    unit: "Source images",
+                    kind: "snapshot",
+                    value: null,
+                  },
+                ],
+              },
+              {
+                name: "Card image transfers",
+                origin: "ingest-asia",
+                recordedAt: run.updatedAt,
+                counts: [
+                  {
+                    name: "Newly hosted images",
+                    unit: "images",
+                    kind: "attempt-change",
+                    value: 1,
+                  },
+                  {
+                    name: "Upload failures",
+                    unit: "images",
+                    kind: "attempt-change",
+                    value: 2,
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            name: "host-assets",
+            operation: "host-assets",
+            status: "completed-with-warnings",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            evidence: [
+              {
+                name: "Expansion Set logos",
+                origin: "host-images",
+                recordedAt: run.updatedAt,
+                counts: [
+                  {
+                    name: "Missing",
+                    unit: "assets",
+                    kind: "snapshot",
+                    value: 3,
+                  },
+                  {
+                    name: "Failed",
+                    unit: "assets",
+                    kind: "attempt-change",
+                    value: 0,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }
+  for (let load = 0; load < 2; load++) {
+    renderAdminAt("/catalog-workflow?run=" + runID)
+    await screen.findByRole("heading", { name: "Card image coverage" })
+    expect(
+      screen.getByText(/Source images count records, not distinct Cards/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText("Cards with a hosted image (snapshot):")
+    ).toBeTruthy()
+    expect(screen.getByText("Cards using fallback (snapshot):")).toBeTruthy()
+    expect(screen.getByText("Unknown Source images")).toBeTruthy()
+    expect(
+      screen.getByText("Newly hosted images (attempt change):")
+    ).toBeTruthy()
+    fireEvent.click(
+      screen.getByText("Host catalog assets · completed with warnings")
+    )
+    expect(
+      screen.getByRole("heading", { name: "Expansion Set logos" })
+    ).toBeTruthy()
+    const origin = screen.getAllByText(
+      "Executed during: Repair and discover Cards"
+    )[0]
+    expect(origin.closest("details")?.open).toBe(false)
+    fireEvent.click(origin.closest("details")!.querySelector("summary")!)
+    expect(origin.closest("details")?.open).toBe(true)
+    cleanup()
+  }
+})
+
 it("keeps checkpoints and Restart visible when report reads fail", async () => {
   current = {
     active: null,
@@ -462,6 +608,106 @@ it("updates elapsed time while the saved report has not changed", async () => {
     { timeout: 1800 }
   )
   expect(screen.getByText("Step elapsed: 5 seconds")).toBeTruthy()
+})
+
+it("expands saved failure groups and copies only the displayed safe details", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  })
+  const failure = {
+    source: "pokemon-asia",
+    operation: "compare-source-image",
+    reason: "Operation failed.",
+    severity: "retryable-error" as const,
+    recordedAt: "2026-01-01T00:01:00Z",
+    affectedCount: 2,
+    unit: "Card Source Records",
+    identifiers: ["123", "124"],
+    impact: "Completed writes were kept.",
+    action: "Check the service before manual Restart.",
+  }
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      attemptNumber: 1,
+      attempt: {
+        id: runID,
+        number: 1,
+        version: 1,
+        complete: true,
+        status: "failed",
+        startedAt: run.createdAt,
+        updatedAt: run.updatedAt,
+        finishedAt: run.updatedAt,
+        steps: [
+          {
+            name: "host-images",
+            operation: "host-images",
+            status: "failed",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            failures: [
+              failure,
+              {
+                ...failure,
+                source: "tcgcollector",
+                operation: "discover-source",
+                reason: "The operation timed out.",
+                affectedCount: null,
+                identifiers: [],
+                severity: "intervention",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }
+  renderAdminAt("/catalog-workflow?run=" + runID)
+  const summary = await screen.findByText(
+    "Pokémon Asia · compare source image · Retryable error"
+  )
+  expect(summary.closest("details")?.open).toBe(false)
+  fireEvent.click(summary)
+  expect(summary.closest("details")?.open).toBe(true)
+  expect(screen.getByText("Affected Card Source Records: 2")).toBeTruthy()
+  expect(screen.getByText("Affected Card Source Records: Unknown")).toBeTruthy()
+  expect(screen.getByText("Identifiers: 123, 124")).toBeTruthy()
+  const copy = screen.getAllByRole("button", { name: "Copy safe details" })[0]!
+  copy.focus()
+  expect(document.activeElement).toBe(copy)
+  fireEvent.click(copy)
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce())
+  expect(writeText.mock.calls[0]?.[0]).toBe(
+    [
+      "Source: Pokémon Asia",
+      "Operation: compare source image",
+      "Severity: Retryable error",
+      "Reason: Operation failed.",
+      "Observed: 2026-01-01T00:01:00Z",
+      "Affected Card Source Records: 2",
+      "Identifiers: 123, 124",
+      "Impact: Completed writes were kept.",
+      "Next action: Check the service before manual Restart.",
+    ].join("\n")
+  )
+  expect(await screen.findByText("Safe details copied.")).toBeTruthy()
+  writeText.mockRejectedValueOnce(new Error("private clipboard exception"))
+  fireEvent.click(copy)
+  expect(
+    await screen.findByText(
+      "Could not copy. Select the details and copy them manually."
+    )
+  ).toBeTruthy()
+  expect(screen.queryByText("private clipboard exception")).toBeNull()
 })
 
 it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {

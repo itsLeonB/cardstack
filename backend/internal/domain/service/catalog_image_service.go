@@ -47,6 +47,10 @@ func (s *CatalogImageService) Refresh(ctx context.Context) error {
 }
 
 func (s *CatalogImageService) Repair(ctx context.Context, req dto.CatalogImagesRepair) (dto.CatalogImageRepairs, error) {
+	defer s.reportImages(ctx)
+	for _, name := range []string{"Newly hosted images", "Download failures", "Upload failures"} {
+		RecordCatalogMediaCount(ctx, entity.CatalogHostImages, "Card image transfers", entity.CatalogReportCount{Name: name, Unit: "images", Kind: "attempt-change", Value: new(int64(0))})
+	}
 	var repaired dto.CatalogImageRepairs
 	cards := req.Cards
 	if cards == nil {

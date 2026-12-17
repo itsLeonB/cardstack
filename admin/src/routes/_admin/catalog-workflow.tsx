@@ -4,6 +4,7 @@ import { Link, createFileRoute } from "@tanstack/react-router"
 import { CatalogRunHistory } from "@/components/admin/catalog-run-history"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
+import { CatalogFailureDetails } from "@/components/catalog-failure-details"
 import { Button } from "@/components/ui/button"
 import {
   getGetCatalogRunQueryKey,
@@ -38,7 +39,7 @@ const steps = new Map([
   ["ingest-asia", "Repair and discover Cards"],
   ["ingest-collector", "Repair and discover Cards (saved source step)"],
   ["host-images", "Check and host Card images"],
-  ["host-assets", "Host Series logos and set covers"],
+  ["host-assets", "Host catalog assets"],
   ["submit-embeddings", "Submit image embeddings"],
   ["collect-embeddings", "Collect known embedding jobs"],
 ])
@@ -359,6 +360,9 @@ function CatalogWorkflowPage() {
                         seconds
                       </p>
                     )}
+                    {step.failures && step.failures.length > 0 && (
+                      <CatalogFailureDetails failures={step.failures} />
+                    )}
                     {step.error && <p role="alert">{step.error}</p>}
                     {step.error && (
                       <p>
@@ -435,6 +439,21 @@ function CatalogWorkflowPage() {
                         </p>
                       </>
                     )}
+                    {step.name === "host-images" && (
+                      <p>
+                        Source images count records, not distinct Cards. A Card
+                        can have images from both Sources. A working fallback
+                        counts as coverage. Hosted-image snapshots include newly
+                        hosted images. Missing and invalid images are not
+                        transfer failures.
+                      </p>
+                    )}
+                    {step.name === "host-assets" && (
+                      <p>
+                        Assets are grouped by type. Missing means unavailable;
+                        Failed means a technical operation did not succeed.
+                      </p>
+                    )}
                     {(step.evidence ?? []).map((operation) => (
                       <section
                         key={operation.name + operation.recordedAt}
@@ -457,16 +476,21 @@ function CatalogWorkflowPage() {
                             </p>
                           </>
                         )}
-                        <p>
-                          Executed during:{" "}
-                          {steps.get(operation.origin) ?? operation.origin}
-                        </p>
-                        <p>
-                          Observed:{" "}
-                          <time dateTime={operation.recordedAt}>
-                            {new Date(operation.recordedAt).toLocaleString()}
-                          </time>
-                        </p>
+                        <details>
+                          <summary className="cursor-pointer">
+                            Execution details
+                          </summary>
+                          <p>
+                            Executed during:{" "}
+                            {steps.get(operation.origin) ?? operation.origin}
+                          </p>
+                          <p>
+                            Observed:{" "}
+                            <time dateTime={operation.recordedAt}>
+                              {new Date(operation.recordedAt).toLocaleString()}
+                            </time>
+                          </p>
+                        </details>
                         <dl>
                           {operation.counts.map((count) => (
                             <div

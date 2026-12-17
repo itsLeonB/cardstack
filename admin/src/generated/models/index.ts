@@ -31,6 +31,8 @@ export * from './cardSourceRecord.ts';
 export * from './cardSummary.ts';
 export * from './catalogAttempt.ts';
 export * from './catalogAttemptSummary.ts';
+export * from './catalogFailureReport.ts';
+export * from './catalogFailureReportSeverity.ts';
 export * from './catalogIngestionOutcomes.ts';
 export * from './catalogOperationReport.ts';
 export * from './catalogReportCount.ts';

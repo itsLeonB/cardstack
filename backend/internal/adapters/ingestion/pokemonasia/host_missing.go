@@ -9,6 +9,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/gorm"
@@ -167,6 +168,7 @@ func (in *Ingester) HostSetLogos(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	service.RecordCatalogAsset(ctx, "Expansion Set logos", "")
 	before := in.failureCount()
 	in.hostSetLogos(ctx, sets)
 	in.failuresMu.Lock()
@@ -183,8 +185,10 @@ func (in *Ingester) hostSetLogos(ctx context.Context, sets []entity.ExpansionSet
 	for i, set := range sets {
 		switch {
 		case set.LogoKey != "":
+			service.RecordCatalogAsset(ctx, "Expansion Set logos", "Already hosted")
 			logger.Infof("[%d/%d] set %s: logo already hosted", i+1, len(sets), set.Code)
 		case set.SourceLogoURL == "":
+			service.RecordCatalogAsset(ctx, "Expansion Set logos", "Missing")
 			logger.Infof("[%d/%d] set %s: no logo address, nothing to host", i+1, len(sets), set.Code)
 		default:
 			failedBefore := in.failureCount()
