@@ -8,18 +8,24 @@ import (
 )
 
 func ToCatalogSubmissionReport(summary dto.SubmitCatalogSummary, observedAt time.Time) entity.CatalogOperationReport {
-	var total, noImage, embedded, inFlight *int64
+	var total, noImage, embedded, inFlight, reused *int64
 	if summary.CountsAvailable {
-		total, noImage, embedded, inFlight = &summary.Total, &summary.NoImage, &summary.AlreadyEmbedded, &summary.InFlight
+		total, noImage, embedded, inFlight, reused = &summary.Total, &summary.NoImage, &summary.AlreadyEmbedded, &summary.InFlight, &summary.ReusedJobs
 	}
 	return entity.CatalogOperationReport{Name: "submit-embedding-inputs", Origin: entity.CatalogSubmitEmbeddings, RecordedAt: observedAt, Counts: []entity.CatalogReportCount{
 		{Name: "Cards checked", Unit: "Cards", Kind: "snapshot", Value: total},
-		{Name: "Cards without images", Unit: "Cards", Kind: "snapshot", Value: noImage},
+		{Name: "Cards without usable images", Unit: "Cards", Kind: "snapshot", Value: noImage},
 		{Name: "Cards already embedded", Unit: "Cards", Kind: "snapshot", Value: embedded},
 		{Name: "Cards in saved submissions (acceptance may be unknown)", Unit: "Cards", Kind: "snapshot", Value: inFlight},
 		{Name: "Confirmed submitted inputs", Unit: "images", Kind: "attempt-change", Value: new(int64(summary.Submitted))},
 		{Name: "Confirmed new provider jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.Batches))},
 		{Name: "Failed image preparations", Unit: "images", Kind: "attempt-change", Value: new(int64(summary.Failed))},
+		{Name: "Eligible Cards", Unit: "Cards", Kind: "snapshot", Value: summary.Eligible},
+		{Name: "Prepared input images", Unit: "images", Kind: "attempt-change", Value: new(int64(summary.Prepared))},
+		{Name: "Reused provider jobs", Unit: "jobs", Kind: "snapshot", Value: reused},
+		{Name: "Failed provider submissions", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.Rejected))},
+		{Name: "Unknown provider acceptance", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.Unknown))},
+		{Name: "Accepted provider jobs not saved", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.UnsavedJobs))},
 	}}
 }
 

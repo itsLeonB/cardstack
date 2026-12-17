@@ -210,7 +210,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			}
 			run.Step = failedStep
 			if step.Name == entity.CatalogSubmitEmbeddings {
-				report.Error = "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
+				report.Error = submissionReportError(report.Evidence)
 			} else if apperr.IsCatalogPartial(err) {
 				report.Error = "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
 			} else {
