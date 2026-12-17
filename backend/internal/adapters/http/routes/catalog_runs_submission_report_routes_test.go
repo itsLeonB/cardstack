@@ -35,7 +35,7 @@ func TestCatalogSubmissionReportSeparatesCardsInputsAndJobs(t *testing.T) {
 	broken := seedCatalogCard(t, api, c, "broken", "cards/broken")
 	seedCatalogCard(t, api, c, "missing", "")
 	staging := seedCatalogCard(t, api, c, "staging", "")
-	require.NoError(t, api.db.Model(&staging).Updates(map[string]any{"image_key": "cards/" + staging.ID.String(), "image_upload_pending": true}).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&staging).Updates(map[string]any{"image_key": "cards/" + staging.ID.String(), "image_upload_pending": true}).Error)
 	embedded := seedCatalogCard(t, api, c, "embedded", "cards/embedded")
 	known := seedCatalogCard(t, api, c, "known", "cards/known")
 	knownToo := seedCatalogCard(t, api, c, "known-too", "cards/known-too")
@@ -106,8 +106,7 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 			provider.EXPECT().Prepare(mock.Anything, mock.Anything).Return("files/input", nil).Once()
 			provider.EXPECT().Submit(mock.Anything, mock.Anything).Return(tc.job, tc.failure).Once()
 			if tc.unsaved > 0 {
-				require.NoError(t, api.db.Exec(`CREATE FUNCTION reject_job_save() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'private storage outage'; END $$`).Error)
-				require.NoError(t, api.db.Exec(`CREATE TRIGGER reject_job_save BEFORE UPDATE ON embedding_batches FOR EACH ROW WHEN (NEW.job_name <> '') EXECUTE FUNCTION reject_job_save()`).Error)
+				repo = &acceptedJobSaveFailureRepository{EmbeddingRepository: repo, jobName: tc.job}
 			}
 			job := service.NewEmbeddingService(repo, provider, images, mapper.NewImageHost("https://fixture-images.test"), api.model)
 			runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
@@ -145,4 +144,16 @@ func TestCatalogSubmissionReportKeepsRejectionSeparateFromUnknownAcceptance(t *t
 			}
 		})
 	}
+}
+
+type acceptedJobSaveFailureRepository struct {
+	repository.EmbeddingRepository
+	jobName string
+}
+
+func (r *acceptedJobSaveFailureRepository) SaveIntent(ctx context.Context, batch entity.EmbeddingBatch) error {
+	if batch.JobName == r.jobName {
+		return errors.New("private storage outage")
+	}
+	return r.EmbeddingRepository.SaveIntent(ctx, batch)
 }

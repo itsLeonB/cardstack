@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestCatalogCollectionReportsPendingAndCompletedResults(t *testing.T) {
@@ -54,7 +55,7 @@ func TestCatalogCollectionReportsPendingAndCompletedResults(t *testing.T) {
 			provider.EXPECT().Collect(mock.Anything, batch.JobName).Return(embedding.Outcome{Status: embedding.JobSucceeded, Failures: map[string]string{card.ID.String(): "invalid vector"}}, nil).Once()
 		default:
 			if name == "stale" {
-				require.NoError(t, api.db.Model(&card).Update("image_version", "new-image").Error)
+				require.NoError(t, api.db.WithContext(t.Context()).Model(&card).Update("image_version", "new-image").Error)
 			}
 			provider.EXPECT().Collect(mock.Anything, batch.JobName).Return(outcome, nil).Once()
 		}
@@ -76,7 +77,7 @@ func TestCatalogCollectionReportsPendingAndCompletedResults(t *testing.T) {
 	assert.Equal(t, "waiting-for-provider", collect.Status)
 	assert.Equal(t, "Check embedding jobs", collect.Operation)
 	require.NotEmpty(t, collect.Evidence)
-	counts := collectionCounts(collect.Evidence)
+	counts := collectionCounts(t, collect.Evidence)
 	assert.Equal(t, int64(3), counts["Completed jobs"])
 	assert.Equal(t, int64(1), counts["Jobs observed processing"])
 	assert.Equal(t, int64(1), counts["Failed jobs"])
@@ -89,7 +90,7 @@ func TestCatalogCollectionReportsPendingAndCompletedResults(t *testing.T) {
 	worker.Wait()
 	saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected
 	assert.Equal(t, "partially-failed", saved.Attempt.Status)
-	counts = collectionCounts(saved.Attempt.Steps[4].Evidence)
+	counts = collectionCounts(t, saved.Attempt.Steps[4].Evidence)
 	assert.Equal(t, int64(2), counts["Saved embeddings"])
 	pendingCards, err := repo.ListPendingCards(t.Context(), api.model, "catalog", c.set.Code)
 	require.NoError(t, err)
@@ -115,11 +116,16 @@ func TestCatalogCollectionReportsSaveFailureWithoutLosingSavedResults(t *testing
 		if name == "save-error" {
 			unsaved = batch.ID
 			call.Run(func(context.Context, string) {
-				assert.NoError(t, api.db.Exec("ALTER TABLE card_embeddings ADD CONSTRAINT simulated_save_failure CHECK (false) NOT VALID").Error)
+				assert.NoError(t, api.db.Callback().Create().Before("gorm:create").Register("simulated_save_failure", func(db *gorm.DB) {
+					if db.Statement.Table == "card_embeddings" {
+						db.Error = errors.New("simulated_save_failure")
+					}
+				}))
 			})
 		}
 		call.Return(embedding.Outcome{Status: embedding.JobSucceeded, Vectors: map[string][]float32{card.ID.String(): vector}}, nil).Once()
 	}
+	defer func() { require.NoError(t, api.db.Callback().Create().Remove("simulated_save_failure")) }()
 	job := service.NewEmbeddingService(repo, provider, mocks.NewMockImageFetcher(t), mapper.NewImageHost("https://fixture-images.test"), api.model)
 	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
 	worker := catalogrunner.NewWorker(t.Context(), runs, []catalogrunner.Step{{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }}, catalogrunner.EmbeddingSteps(job)[1]}, "save-report")
@@ -128,7 +134,7 @@ func TestCatalogCollectionReportsSaveFailureWithoutLosingSavedResults(t *testing
 	worker.Wait()
 	saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected
 	assert.Equal(t, "failed", saved.State)
-	counts := collectionCounts(saved.Attempt.Steps[4].Evidence)
+	counts := collectionCounts(t, saved.Attempt.Steps[4].Evidence)
 	assert.Equal(t, int64(2), counts["Completed jobs"])
 	assert.Equal(t, int64(1), counts["Saved embeddings"])
 	assert.Equal(t, int64(1), counts["Failed-to-save embeddings"])
@@ -143,14 +149,19 @@ func TestCatalogCollectionReportsSaveFailureWithoutLosingSavedResults(t *testing
 	assert.NotContains(t, saved.Error, "simulated_save_failure")
 }
 
-func collectionCounts(evidence []entity.CatalogOperationReport) map[string]int64 {
+func collectionCounts(t *testing.T, evidence []entity.CatalogOperationReport) map[string]int64 {
+	t.Helper()
 	counts := make(map[string]int64)
 	for _, operation := range evidence {
 		for _, count := range operation.Counts {
+			if count.Name == "Saved embeddings" {
+				require.NotNil(t, count.Value, count.Name)
+			}
 			if count.Value != nil {
 				counts[count.Name] += *count.Value
 			}
 		}
 	}
+	require.Contains(t, counts, "Saved embeddings")
 	return counts
 }
