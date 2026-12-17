@@ -24,16 +24,27 @@ func ToCatalogSubmissionReport(summary dto.SubmitCatalogSummary, observedAt time
 }
 
 func ToCatalogCollectionReport(summary dto.CollectBatchesSummary, observedAt time.Time) entity.CatalogOperationReport {
-	var batches, running *int64
-	if summary.CountsAvailable {
-		batches, running = new(int64(summary.Batches)), new(int64(summary.Running))
+	value := func(count int) *int64 {
+		if !summary.CountsAvailable {
+			return nil
+		}
+		return new(int64(count))
+	}
+	awaiting := value(summary.Awaiting)
+	if summary.AwaitingUnknown {
+		awaiting = nil
 	}
 	return entity.CatalogOperationReport{Name: "collect-embedding-results", Origin: entity.CatalogCollectEmbeddings, RecordedAt: observedAt, Counts: []entity.CatalogReportCount{
-		{Name: "Jobs listed", Unit: "jobs", Kind: "snapshot", Value: batches},
-		{Name: "Jobs observed processing", Unit: "jobs", Kind: "snapshot", Value: running},
-		{Name: "Collected jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.Collected))},
-		{Name: "Failed jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.FailedBatches))},
-		{Name: "Saved embeddings", Unit: "results", Kind: "attempt-change", Value: new(int64(summary.NewlyEmbedded))},
-		{Name: "Collection errors", Unit: "errors", Kind: "attempt-change", Value: new(int64(summary.Failed))},
+		{Name: "Jobs listed", Unit: "jobs", Kind: "snapshot", Value: value(summary.Batches)},
+		{Name: "Jobs observed processing", Unit: "jobs", Kind: "snapshot", Value: value(summary.Running)},
+		{Name: "Completed jobs", Unit: "jobs", Kind: "attempt-change", Value: value(summary.CompletedJobs)},
+		{Name: "Collected jobs", Unit: "jobs", Kind: "attempt-change", Value: value(summary.Collected)},
+		{Name: "Failed jobs", Unit: "jobs", Kind: "attempt-change", Value: value(summary.FailedBatches)},
+		{Name: "Saved embeddings", Unit: "results", Kind: "attempt-change", Value: value(summary.NewlyEmbedded)},
+		{Name: "Awaiting embeddings", Unit: "results", Kind: "snapshot", Value: awaiting},
+		{Name: "Invalid embeddings", Unit: "results", Kind: "attempt-change", Value: value(summary.Invalid)},
+		{Name: "Stale discarded embeddings", Unit: "results", Kind: "attempt-change", Value: value(summary.Stale)},
+		{Name: "Failed-to-save embeddings", Unit: "results", Kind: "attempt-change", Value: value(summary.FailedToSave)},
+		{Name: "Collection errors", Unit: "errors", Kind: "attempt-change", Value: value(summary.Failed)},
 	}}
 }

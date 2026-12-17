@@ -305,6 +305,13 @@ function CatalogWorkflowPage() {
                   </summary>
                   <div className="mt-3 flex flex-col gap-2">
                     <p>Operation: {step.operation}</p>
+                    {step.name === "collect-embeddings" &&
+                      step.status === "waiting-for-provider" && (
+                        <p role="status">
+                          Waiting for provider. Pending jobs are not failures.
+                          Saved results are kept.
+                        </p>
+                      )}
                     <p>
                       Started:{" "}
                       {step.startedAt ? (

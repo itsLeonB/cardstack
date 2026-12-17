@@ -23,10 +23,11 @@ import (
 type Step struct {
 	Name string
 	// ResumeFrom accepts a saved checkpoint from before steps were combined.
-	ResumeFrom string
-	Run        func(context.Context) error
-	RunReport  func(context.Context) ([]entity.CatalogOperationReport, error)
-	Ingest     func(context.Context) (entity.CatalogIngestionOutcomes, error)
+	ResumeFrom    string
+	Run           func(context.Context) error
+	RunReport     func(context.Context) ([]entity.CatalogOperationReport, error)
+	RunCollection func(context.Context, func([]entity.CatalogOperationReport, bool, bool)) ([]entity.CatalogOperationReport, error)
+	Ingest        func(context.Context) (entity.CatalogIngestionOutcomes, error)
 }
 
 type Worker struct {
@@ -126,7 +127,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 	attempt.Status = "running"
 	defer func() {
 		now := time.Now().UTC()
-		if attempt.Status == "running" {
+		if attempt.Status == "running" || attempt.Status == "waiting-for-provider" {
 			attempt.Status = "interrupted"
 		}
 		attempt.FinishedAt = &now
@@ -163,6 +164,18 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}
+			} else if step.RunCollection != nil {
+				report.Evidence, err = step.RunCollection(ctx, func(evidence []entity.CatalogOperationReport, waiting, failed bool) {
+					report.Evidence = evidence
+					report.Status, attempt.Status = "running", "running"
+					if waiting {
+						report.Status, attempt.Status = "waiting-for-provider", "waiting-for-provider"
+					}
+					if failed {
+						report.Error = "Some collection operations failed. Successful results were kept; pending jobs are still being checked."
+					}
+					w.saveReport(ctx, attempt)
+				})
 			} else if step.RunReport != nil {
 				report.Evidence, err = step.RunReport(ctx)
 			} else {

@@ -13,7 +13,6 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/core/config"
-	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
@@ -62,33 +61,8 @@ func EmbeddingSteps(embeddings service.EmbeddingService) []Step {
 			}
 			return evidence, nil
 		}},
-		{Name: entity.CatalogCollectEmbeddings, RunReport: func(ctx context.Context) ([]entity.CatalogOperationReport, error) {
-			var evidence []entity.CatalogOperationReport
-			for {
-				summary, err := embeddings.CollectBatches(ctx)
-				evidence = append(evidence, mapper.ToCatalogCollectionReport(summary, time.Now().UTC()))
-				if err != nil {
-					return evidence, err
-				}
-				if summary.Failed > 0 || summary.FailedBatches > 0 {
-					return evidence, ungerr.Unknown("Embedding collection has failures; known jobs and successful vectors were kept")
-				}
-				if summary.Running == 0 {
-					return evidence, nil
-				}
-				logger.Info("embedding jobs are running; checking in 60 seconds")
-				wait := summary.CheckAfter
-				if wait <= 0 {
-					wait = time.Minute
-				}
-				timer := time.NewTimer(wait)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return evidence, ctx.Err()
-				case <-timer.C:
-				}
-			}
+		{Name: entity.CatalogCollectEmbeddings, RunCollection: func(ctx context.Context, observe func([]entity.CatalogOperationReport, bool, bool)) ([]entity.CatalogOperationReport, error) {
+			return collectEmbeddingReports(ctx, embeddings, observe)
 		}},
 	}
 }

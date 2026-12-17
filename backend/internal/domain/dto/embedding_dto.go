@@ -32,6 +32,12 @@ type SubmitCatalogSummary struct {
 // that did not embed and the batches whose check errored; either makes the
 // command exit non-zero.
 type CollectBatchesSummary struct {
+	CompletedJobs   int
+	Awaiting        int
+	AwaitingUnknown bool
+	Invalid         int
+	Stale           int
+	FailedToSave    int
 	NewlyEmbedded   int
 	CountsAvailable bool
 	CheckAfter      time.Duration

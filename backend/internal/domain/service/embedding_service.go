@@ -153,6 +153,8 @@ func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatch
 			}
 			if batch.NextCheckAt != nil && batch.NextCheckAt.After(time.Now()) {
 				summary.Running++
+				summary.Awaiting += len(batch.ImageVersions)
+				summary.AwaitingUnknown = summary.AwaitingUnknown || batch.ImageVersions == nil
 				wait := time.Until(*batch.NextCheckAt)
 				if summary.CheckAfter == 0 || wait < summary.CheckAfter {
 					summary.CheckAfter = wait
@@ -175,6 +177,7 @@ func (s *embeddingService) CollectBatches(ctx context.Context) (dto.CollectBatch
 func (s *embeddingService) collectBatch(ctx context.Context, batch entity.EmbeddingBatch, position string, summary *dto.CollectBatchesSummary) error {
 	// A committed receipt makes recovery independent of result-file retention.
 	if len(batch.Outcomes) > 0 {
+		summary.CompletedJobs++
 		return s.finishBatch(ctx, batch, summary)
 	}
 	outcome, err := s.embedder.Collect(ctx, batch.JobName)
@@ -218,7 +221,12 @@ func (s *embeddingService) collectBatch(ctx context.Context, batch entity.Embedd
 			next = time.Now().Add(time.Minute)
 		}
 		batch.NextCheckAt = &next
+		if wait := time.Until(next); summary.CheckAfter == 0 || wait < summary.CheckAfter {
+			summary.CheckAfter = wait
+		}
 		summary.Running++
+		summary.Awaiting += len(batch.ImageVersions)
+		summary.AwaitingUnknown = summary.AwaitingUnknown || batch.ImageVersions == nil
 		logger.Infof("%s embedding provider job is running", position)
 		return s.repo.SaveCollection(ctx, batch)
 	case embedding.JobFailed:
@@ -236,6 +244,7 @@ func (s *embeddingService) collectBatch(ctx context.Context, batch entity.Embedd
 		logger.Warnf("%s embedding provider job stopped without results", position)
 		return s.repo.SaveCollection(ctx, batch)
 	case embedding.JobSucceeded:
+		summary.CompletedJobs++
 		return s.storeBatch(ctx, batch, outcome, position, summary)
 	default:
 		return ungerr.Unknownf("invalid embedding job state %q", outcome.Status)
@@ -266,6 +275,7 @@ func (s *embeddingService) storeBatch(ctx context.Context, batch entity.Embeddin
 	}
 	stored, err := s.repo.StoreBatchResults(ctx, &batch, rows)
 	if err != nil {
+		summary.FailedToSave += len(rows)
 		return err
 	}
 	summary.NewlyEmbedded += stored
@@ -279,7 +289,10 @@ func (s *embeddingService) finishBatch(ctx context.Context, batch entity.Embeddi
 		case "success":
 			summary.Embedded++
 		case "failed", "missing":
+			summary.Invalid++
 			summary.Failed++
+		case "obsolete":
+			summary.Stale++
 		}
 	}
 	if batch.CollectionError != "" {

@@ -14,6 +14,8 @@ import {
 } from "@tanstack/react-router"
 import type { AuthGate } from "@/lib/clerk-auth"
 import type { CatalogRunView } from "@/generated/models/catalogRunView"
+import type { CatalogStepReport } from "@/generated/models/catalogStepReport"
+import type { CatalogAttempt } from "@/generated/models/catalogAttempt"
 import { routeTree } from "@/routeTree.gen"
 
 // Clerk is the identity boundary; router, query client, generated calls, and route stay real.
@@ -86,6 +88,188 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+})
+
+it("shows provider waiting separately from failures and reopens saved collection results", async () => {
+  const collection = {
+    name: "collect-embeddings",
+    operation: "collect-embeddings",
+    status: "waiting-for-provider",
+    affectedCount: null,
+    finishedAt: null,
+    outcomes: null,
+    unit: "results",
+    error: "Invalid results were kept separate from saved results.",
+    startedAt: run.createdAt,
+    evidence: [
+      {
+        name: "collect-embedding-results",
+        origin: "collect-embeddings",
+        recordedAt: run.updatedAt,
+        counts: [
+          {
+            name: "Completed jobs",
+            unit: "jobs",
+            kind: "attempt-change",
+            value: 3,
+          },
+          {
+            name: "Jobs observed processing",
+            unit: "jobs",
+            kind: "snapshot",
+            value: 1,
+          },
+          {
+            name: "Failed jobs",
+            unit: "jobs",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Saved embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Awaiting embeddings",
+            unit: "results",
+            kind: "snapshot",
+            value: 2,
+          },
+          {
+            name: "Invalid embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Stale discarded embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Failed-to-save embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 0,
+          },
+        ],
+      },
+    ],
+  } satisfies CatalogStepReport
+  const attempt: CatalogAttempt = {
+    id: runID,
+    number: 1,
+    version: 1,
+    complete: true,
+    status: "waiting-for-provider",
+    finishedAt: null,
+    startedAt: run.createdAt,
+    updatedAt: run.updatedAt,
+    steps: [
+      {
+        name: "ingest-asia",
+        operation: "ingest-asia",
+        status: "partially-failed",
+        unit: "records",
+        error: "Source listing failed.",
+        affectedCount: null,
+        startedAt: null,
+        finishedAt: null,
+        outcomes: null,
+      },
+      collection,
+    ],
+  }
+  current = {
+    active: run,
+    selected: { ...run, step: "collect-embeddings", attemptNumber: 1, attempt },
+  }
+  renderAdminAt("/catalog-workflow?run=" + runID)
+  expect(
+    await screen.findByText(
+      "Waiting for provider. Pending jobs are not failures. Saved results are kept."
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Source listing failed.")).toBeTruthy()
+  expect(screen.getByText(collection.error)).toBeTruthy()
+  const counts = screen
+    .getByRole("heading", { name: "collect embedding results" })
+    .closest("section")!
+  expect(counts.textContent).toContain("Completed jobs (attempt change):3 jobs")
+  expect(counts.textContent).toContain(
+    "Awaiting embeddings (snapshot):2 results"
+  )
+  expect(counts.textContent).toContain(
+    "Invalid embeddings (attempt change):1 results"
+  )
+  expect(counts.textContent).toContain(
+    "Stale discarded embeddings (attempt change):1 results"
+  )
+  expect(counts.textContent).toContain(
+    "Failed-to-save embeddings (attempt change):0 results"
+  )
+  const savedCollection: CatalogStepReport = {
+    ...collection,
+    status: "partially-failed",
+    finishedAt: run.updatedAt,
+    evidence: [
+      ...collection.evidence,
+      {
+        ...collection.evidence[0],
+        recordedAt: "2026-01-01T00:01:00Z",
+        counts: [
+          {
+            name: "Saved embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 2,
+          },
+          {
+            name: "Jobs observed processing",
+            unit: "jobs",
+            kind: "snapshot",
+            value: 0,
+          },
+          {
+            name: "Awaiting embeddings",
+            unit: "results",
+            kind: "snapshot",
+            value: 0,
+          },
+        ],
+      },
+    ],
+  }
+  current = {
+    active: null,
+    selected: {
+      ...current.selected!,
+      state: "failed",
+      attempt: {
+        ...attempt,
+        status: "partially-failed",
+        finishedAt: run.updatedAt,
+        steps: [attempt.steps[0], savedCollection],
+      },
+    },
+  }
+  cleanup()
+  renderAdminAt("/catalog-workflow?run=" + runID)
+  expect(await screen.findByText("Status: partially failed")).toBeTruthy()
+  expect(
+    screen.queryByText(
+      "Waiting for provider. Pending jobs are not failures. Saved results are kept."
+    )
+  ).toBeNull()
+  expect(screen.getByText("Source listing failed.")).toBeTruthy()
+  expect(
+    screen.getAllByText("Saved embeddings (attempt change):")[1].parentElement
+      ?.textContent
+  ).toContain("2 results")
+  expect(posts).toEqual([])
 })
 
 function renderAdminAt(path: string) {

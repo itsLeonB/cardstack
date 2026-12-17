@@ -109,7 +109,7 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	require.NotNil(t, collection)
 	require.Len(t, collection.Steps[4].Evidence, 1)
 	assert.Equal(t, "failed", collection.Steps[4].Status)
-	assert.Equal(t, entity.CatalogReportCount{Name: "Collection errors", Unit: "errors", Kind: "attempt-change", Value: new(int64(1))}, collection.Steps[4].Evidence[0].Counts[5])
+	assert.Equal(t, int64(1), collectionCounts(collection.Steps[4].Evidence)["Collection errors"])
 	batches, err = repo.ListSubmittedBatches(t.Context())
 	require.NoError(t, err)
 	for _, saved := range batches {
@@ -134,8 +134,9 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	collectionWorker.Wait()
 	recovered := catalogView(t, api, c.bearerHeader, recovery.Run.ID).Selected.Attempt
 	require.NotNil(t, recovered)
-	assert.Equal(t, entity.CatalogReportCount{Name: "Collected jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(2))}, recovered.Steps[4].Evidence[0].Counts[2])
-	assert.Equal(t, entity.CatalogReportCount{Name: "Saved embeddings", Unit: "results", Kind: "attempt-change", Value: new(int64(0))}, recovered.Steps[4].Evidence[0].Counts[4])
+	counts := collectionCounts(recovered.Steps[4].Evidence)
+	assert.Equal(t, int64(2), counts["Collected jobs"])
+	assert.Equal(t, int64(0), counts["Saved embeddings"])
 }
 
 func TestCatalogCollectionKeepsPartialResultsAndRejectsStaleImages(t *testing.T) {
