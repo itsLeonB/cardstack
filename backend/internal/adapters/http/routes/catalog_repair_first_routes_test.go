@@ -252,6 +252,18 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						wantStep = "host-images"
 					}
 					assert.Equal(t, wantStep, failed.Step)
+					if tc.failedDetail {
+						require.NotNil(t, failed.Attempt)
+						sources := failed.Attempt.Steps[0].Outcomes.Sources
+						require.Len(t, sources, 2)
+						assert.Equal(t, entity.SourcePokemonAsia, sources[0].Source)
+						assert.Equal(t, "partially-failed", sources[0].Status)
+						require.NotEmpty(t, sources[0].Failures)
+						assert.Equal(t, "discover-source", sources[0].Failures[0].Operation)
+						assert.NotContains(t, sources[0].Failures[0].Reason, "private")
+						assert.Equal(t, entity.SourceTCGCollector, sources[1].Source)
+						assert.Equal(t, "completed", sources[1].Status)
+					}
 					var hostedSeries int64
 					require.NoError(t, api.db.Model(&entity.Series{}).Where("image_key <> ?", "").Count(&hostedSeries).Error)
 					assert.Positive(t, hostedSeries, "production asset hosting must finish despite the earlier error")

@@ -4,10 +4,12 @@ import (
 	"context"
 
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 
+	"github.com/itsLeonB/ezutil/v2"
 	"github.com/itsLeonB/ungerr"
 
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
@@ -17,8 +19,9 @@ import (
 )
 
 // CardDiscoverySource shares one source pass with repair and creation.
-type CardDiscoverySource interface {
-	Discover(context.Context, CardIngestionService) error
+type CardDiscoverySource struct {
+	Source   string
+	Discover func(context.Context, CardIngestionService) error
 }
 
 type CardIngestionRunService interface {
@@ -88,6 +91,23 @@ func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardR
 
 func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes entity.CatalogIngestionOutcomes, err error) {
 	outcomes.Version = 1
+	if len(s.sources) > 0 {
+		outcomes.Sources = ezutil.MapSlice(s.sources, func(source CardDiscoverySource) entity.CatalogSourceReport {
+			return entity.CatalogSourceReport{Source: source.Source, Status: "not-started"}
+		})
+	}
+	recordFailure := func(source, operation, reason string) {
+		for i := range outcomes.Sources {
+			if outcomes.Sources[i].Source == source {
+				outcomes.Sources[i].Status = "partially-failed"
+				failure := entity.CatalogSourceFailure{Operation: operation, Reason: reason}
+				if !slices.Contains(outcomes.Sources[i].Failures, failure) {
+					outcomes.Sources[i].Failures = append(outcomes.Sources[i].Failures, failure)
+				}
+				return
+			}
+		}
+	}
 	sourceCountsAvailable := false
 	outcomes.SourceCountsAvailable = &sourceCountsAvailable
 	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}}
@@ -129,16 +149,21 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		outcomes.CardsWithoutHostedImage = &missing
 	}()
 	var failures error
-	for _, source := range s.sources {
+	for i, source := range s.sources {
 		if err := ctx.Err(); err != nil {
 			return outcomes, errors.Join(failures, err)
 		}
+		outcomes.Sources[i].Status = "running"
 		if err := source.Discover(ctx, discovery); err != nil {
+			recordFailure(source.Source, "discover-source", "Source discovery failed. Completed observations were kept; incomplete discovery blocks new Cards.")
 			if !apperr.IsCatalogPartial(err) {
+				outcomes.Sources[i].Status = "failed"
 				return outcomes, errors.Join(failures, err)
 			}
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, err)
+		} else {
+			outcomes.Sources[i].Status = "completed"
 		}
 	}
 	incompleteDiscovery := failures != nil
@@ -149,6 +174,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		result, err := s.identity.Repair(ctx, req)
 		if err != nil {
+			recordFailure(req.Observation.Source, "repair-source-record", "Source record repair failed. Completed writes were kept.")
 			return outcomes, err
 		}
 		if result.State == "deferred" || result.Reason == "comparison-image-unavailable" || result.Reason == "comparison-image-failed" {
@@ -156,6 +182,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 		discovery.record(req, result)
 		if result.RetryableError {
+			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.")
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}
@@ -183,10 +210,12 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		// Save repeats identity and Admin checks under the set lock, not a saved assessment.
 		result, err := s.identity.Save(ctx, req)
 		if err != nil {
+			recordFailure(req.Observation.Source, "save-source-record", "Source record processing failed. Completed writes were kept.")
 			return outcomes, err
 		}
 		discovery.record(req, result)
 		if result.RetryableError {
+			recordFailure(req.Observation.Source, "compare-source-image", "Source image comparison failed. Saved catalog data and review decisions were kept.")
 			outcomes.RetryableErrors++
 			failures = errors.Join(failures, &apperr.CatalogPartialError{Err: ungerr.Unknown("Comparison image failed")})
 		}

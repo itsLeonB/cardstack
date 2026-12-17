@@ -102,6 +102,180 @@ function renderAdminAt(path: string) {
   return router
 }
 
+it("keeps checkpoints and Restart visible when report reads fail", async () => {
+  current = {
+    active: null,
+    selected: { ...run, state: "failed", attemptNumber: 1 },
+    reportError:
+      "Could not read saved reports. The current checkpoint is available.",
+  }
+  renderAdminAt("/catalog-workflow")
+  expect(await screen.findByText(current.reportError!)).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Restart" })).toBeTruthy()
+  expect(
+    screen.getByRole("button", { name: "Start" }).hasAttribute("disabled")
+  ).toBe(false)
+  expect(screen.getByRole("button", { name: "Retry report" })).toBeTruthy()
+  fireEvent.click(screen.getByText("Technical details"))
+  expect(screen.getByText("Checkpoint: host-images")).toBeTruthy()
+  expect(screen.queryByText("Could not load the workflow.")).toBeNull()
+})
+
+it("selects an earlier run-scoped attempt and reopens it after reload", async () => {
+  const earlier = {
+    id: "00000000-0000-4000-8000-000000000003",
+    number: 1,
+    version: 1,
+    complete: true,
+    status: "failed",
+    startedAt: run.createdAt,
+    updatedAt: run.updatedAt,
+    finishedAt: run.updatedAt,
+    steps: [],
+  }
+  const latest = { ...earlier, id: runID, number: 2, status: "completed" }
+  current = {
+    active: null,
+    selected: { ...run, state: "success", attemptNumber: 2, attempt: latest },
+    attempts: [
+      {
+        number: 2,
+        status: "completed",
+        startedAt: run.createdAt,
+        complete: true,
+      },
+      { number: 1, status: "failed", startedAt: run.createdAt, complete: true },
+    ],
+  }
+  const fetch = globalThis.fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string, options?: RequestInit) => {
+      const url = new URL(input, "http://localhost")
+      if (url.pathname === "/admin/catalog-runs" && options?.method !== "POST")
+        return Promise.resolve(
+          Response.json({
+            data: {
+              ...current,
+              selected: {
+                ...current.selected,
+                attempt:
+                  url.searchParams.get("attempt") === "1" ? earlier : latest,
+              },
+            },
+          })
+        )
+      return fetch(input, options)
+    })
+  )
+  const router = renderAdminAt("/catalog-workflow?run=" + runID)
+  await screen.findByRole("heading", { name: "Attempt 2" })
+  fireEvent.change(screen.getByRole("combobox", { name: "Saved attempt" }), {
+    target: { value: "1" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "View attempt" }))
+  expect(await screen.findByRole("heading", { name: "Attempt 1" })).toBeTruthy()
+  expect(router.state.location.search).toEqual({ run: runID, attempt: 1 })
+  cleanup()
+  renderAdminAt("/catalog-workflow?run=" + runID + "&attempt=1")
+  expect(await screen.findByRole("heading", { name: "Attempt 1" })).toBeTruthy()
+  expect(
+    screen.getByRole<HTMLSelectElement>("combobox", { name: "Saved attempt" })
+      .value
+  ).toBe("1")
+})
+
+for (const available of [true, false])
+  it(`shows saved step source counts only when available: ${available}`, async () => {
+    current = {
+      active: null,
+      selected: {
+        ...run,
+        state: "failed",
+        attemptNumber: 1,
+        outcomes: { ...run.outcomes, skipped: 999 },
+        attempt: {
+          id: runID,
+          number: 1,
+          version: 1,
+          complete: true,
+          status: "completed",
+          startedAt: run.createdAt,
+          updatedAt: run.updatedAt,
+          finishedAt: run.updatedAt,
+          steps: [
+            {
+              name: "ingest-asia",
+              operation: "ingest-asia",
+              status: "completed",
+              startedAt: run.createdAt,
+              finishedAt: run.updatedAt,
+              error: "",
+              affectedCount: null,
+              unit: "operations",
+              outcomes: {
+                ...run.outcomes,
+                version: 1,
+                sourceCountsAvailable: available,
+                sources: [
+                  {
+                    source: "pokemon-asia",
+                    status: "partially-failed",
+                    failures: [
+                      {
+                        operation: "discover-source",
+                        reason:
+                          "Source discovery failed; completed observations were kept.",
+                      },
+                    ],
+                  },
+                  { source: "tcgcollector", status: "completed", failures: [] },
+                ],
+                missingSourceImages: 2,
+                invalidSourceImages: 3,
+                hostingOnly: 4,
+                skipped: 5,
+              },
+            },
+          ],
+        },
+      },
+    }
+    renderAdminAt("/catalog-workflow")
+    await screen.findByRole("heading", { name: "Attempt 1" })
+    fireEvent.click(screen.getByText("Repair and discover Cards · completed"))
+    expect(
+      screen.getByText(
+        "Source records with missing images: " +
+          (available ? 2 : "Unavailable for this attempt")
+      )
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        "Source records with invalid images: " +
+          (available ? 3 : "Unavailable for this attempt")
+      )
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        "Hosting only: " + (available ? 4 : "Unavailable for this attempt")
+      )
+    ).toBeTruthy()
+    expect(screen.getByText("Skipped source records: 5")).toBeTruthy()
+    expect(
+      screen.getByRole("heading", { name: "Source: Pokémon Asia" })
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("heading", { name: "Source: TCG Collector" })
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        "discover source: Source discovery failed; completed observations were kept."
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText("Skipped source records: 999")).toBeNull()
+  })
+
 it("labels a pending first run as waiting, not legacy", async () => {
   const pending = { ...run, state: "pending" }
   current = { active: pending, selected: pending }

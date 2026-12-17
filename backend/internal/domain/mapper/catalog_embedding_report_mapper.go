@@ -33,7 +33,7 @@ func ToCatalogCollectionReport(summary dto.CollectBatchesSummary, observedAt tim
 		{Name: "Jobs observed processing", Unit: "jobs", Kind: "snapshot", Value: running},
 		{Name: "Collected jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.Collected))},
 		{Name: "Failed jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(summary.FailedBatches))},
-		{Name: "Saved embeddings", Unit: "results", Kind: "attempt-change", Value: new(int64(summary.Embedded))},
+		{Name: "Saved embeddings", Unit: "results", Kind: "attempt-change", Value: new(int64(summary.NewlyEmbedded))},
 		{Name: "Collection errors", Unit: "errors", Kind: "attempt-change", Value: new(int64(summary.Failed))},
 	}}
 }

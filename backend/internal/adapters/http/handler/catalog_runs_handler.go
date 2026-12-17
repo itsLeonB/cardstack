@@ -18,7 +18,8 @@ func NewCatalogRunsHandler(runs service.CatalogRunService) *CatalogRunsHandler {
 
 type catalogRunStartInput struct{}
 type catalogRunViewInput struct {
-	ID uuid.UUID `query:"run" required:"false"`
+	ID      uuid.UUID `query:"run" required:"false"`
+	Attempt int       `query:"attempt" required:"false" minimum:"1"`
 }
 type catalogRunRetryInput struct {
 	ID uuid.UUID `path:"id"`
@@ -28,7 +29,7 @@ func (h *CatalogRunsHandler) start(ctx context.Context, _ catalogRunStartInput) 
 	return h.runs.Start(ctx)
 }
 func (h *CatalogRunsHandler) view(ctx context.Context, in catalogRunViewInput) (dto.CatalogRunView, error) {
-	return h.runs.View(ctx, dto.CatalogRunLookup{ID: in.ID})
+	return h.runs.View(ctx, dto.CatalogRunLookup{ID: in.ID, Attempt: in.Attempt})
 }
 func (h *CatalogRunsHandler) retry(ctx context.Context, in catalogRunRetryInput) (dto.CatalogRunAdmission, error) {
 	return h.runs.Retry(ctx, dto.CatalogRunLookup{ID: in.ID})

@@ -264,9 +264,11 @@ func (s *embeddingService) storeBatch(ctx context.Context, batch entity.Embeddin
 	if len(unmatched) > 0 {
 		batch.CollectionError = "Provider returned keys outside the saved manifest; those results were ignored."
 	}
-	if err := s.repo.StoreBatchResults(ctx, &batch, rows); err != nil {
+	stored, err := s.repo.StoreBatchResults(ctx, &batch, rows)
+	if err != nil {
 		return err
 	}
+	summary.NewlyEmbedded += stored
 	logger.Infof("%s embedding results persisted", position)
 	return s.finishBatch(ctx, batch, summary)
 }

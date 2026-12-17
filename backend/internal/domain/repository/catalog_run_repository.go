@@ -28,6 +28,8 @@ type CatalogRunRepository interface {
 	DispatchFailed(context.Context, dto.CatalogRunDispatch) error
 	SaveCheckpoint(context.Context, entity.CatalogRun) error
 	FindAttempt(context.Context, uuid.UUID) (entity.CatalogAttempt, error)
+	FindRunAttempt(context.Context, dto.CatalogAttemptLookup) (entity.CatalogAttempt, error)
+	ListAttempts(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)
 	SaveAttempt(context.Context, entity.CatalogAttempt) error
 	AcceptDispatch(context.Context, entity.CatalogRun) (entity.CatalogRun, error)
 }
@@ -262,6 +264,32 @@ func (r *catalogRunRepository) FindAttempt(ctx context.Context, id uuid.UUID) (e
 	return crud.NewRepository[entity.CatalogAttempt](db).FindFirst(ctx, crud.Specification[entity.CatalogAttempt]{Model: entity.CatalogAttempt{BaseEntity: crud.BaseEntity{ID: id}}})
 }
 
+func (r *catalogRunRepository) FindRunAttempt(ctx context.Context, req dto.CatalogAttemptLookup) (entity.CatalogAttempt, error) {
+	if req.RunID == uuid.Nil || req.Number <= 0 {
+		return entity.CatalogAttempt{}, nil
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return entity.CatalogAttempt{}, err
+	}
+	return crud.NewRepository[entity.CatalogAttempt](db).FindFirst(ctx, crud.Specification[entity.CatalogAttempt]{Model: entity.CatalogAttempt{RunID: req.RunID, Number: req.Number}})
+}
+
+func (r *catalogRunRepository) ListAttempts(ctx context.Context, runID uuid.UUID) ([]entity.CatalogAttempt, error) {
+	if runID == uuid.Nil {
+		return nil, nil
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var attempts []entity.CatalogAttempt
+	if err := db.Select("number", "status", "started_at", "complete").Where("run_id = ?", runID).Order("number DESC").Find(&attempts).Error; err != nil {
+		return nil, ungerr.Wrap(err, "reading catalog attempt history")
+	}
+	return attempts, nil
+}
+
 func (r *catalogRunRepository) SaveAttempt(ctx context.Context, attempt entity.CatalogAttempt) error {
 	if attempt.ID == uuid.Nil || attempt.RunID == uuid.Nil {
 		return ungerr.ConflictError("Catalog attempt has no execution owner")
@@ -290,6 +318,7 @@ func (r *catalogRunRepository) SaveAttempt(ctx context.Context, attempt entity.C
 		if saved.RunID != attempt.RunID || saved.Complete {
 			return ungerr.ConflictError("Catalog attempt report belongs to another run or is final")
 		}
+		attempt.CreatedAt = saved.CreatedAt
 		_, err = reports.Update(ctx, attempt)
 		return err
 	})

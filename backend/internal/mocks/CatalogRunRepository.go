@@ -580,6 +580,63 @@ func (_c *MockCatalogRunRepository_FindLatest_Call) RunAndReturn(run func(contex
 	return _c
 }
 
+// FindRunAttempt provides a mock function with given fields: _a0, _a1
+func (_m *MockCatalogRunRepository) FindRunAttempt(_a0 context.Context, _a1 dto.CatalogAttemptLookup) (entity.CatalogAttempt, error) {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindRunAttempt")
+	}
+
+	var r0 entity.CatalogAttempt
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, dto.CatalogAttemptLookup) (entity.CatalogAttempt, error)); ok {
+		return rf(_a0, _a1)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, dto.CatalogAttemptLookup) entity.CatalogAttempt); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Get(0).(entity.CatalogAttempt)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, dto.CatalogAttemptLookup) error); ok {
+		r1 = rf(_a0, _a1)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCatalogRunRepository_FindRunAttempt_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindRunAttempt'
+type MockCatalogRunRepository_FindRunAttempt_Call struct {
+	*mock.Call
+}
+
+// FindRunAttempt is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 dto.CatalogAttemptLookup
+func (_e *MockCatalogRunRepository_Expecter) FindRunAttempt(_a0 interface{}, _a1 interface{}) *MockCatalogRunRepository_FindRunAttempt_Call {
+	return &MockCatalogRunRepository_FindRunAttempt_Call{Call: _e.mock.On("FindRunAttempt", _a0, _a1)}
+}
+
+func (_c *MockCatalogRunRepository_FindRunAttempt_Call) Run(run func(_a0 context.Context, _a1 dto.CatalogAttemptLookup)) *MockCatalogRunRepository_FindRunAttempt_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(dto.CatalogAttemptLookup))
+	})
+	return _c
+}
+
+func (_c *MockCatalogRunRepository_FindRunAttempt_Call) Return(_a0 entity.CatalogAttempt, _a1 error) *MockCatalogRunRepository_FindRunAttempt_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCatalogRunRepository_FindRunAttempt_Call) RunAndReturn(run func(context.Context, dto.CatalogAttemptLookup) (entity.CatalogAttempt, error)) *MockCatalogRunRepository_FindRunAttempt_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetGormInstance provides a mock function with given fields: ctx
 func (_m *MockCatalogRunRepository) GetGormInstance(ctx context.Context) (*gorm.DB, error) {
 	ret := _m.Called(ctx)
@@ -750,6 +807,65 @@ func (_c *MockCatalogRunRepository_InsertMany_Call) Return(_a0 []entity.CatalogR
 }
 
 func (_c *MockCatalogRunRepository_InsertMany_Call) RunAndReturn(run func(context.Context, []entity.CatalogRun) ([]entity.CatalogRun, error)) *MockCatalogRunRepository_InsertMany_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListAttempts provides a mock function with given fields: _a0, _a1
+func (_m *MockCatalogRunRepository) ListAttempts(_a0 context.Context, _a1 uuid.UUID) ([]entity.CatalogAttempt, error) {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListAttempts")
+	}
+
+	var r0 []entity.CatalogAttempt
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)); ok {
+		return rf(_a0, _a1)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) []entity.CatalogAttempt); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]entity.CatalogAttempt)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = rf(_a0, _a1)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockCatalogRunRepository_ListAttempts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListAttempts'
+type MockCatalogRunRepository_ListAttempts_Call struct {
+	*mock.Call
+}
+
+// ListAttempts is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 uuid.UUID
+func (_e *MockCatalogRunRepository_Expecter) ListAttempts(_a0 interface{}, _a1 interface{}) *MockCatalogRunRepository_ListAttempts_Call {
+	return &MockCatalogRunRepository_ListAttempts_Call{Call: _e.mock.On("ListAttempts", _a0, _a1)}
+}
+
+func (_c *MockCatalogRunRepository_ListAttempts_Call) Run(run func(_a0 context.Context, _a1 uuid.UUID)) *MockCatalogRunRepository_ListAttempts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(uuid.UUID))
+	})
+	return _c
+}
+
+func (_c *MockCatalogRunRepository_ListAttempts_Call) Return(_a0 []entity.CatalogAttempt, _a1 error) *MockCatalogRunRepository_ListAttempts_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockCatalogRunRepository_ListAttempts_Call) RunAndReturn(run func(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)) *MockCatalogRunRepository_ListAttempts_Call {
 	_c.Call.Return(run)
 	return _c
 }

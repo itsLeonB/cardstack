@@ -1665,6 +1665,32 @@
         ],
         "type": "object"
       },
+      "CatalogAttemptSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "status",
+          "startedAt",
+          "complete"
+        ],
+        "type": "object"
+      },
       "CatalogFacets": {
         "additionalProperties": false,
         "properties": {
@@ -1762,6 +1788,15 @@
           },
           "sourceCountsAvailable": {
             "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSourceReport"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "version": {
             "format": "int64",
@@ -1925,6 +1960,15 @@
               }
             ]
           },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogAttemptSummary"
+            },
+            "type": "array"
+          },
+          "reportError": {
+            "type": "string"
+          },
           "selected": {
             "oneOf": [
               {
@@ -1939,6 +1983,47 @@
         "required": [
           "active",
           "selected"
+        ],
+        "type": "object"
+      },
+      "CatalogSourceFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "CatalogSourceReport": {
+        "additionalProperties": false,
+        "properties": {
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSourceFailure"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "status"
         ],
         "type": "object"
       },
@@ -5409,6 +5494,16 @@
             "name": "run",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "attempt",
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],

@@ -12,6 +12,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/ezutil/v2"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 )
@@ -164,12 +165,27 @@ func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) 
 	}
 	if !selected.IsZero() {
 		snapshot := mapper.ToCatalogRun(selected)
-		attempt, reportErr := s.runs.FindAttempt(ctx, selected.DispatchID)
-		if reportErr != nil {
-			return out, reportErr
+		var attempt entity.CatalogAttempt
+		var reportErr error
+		if req.Attempt > 0 {
+			attempt, reportErr = s.runs.FindRunAttempt(ctx, dto.CatalogAttemptLookup{RunID: selected.ID, Number: req.Attempt})
+		} else {
+			attempt, reportErr = s.runs.FindAttempt(ctx, selected.DispatchID)
 		}
-		snapshot.Attempt = mapper.ToCatalogAttempt(attempt)
+		if reportErr != nil {
+			logger.Errorf("catalog run %s: report read failed: %v", selected.ID, reportErr)
+			out.ReportError = "Could not read the attempt report. The current checkpoint is available."
+		} else {
+			snapshot.Attempt = mapper.ToCatalogAttempt(attempt)
+		}
 		out.Selected = &snapshot
+		attempts, historyErr := s.runs.ListAttempts(ctx, selected.ID)
+		if historyErr != nil {
+			logger.Errorf("catalog run %s: attempt history read failed: %v", selected.ID, historyErr)
+			out.ReportError = "Could not read saved reports. The current checkpoint is available."
+		} else {
+			out.Attempts = ezutil.MapSlice(attempts, mapper.ToCatalogAttemptSummary)
+		}
 	}
 	return out, nil
 }

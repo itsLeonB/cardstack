@@ -7,7 +7,15 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 )
 
-type CatalogRunLookup struct{ ID uuid.UUID }
+type CatalogRunLookup struct {
+	ID      uuid.UUID
+	Attempt int
+}
+
+type CatalogAttemptLookup struct {
+	RunID  uuid.UUID
+	Number int
+}
 
 // CatalogRunDispatch stays between the API and worker; it is not a public run field.
 type CatalogRunDispatch struct {
@@ -33,8 +41,17 @@ type CatalogRunAdmission struct {
 }
 
 type CatalogRunView struct {
-	Active   *CatalogRun `json:"active"`
-	Selected *CatalogRun `json:"selected"`
+	Attempts    []CatalogAttemptSummary `json:"attempts,omitempty" nullable:"false"`
+	ReportError string                  `json:"reportError,omitempty"`
+	Active      *CatalogRun             `json:"active"`
+	Selected    *CatalogRun             `json:"selected"`
+}
+
+type CatalogAttemptSummary struct {
+	Number    int       `json:"number"`
+	Status    string    `json:"status"`
+	StartedAt time.Time `json:"startedAt"`
+	Complete  bool      `json:"complete"`
 }
 
 // CatalogAttempt contains only safe evidence recorded during this execution.

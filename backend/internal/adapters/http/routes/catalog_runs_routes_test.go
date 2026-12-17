@@ -56,11 +56,18 @@ func startCatalogRun(t *testing.T, api testAPI, token, path string) dto.CatalogR
 	return out.Data
 }
 
-func catalogView(t *testing.T, api testAPI, token string, id uuid.UUID) dto.CatalogRunView {
+func catalogView(t *testing.T, api testAPI, token string, id uuid.UUID, attempt ...int) dto.CatalogRunView {
 	t.Helper()
 	path := "/admin/catalog-runs"
 	if id != uuid.Nil {
 		path += "?run=" + id.String()
+	}
+	if len(attempt) > 0 {
+		separator := "?"
+		if strings.Contains(path, "?") {
+			separator = "&"
+		}
+		path += separator + "attempt=" + fmt.Sprint(attempt[0])
 	}
 	res := api.Get(path, token)
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
@@ -200,15 +207,25 @@ func TestCatalogHTTPBoundaryAndSavedStepRestart(t *testing.T) {
 	assert.Equal(t, "success", reloaded.Selected.State)
 	require.NotNil(t, reloaded.Selected.Attempt)
 	assert.Equal(t, 2, reloaded.Selected.Attempt.Number)
-	firstAttempt, err := runs.FindAttempt(t.Context(), view.Selected.Attempt.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "failed", firstAttempt.Status)
-	assert.Equal(t, "completed", firstAttempt.Steps[0].Status)
+	historical := catalogView(t, api, c.bearerHeader, id, 1)
+	require.NotNil(t, historical.Selected.Attempt)
+	assert.Equal(t, 1, historical.Selected.Attempt.Number)
+	assert.Equal(t, "failed", historical.Selected.Attempt.Status)
+	assert.Equal(t, "completed", historical.Selected.Attempt.Steps[0].Status)
+	assert.Equal(t, "success", historical.Selected.State, "historical report selection must keep the current checkpoint")
+	require.Len(t, historical.Attempts, 2)
+	assert.Equal(t, 2, historical.Attempts[0].Number)
+	assert.Equal(t, 1, historical.Attempts[1].Number)
 
 	assert.Equal(t, int32(1), first.Load(), "Restart must not run the earlier successful step")
 	assert.Equal(t, int32(2), later.Load())
 	require.NoError(t, api.db.Model(&entity.CatalogRun{}).Count(&count).Error)
 	assert.Equal(t, int64(1), count, "Restart must reuse the same row")
+	otherRun, err := runs.Insert(t.Context(), entity.CatalogRun{State: "failed", Step: entity.CatalogHostImages})
+	require.NoError(t, err)
+	scoped := catalogView(t, api, c.bearerHeader, otherRun.ID, 1)
+	assert.Nil(t, scoped.Selected.Attempt, "attempt numbers belong to one run")
+	assert.Empty(t, scoped.Attempts)
 }
 
 func TestCatalogAttemptReportingOutageDoesNotReplayWork(t *testing.T) {
@@ -323,6 +340,34 @@ func TestCatalogAttemptFinalReportIsVisibleBeforePollingStops(t *testing.T) {
 	assert.Equal(t, "completed", after.Selected.Attempt.Status)
 }
 
+func TestCatalogReportReadFailureKeepsCheckpointVisible(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	run, err := runs.Insert(t.Context(), entity.CatalogRun{State: "active", Step: entity.CatalogCollectEmbeddings, DispatchID: uuid.New(), AttemptNumber: 1})
+	require.NoError(t, err)
+	var outage atomic.Bool
+	outage.Store(true)
+	require.NoError(t, api.db.Callback().Query().Before("gorm:query").Register("report-read-outage", func(db *gorm.DB) {
+		if db.Statement.Table == "catalog_attempts" && outage.Load() {
+			db.Error = errors.New("private report storage failure")
+		}
+	}))
+	defer func() { require.NoError(t, api.db.Callback().Query().Remove("report-read-outage")) }()
+	view := catalogView(t, api, c.bearerHeader, run.ID)
+	require.NotNil(t, view.Active)
+	require.NotNil(t, view.Selected)
+	assert.Equal(t, entity.CatalogCollectEmbeddings, view.Selected.Step)
+	assert.Equal(t, "active", view.Selected.State)
+	assert.Nil(t, view.Selected.Attempt)
+	assert.NotEmpty(t, view.ReportError)
+	assert.NotContains(t, view.ReportError, "private report storage failure")
+	outage.Store(false)
+	missing := catalogView(t, api, c.bearerHeader, run.ID)
+	assert.Nil(t, missing.Selected.Attempt)
+	assert.Empty(t, missing.ReportError, "an absent report is not a failed report read")
+}
+
 func TestCatalogAttemptReportFencesOwnersAndKeepsLegacyUnknown(t *testing.T) {
 	api := catalogTestAPI(t)
 	c := api.seedAdminCatalog(t)
@@ -342,6 +387,15 @@ func TestCatalogAttemptReportFencesOwnersAndKeepsLegacyUnknown(t *testing.T) {
 	assert.Nil(t, report.Steps[1].AffectedCount, "unknown is not zero")
 	report.Steps[1].Status = "running"
 	require.NoError(t, runs.SaveAttempt(t.Context(), report))
+	inserted, err := runs.FindAttempt(t.Context(), first.DispatchID)
+	require.NoError(t, err)
+	require.False(t, inserted.CreatedAt.IsZero())
+	report.Steps[1].Status = "completed"
+	require.NoError(t, runs.SaveAttempt(t.Context(), report))
+	updated, err := runs.FindAttempt(t.Context(), first.DispatchID)
+	require.NoError(t, err)
+	assert.Equal(t, inserted.CreatedAt, updated.CreatedAt, "report updates must preserve creation time")
+	assert.True(t, updated.UpdatedAt.After(inserted.UpdatedAt))
 	_, err = runs.AcceptDispatch(t.Context(), legacy)
 	require.Error(t, err, "a duplicate trigger must not add an attempt")
 	first.State = "pending"
@@ -357,7 +411,7 @@ func TestCatalogAttemptReportFencesOwnersAndKeepsLegacyUnknown(t *testing.T) {
 	assert.Equal(t, 2, current.Number)
 	preserved, err := runs.FindAttempt(t.Context(), first.DispatchID)
 	require.NoError(t, err)
-	assert.Equal(t, "running", preserved.Steps[1].Status)
+	assert.Equal(t, "completed", preserved.Steps[1].Status)
 	assert.False(t, preserved.Complete, "Restart must not invent a terminal outcome for interrupted reporting")
 }
 

@@ -12,17 +12,23 @@ import {
 } from "@/generated/endpoints/admin/admin"
 import type { startCatalogRun } from "@/generated/endpoints/admin/admin"
 import type { GetCatalogRunParams } from "@/generated/models/getCatalogRunParams"
+import type { CatalogIngestionOutcomes } from "@/generated/models/catalogIngestionOutcomes"
 import { pageHead } from "@/lib/site"
 
 export const Route = createFileRoute("/_admin/catalog-workflow")({
   head: () => pageHead("Catalog workflow"),
   validateSearch: (search): GetCatalogRunParams => {
     const run = String(search.run ?? "")
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      run
+    const attempt = Number(search.attempt)
+    const result: GetCatalogRunParams = {}
+    if (
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        run
+      )
     )
-      ? { run }
-      : {}
+      result.run = run
+    if (Number.isSafeInteger(attempt) && attempt > 0) result.attempt = attempt
+    return result
   },
   component: CatalogWorkflowPage,
 })
@@ -37,38 +43,45 @@ const steps = new Map([
 ])
 
 function CatalogWorkflowPage() {
-  const { run } = Route.useSearch()
+  const { run, attempt: attemptNumber } = Route.useSearch()
   const navigate = Route.useNavigate()
   const client = useQueryClient()
   const [error, setError] = useState<string | null>(null)
-  const query = useGetCatalogRun(run ? { run } : undefined, {
-    query: {
-      retry: false,
-      refetchInterval: (poll) => {
-        const response = poll.state.data
-        return !poll.state.error &&
-          response?.status === 200 &&
-          response.data.data.active
-          ? 2000
-          : false
+  const query = useGetCatalogRun(
+    run || attemptNumber ? { run, attempt: attemptNumber } : undefined,
+    {
+      query: {
+        retry: false,
+        refetchInterval: (poll) => {
+          const response = poll.state.data
+          return !poll.state.error &&
+            response?.status === 200 &&
+            response.data.data.active
+            ? 2000
+            : false
+        },
       },
-    },
-  })
+    }
+  )
   const view = query.data?.status === 200 ? query.data.data.data : undefined
   const selected = view?.selected
   const attempt = selected?.attempt
   const [now, setNow] = useState(Date.now)
   const clockRunning =
-    selected?.state === "active" && Boolean(attempt && !attempt.finishedAt)
+    selected?.state === "active" &&
+    Boolean(
+      attempt &&
+      attempt.number === selected.attemptNumber &&
+      !attempt.finishedAt
+    )
   useEffect(() => {
     if (!clockRunning) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [clockRunning, attempt?.id])
-  const sourceCountsAvailable =
-    selected?.outcomes.sourceCountsAvailable ??
-    (!selected?.outcomes.version ||
-      selected?.outcomes.cardsWithoutHostedImage !== undefined)
+  const sourceCountsAvailable = selected
+    ? hasSourceCounts(selected.outcomes)
+    : false
   async function accept(response: Awaited<ReturnType<typeof startCatalogRun>>) {
     if (response.status !== 200) {
       setError(response.data.detail ?? "Could not start the run.")
@@ -145,6 +158,59 @@ function CatalogWorkflowPage() {
         </div>
       ) : selected ? (
         <section aria-label="Run progress" className="flex flex-col gap-4">
+          {view.reportError && (
+            <div role="alert" className="flex flex-col items-start gap-3">
+              <p>{view.reportError}</p>
+              <Button variant="outline" onClick={() => query.refetch()}>
+                Retry report
+              </Button>
+            </div>
+          )}
+          {Boolean(view.attempts?.length) && (
+            <form
+              action="/catalog-workflow"
+              method="get"
+              className="flex flex-col items-start gap-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const number = Number(
+                  new FormData(event.currentTarget).get("attempt")
+                )
+                const search: GetCatalogRunParams = { run: selected.id }
+                if (number > 0) search.attempt = number
+                void navigate({ search })
+              }}
+            >
+              <input type="hidden" name="run" value={selected.id} />
+              <label htmlFor="saved-attempt">Saved attempt</label>
+              <select
+                id="saved-attempt"
+                name="attempt"
+                key={selected.id + String(attemptNumber)}
+                defaultValue={attemptNumber ?? ""}
+                className="min-h-12 max-w-full rounded-md border bg-background px-3 py-2 text-foreground"
+              >
+                <option value="">Latest attempt</option>
+                {view.attempts?.map((item) => (
+                  <option key={item.number} value={item.number}>
+                    Attempt {item.number} ·{" "}
+                    {new Date(item.startedAt).toLocaleString()} ·{" "}
+                    {item.status.replaceAll("-", " ")}
+                    {item.complete ? "" : " (report incomplete)"}
+                  </option>
+                ))}
+              </select>
+              <Button type="submit" variant="outline">
+                View attempt
+              </Button>
+            </form>
+          )}
+          {attempt && attempt.number !== selected.attemptNumber && (
+            <p>
+              Historical report. Checkpoint and Restart still refer to the
+              current run.
+            </p>
+          )}
           <details className="rounded-lg border p-4">
             <summary className="cursor-pointer">Technical details</summary>
             <Link
@@ -289,6 +355,59 @@ function CatalogWorkflowPage() {
                         </p>
                         <p>Pending reviews: {step.outcomes.pendingReview}</p>
                         <p>
+                          Source records with missing images:{" "}
+                          {hasSourceCounts(step.outcomes)
+                            ? step.outcomes.missingSourceImages
+                            : "Unavailable for this attempt"}
+                        </p>
+                        <p>
+                          Source records with invalid images:{" "}
+                          {hasSourceCounts(step.outcomes)
+                            ? step.outcomes.invalidSourceImages
+                            : "Unavailable for this attempt"}
+                        </p>
+                        <p>
+                          Hosting only:{" "}
+                          {hasSourceCounts(step.outcomes)
+                            ? step.outcomes.hostingOnly
+                            : "Unavailable for this attempt"}
+                        </p>
+                        <p>Skipped source records: {step.outcomes.skipped}</p>
+                        {step.outcomes.sources?.length ? (
+                          step.outcomes.sources.map((source) => (
+                            <section
+                              key={source.source}
+                              className="flex flex-col gap-2"
+                            >
+                              <h3>
+                                Source:{" "}
+                                {source.source === "pokemon-asia"
+                                  ? "Pokémon Asia"
+                                  : source.source === "tcgcollector"
+                                    ? "TCG Collector"
+                                    : source.source}
+                              </h3>
+                              <p>
+                                Discovery and source record processing:{" "}
+                                {source.status.replaceAll("-", " ")}
+                              </p>
+                              {(source.failures ?? []).map((failure) => (
+                                <p
+                                  role="alert"
+                                  key={failure.operation + failure.reason}
+                                >
+                                  {failure.operation.replaceAll("-", " ")}:{" "}
+                                  {failure.reason}
+                                </p>
+                              ))}
+                            </section>
+                          ))
+                        ) : (
+                          <p>
+                            Source details were not recorded for this attempt.
+                          </p>
+                        )}
+                        <p>
                           Retryable error groups:{" "}
                           {step.outcomes.retryableErrors}
                         </p>
@@ -336,6 +455,10 @@ function CatalogWorkflowPage() {
                 </details>
               ))}
             </section>
+          ) : view.reportError ? null : attemptNumber ? (
+            <p role="alert">
+              The selected attempt report was not recorded for this run.
+            </p>
           ) : selected.state === "pending" && selected.attemptNumber === 0 ? (
             <p>Waiting for worker. No attempt has started.</p>
           ) : selected.attemptNumber > 0 ? (
@@ -350,6 +473,8 @@ function CatalogWorkflowPage() {
             </p>
           )}
           {!attempt &&
+            !view.reportError &&
+            !attemptNumber &&
             selected.attemptNumber === 0 &&
             selected.state !== "pending" && (
               <section
@@ -445,4 +570,11 @@ function CatalogWorkflowPage() {
 
 function elapsedSeconds(start: string, end: number) {
   return Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
+}
+
+function hasSourceCounts(outcomes: CatalogIngestionOutcomes) {
+  return (
+    outcomes.sourceCountsAvailable ??
+    (!outcomes.version || outcomes.cardsWithoutHostedImage !== undefined)
+  )
 }

@@ -622,21 +622,31 @@ func (_c *MockEmbeddingRepository_SaveIntent_Call) RunAndReturn(run func(context
 }
 
 // StoreBatchResults provides a mock function with given fields: _a0, _a1, _a2
-func (_m *MockEmbeddingRepository) StoreBatchResults(_a0 context.Context, _a1 *entity.EmbeddingBatch, _a2 []entity.CardEmbedding) error {
+func (_m *MockEmbeddingRepository) StoreBatchResults(_a0 context.Context, _a1 *entity.EmbeddingBatch, _a2 []entity.CardEmbedding) (int, error) {
 	ret := _m.Called(_a0, _a1, _a2)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StoreBatchResults")
 	}
 
-	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) error); ok {
+	var r0 int
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) (int, error)); ok {
+		return rf(_a0, _a1, _a2)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) int); ok {
 		r0 = rf(_a0, _a1, _a2)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(int)
 	}
 
-	return r0
+	if rf, ok := ret.Get(1).(func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) error); ok {
+		r1 = rf(_a0, _a1, _a2)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // MockEmbeddingRepository_StoreBatchResults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StoreBatchResults'
@@ -659,12 +669,12 @@ func (_c *MockEmbeddingRepository_StoreBatchResults_Call) Run(run func(_a0 conte
 	return _c
 }
 
-func (_c *MockEmbeddingRepository_StoreBatchResults_Call) Return(_a0 error) *MockEmbeddingRepository_StoreBatchResults_Call {
-	_c.Call.Return(_a0)
+func (_c *MockEmbeddingRepository_StoreBatchResults_Call) Return(_a0 int, _a1 error) *MockEmbeddingRepository_StoreBatchResults_Call {
+	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockEmbeddingRepository_StoreBatchResults_Call) RunAndReturn(run func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) error) *MockEmbeddingRepository_StoreBatchResults_Call {
+func (_c *MockEmbeddingRepository_StoreBatchResults_Call) RunAndReturn(run func(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) (int, error)) *MockEmbeddingRepository_StoreBatchResults_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -128,6 +128,14 @@ func TestCatalogExplicitSubmissionRetryReusesKnownJobs(t *testing.T) {
 	states, err := repo.CountEmbeddingStates(t.Context(), api.model, "catalog", c.set.Code)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), states.Embedded)
+	// Recover committed receipts through another attempt without fetching or saving vectors again.
+	require.NoError(t, api.db.Model(&entity.EmbeddingBatch{}).Where("state = ?", entity.EmbeddingBatchCollected).Update("state", entity.EmbeddingBatchSubmitted).Error)
+	recovery := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs/"+collectionRun.Run.ID.String()+"/retry")
+	collectionWorker.Wait()
+	recovered := catalogView(t, api, c.bearerHeader, recovery.Run.ID).Selected.Attempt
+	require.NotNil(t, recovered)
+	assert.Equal(t, entity.CatalogReportCount{Name: "Collected jobs", Unit: "jobs", Kind: "attempt-change", Value: new(int64(2))}, recovered.Steps[4].Evidence[0].Counts[2])
+	assert.Equal(t, entity.CatalogReportCount{Name: "Saved embeddings", Unit: "results", Kind: "attempt-change", Value: new(int64(0))}, recovered.Steps[4].Evidence[0].Counts[4])
 }
 
 func TestCatalogCollectionKeepsPartialResultsAndRejectsStaleImages(t *testing.T) {

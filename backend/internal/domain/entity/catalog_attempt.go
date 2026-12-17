@@ -56,6 +56,17 @@ type CatalogReportCount struct {
 	Value *int64 `json:"value"`
 }
 
+type CatalogSourceReport struct {
+	Source   string                 `json:"source"`
+	Status   string                 `json:"status"`
+	Failures []CatalogSourceFailure `json:"failures,omitempty"`
+}
+
+type CatalogSourceFailure struct {
+	Operation string `json:"operation"`
+	Reason    string `json:"reason"`
+}
+
 func NewCatalogAttempt(run CatalogRun) CatalogAttempt {
 	steps := ezutil.MapSlice([]string{CatalogIngest, CatalogHostImages, CatalogHostAssets, CatalogSubmitEmbeddings, CatalogCollectEmbeddings}, func(name string) CatalogStepReport {
 		return CatalogStepReport{Name: name, Status: "not-started", Operation: name, Unit: "operations"}

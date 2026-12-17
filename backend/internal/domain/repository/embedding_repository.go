@@ -19,7 +19,7 @@ import (
 type EmbeddingRepository interface {
 	SaveCollection(context.Context, entity.EmbeddingBatch) error
 	DeferCollections(context.Context, entity.EmbeddingBatch, time.Time) error
-	StoreBatchResults(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) error
+	StoreBatchResults(context.Context, *entity.EmbeddingBatch, []entity.CardEmbedding) (int, error)
 	WithSubmissionAdmission(context.Context, func(context.Context) error) error
 	ClaimIntent(context.Context, *entity.EmbeddingBatch, []entity.Card) (bool, error)
 	SaveIntent(context.Context, entity.EmbeddingBatch) error
@@ -120,12 +120,13 @@ func (r *embeddingRepository) SaveCollection(ctx context.Context, batch entity.E
 }
 
 // StoreBatchResults commits vectors and their receipts together, before batch completion.
-func (r *embeddingRepository) StoreBatchResults(ctx context.Context, batch *entity.EmbeddingBatch, rows []entity.CardEmbedding) error {
+func (r *embeddingRepository) StoreBatchResults(ctx context.Context, batch *entity.EmbeddingBatch, rows []entity.CardEmbedding) (int, error) {
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return crud.NewTransactor(db).WithinTransaction(ctx, func(ctx context.Context) error {
+	stored := 0
+	err = crud.NewTransactor(db).WithinTransaction(ctx, func(ctx context.Context) error {
 		tx, err := r.GetGormInstance(ctx)
 		if err != nil {
 			return err
@@ -160,8 +161,13 @@ func (r *embeddingRepository) StoreBatchResults(ctx context.Context, batch *enti
 		if err := tx.Model(batch).Select("Outcomes", "CollectionError").Updates(batch).Error; err != nil {
 			return ungerr.Wrap(err, "saving collected item outcomes")
 		}
+		stored = len(valid)
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return stored, nil
 }
 
 func (r *embeddingRepository) Upsert(ctx context.Context, embeddings []entity.CardEmbedding) error {
