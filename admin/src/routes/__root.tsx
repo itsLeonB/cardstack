@@ -4,12 +4,13 @@ import {
   Scripts,
   createRootRouteWithContext,
 } from "@tanstack/react-router"
+import { Toaster } from "sonner"
 import { QueryClientProvider } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 
 import { AppClerkProvider } from "@/components/auth/clerk-provider"
 import { NotFound } from "@/components/layout/not-found"
-import { ThemeProvider } from "@/components/theme-provider"
+import { useTheme, ThemeProvider } from "@/components/theme-provider"
 import type { AuthGate } from "@/lib/clerk-auth"
 import { NOINDEX_META, SITE_NAME } from "@/lib/site"
 import appCss from "../styles.css?url"
@@ -41,6 +42,7 @@ function RootLayout() {
   // The screens' forms read the query client through React; the router's
   // context carries the same client into the loaders.
   const { queryClient } = Route.useRouteContext()
+  const { theme } = useTheme()
   return (
     <QueryClientProvider client={queryClient}>
       <div className="flex min-h-svh flex-col">
@@ -48,6 +50,7 @@ function RootLayout() {
           <Outlet />
         </main>
       </div>
+      <Toaster theme={theme} />
     </QueryClientProvider>
   )
 }

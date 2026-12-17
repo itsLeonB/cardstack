@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
 import {
   RouterProvider,
@@ -14,6 +17,8 @@ import {
 } from "@tanstack/react-router"
 import type { AuthGate } from "@/lib/clerk-auth"
 import type { CatalogRunView } from "@/generated/models/catalogRunView"
+import type { CatalogStepReport } from "@/generated/models/catalogStepReport"
+import type { CatalogAttempt } from "@/generated/models/catalogAttempt"
 import { routeTree } from "@/routeTree.gen"
 
 // Clerk is the identity boundary; router, query client, generated calls, and route stay real.
@@ -83,9 +88,192 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+})
+
+it("shows provider waiting separately from failures and reopens saved collection results", async () => {
+  const collection = {
+    name: "collect-embeddings",
+    operation: "collect-embeddings",
+    status: "waiting-for-provider",
+    affectedCount: null,
+    finishedAt: null,
+    outcomes: null,
+    unit: "results",
+    error: "Invalid results were kept separate from saved results.",
+    startedAt: run.createdAt,
+    evidence: [
+      {
+        name: "collect-embedding-results",
+        origin: "collect-embeddings",
+        recordedAt: run.updatedAt,
+        counts: [
+          {
+            name: "Completed jobs",
+            unit: "jobs",
+            kind: "attempt-change",
+            value: 3,
+          },
+          {
+            name: "Jobs observed processing",
+            unit: "jobs",
+            kind: "snapshot",
+            value: 1,
+          },
+          {
+            name: "Failed jobs",
+            unit: "jobs",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Saved embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Awaiting embeddings",
+            unit: "results",
+            kind: "snapshot",
+            value: 2,
+          },
+          {
+            name: "Invalid embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Stale discarded embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 1,
+          },
+          {
+            name: "Failed-to-save embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 0,
+          },
+        ],
+      },
+    ],
+  } satisfies CatalogStepReport
+  const attempt: CatalogAttempt = {
+    id: runID,
+    number: 1,
+    version: 1,
+    complete: true,
+    status: "waiting-for-provider",
+    finishedAt: null,
+    startedAt: run.createdAt,
+    updatedAt: run.updatedAt,
+    steps: [
+      {
+        name: "ingest-asia",
+        operation: "ingest-asia",
+        status: "partially-failed",
+        unit: "records",
+        error: "Source listing failed.",
+        affectedCount: null,
+        startedAt: null,
+        finishedAt: null,
+        outcomes: null,
+      },
+      collection,
+    ],
+  }
+  current = {
+    active: run,
+    selected: { ...run, step: "collect-embeddings", attemptNumber: 1, attempt },
+  }
+  await renderAdminAt("/catalog-workflow?run=" + runID).load()
+  expect(
+    await screen.findByText(
+      "Waiting for provider. Pending jobs are not failures. Saved results are kept."
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Source listing failed.")).toBeTruthy()
+  expect(screen.getByText(collection.error)).toBeTruthy()
+  const counts = screen
+    .getByRole("heading", { name: "collect embedding results" })
+    .closest("section")!
+  expect(counts.textContent).toContain("Completed jobs (attempt change):3 jobs")
+  expect(counts.textContent).toContain(
+    "Awaiting embeddings (snapshot):2 results"
+  )
+  expect(counts.textContent).toContain(
+    "Invalid embeddings (attempt change):1 results"
+  )
+  expect(counts.textContent).toContain(
+    "Stale discarded embeddings (attempt change):1 results"
+  )
+  expect(counts.textContent).toContain(
+    "Failed-to-save embeddings (attempt change):0 results"
+  )
+  const savedCollection: CatalogStepReport = {
+    ...collection,
+    status: "partially-failed",
+    finishedAt: run.updatedAt,
+    evidence: [
+      ...collection.evidence,
+      {
+        ...collection.evidence[0],
+        recordedAt: "2026-01-01T00:01:00Z",
+        counts: [
+          {
+            name: "Saved embeddings",
+            unit: "results",
+            kind: "attempt-change",
+            value: 2,
+          },
+          {
+            name: "Jobs observed processing",
+            unit: "jobs",
+            kind: "snapshot",
+            value: 0,
+          },
+          {
+            name: "Awaiting embeddings",
+            unit: "results",
+            kind: "snapshot",
+            value: 0,
+          },
+        ],
+      },
+    ],
+  }
+  current = {
+    active: null,
+    selected: {
+      ...current.selected!,
+      state: "failed",
+      attempt: {
+        ...attempt,
+        status: "partially-failed",
+        finishedAt: run.updatedAt,
+        steps: [attempt.steps[0], savedCollection],
+      },
+    },
+  }
+  cleanup()
+  await renderAdminAt("/catalog-workflow?run=" + runID).load()
+  expect(await screen.findByText("Status: partially failed")).toBeTruthy()
+  expect(
+    screen.queryByText(
+      "Waiting for provider. Pending jobs are not failures. Saved results are kept."
+    )
+  ).toBeNull()
+  expect(screen.getByText("Source listing failed.")).toBeTruthy()
+  expect(
+    screen.getAllByText("Saved embeddings (attempt change):")[1].parentElement
+      ?.textContent
+  ).toContain("2 results")
+  expect(posts).toEqual([])
 })
 
 function renderAdminAt(path: string) {
@@ -101,6 +289,640 @@ function renderAdminAt(path: string) {
   render(<RouterProvider router={router} />)
   return router
 }
+
+function liveProgress(): CatalogRunView {
+  const live = {
+    ...run,
+    attemptNumber: 1,
+    attempt: {
+      id: runID,
+      number: 1,
+      version: 1,
+      complete: false,
+      status: "running",
+      startedAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:02Z",
+      heartbeatAt: "2026-01-01T00:00:10Z",
+      finishedAt: null,
+      steps: [
+        {
+          name: "host-images",
+          operation: "Read source records",
+          processed: 3,
+          total: 12,
+          status: "running" as const,
+          startedAt: run.createdAt,
+          finishedAt: null,
+          error: "",
+          affectedCount: null,
+          unit: "source records",
+          outcomes: null,
+        },
+      ],
+    },
+  }
+  return { active: live, selected: live }
+}
+
+it.each(["during", "after"])(
+  "keeps worker-check results with their attempt when selection changes %s the check",
+  async (timing) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+    current = liveProgress()
+    const old = current.selected!
+    const other = {
+      ...old,
+      attemptNumber: 2,
+      attempt: {
+        ...old.attempt!,
+        id: "00000000-0000-4000-8000-000000000002",
+        number: 2,
+      },
+    }
+    let resolve!: (response: Response) => void
+    const delayed = new Promise<Response>((done) => {
+      resolve = done
+    })
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string, options?: RequestInit) => {
+        if (String(input).endsWith("/worker-status")) return delayed
+        return baseFetch(input, options)
+      })
+    )
+    const router = renderAdminAt(
+      "/catalog-workflow?run=" + runID + "&attempt=1"
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check worker status" })
+    )
+    const message =
+      "A catalog worker still owns execution. Slow work does not mean it stopped."
+    if (timing === "after") {
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+      expect(await screen.findByText(message)).toBeTruthy()
+    }
+    current = { active: other, selected: other }
+    await act(async () => {
+      await router.navigate({
+        to: "/catalog-workflow",
+        search: { run: runID, attempt: 2 },
+      })
+    })
+    await screen.findByRole("heading", { name: "Attempt 2" })
+    if (timing === "during")
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+    expect(screen.queryByText(message)).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Check worker status" })
+        .hasAttribute("disabled")
+    ).toBe(false)
+  }
+)
+
+it.each(["http", "network"])(
+  "shows worker-check %s failures as a toast",
+  async (kind) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+    current = liveProgress()
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, options?: RequestInit) => {
+        if (String(input).endsWith("/worker-status")) {
+          if (kind === "network") throw new Error("private-worker-error")
+          return Response.json(
+            { detail: "Could not check worker status." },
+            { status: 503 }
+          )
+        }
+        return baseFetch(input, options)
+      })
+    )
+    renderAdminAt("/catalog-workflow")
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check worker status" })
+    )
+    expect(
+      await within(
+        screen.getByRole("region", { name: /Notifications/ })
+      ).findByText(/Could not check worker status/)
+    ).toBeTruthy()
+    expect(screen.queryByText("private-worker-error")).toBeNull()
+  }
+)
+
+it("keeps slow work running when independent heartbeats are fresh", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+  current = liveProgress()
+  current.selected!.attempt!.heartbeatAt = "2026-01-01T00:00:59Z"
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText("Status: running", {}, { timeout: 10000 })
+  ).toBeTruthy()
+  expect(
+    screen.queryByRole("button", { name: "Check worker status" })
+  ).toBeNull()
+  expect(screen.getByText("Elapsed: 60 seconds")).toBeTruthy()
+})
+
+it("shows saved live counts after reload and only known percentages", async () => {
+  current = liveProgress()
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText(
+      "Processed: 3 of 12 source records (25%)",
+      {},
+      { timeout: 10000 }
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Last progress update:")).toBeTruthy()
+  expect(screen.queryByText(/ETA/)).toBeNull()
+  cleanup()
+  current.selected!.attempt!.steps[0].total = undefined
+  renderAdminAt("/catalog-workflow")
+  expect(
+    await screen.findByText("Processed: 3 source records · Total unknown")
+  ).toBeTruthy()
+  expect(screen.queryByText(/25%/)).toBeNull()
+})
+
+it("polls every five seconds, pauses hidden tabs, refreshes on return and stops finished reports", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+  vi.setSystemTime(new Date("2026-01-01T00:00:10Z"))
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+  current = liveProgress()
+  renderAdminAt("/catalog-workflow")
+  await screen.findByText("Attempt 1")
+  const reads = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([input, options]) =>
+          String(input).includes("/admin/catalog-runs") &&
+          options?.method !== "POST"
+      ).length
+  const initial = reads()
+  await act(() => vi.advanceTimersByTimeAsync(4999))
+  expect(reads()).toBe(initial)
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(reads()).toBe(initial + 1)
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+  fireEvent(document, new Event("visibilitychange"))
+  await act(() => vi.advanceTimersByTimeAsync(15000))
+  expect(reads()).toBe(initial + 1)
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+  fireEvent(document, new Event("visibilitychange"))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  await waitFor(() => expect(reads()).toBe(initial + 2))
+  current.active = null
+  current.selected!.state = "success"
+  current.selected!.attempt!.status = "completed"
+  current.selected!.attempt!.finishedAt = "2026-01-01T00:00:30Z"
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await screen.findByText("Status: completed")
+  const finishedReads = reads()
+  await act(() => vi.advanceTimersByTimeAsync(15000))
+  expect(reads()).toBe(finishedReads)
+})
+
+it.each([undefined, 1])(
+  "watches a pending retry only without an explicit saved attempt: %s",
+  async (attemptNumber) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+    vi.setSystemTime(new Date("2026-01-01T00:01:00Z"))
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    current = liveProgress()
+    current.selected!.state = "pending"
+    current.selected!.attempt!.status = "failed"
+    current.selected!.attempt!.finishedAt = "2026-01-01T00:00:30Z"
+    const router = renderAdminAt(
+      "/catalog-workflow?run=" +
+        runID +
+        (attemptNumber ? "&attempt=" + attemptNumber : "")
+    )
+    await screen.findByText("Status: failed")
+    const reads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([input, options]) =>
+            String(input).includes("/admin/catalog-runs") &&
+            options?.method !== "POST"
+        ).length
+    const initial = reads()
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(reads()).toBe(initial + (attemptNumber ? 0 : 1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    fireEvent(document, new Event("visibilitychange"))
+    await act(() => vi.advanceTimersByTimeAsync(10000))
+    const hidden = reads()
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    fireEvent(document, new Event("visibilitychange"))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(reads()).toBe(hidden + (attemptNumber ? 0 : 1))
+    if (!attemptNumber) {
+      current = liveProgress()
+      current.selected!.attempt!.number = 2
+      current.selected!.attemptNumber = 2
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      await screen.findByRole("heading", { name: "Attempt 2" })
+    }
+    expect(router.state.location.search.attempt).toBe(attemptNumber)
+    expect(posts).toEqual([])
+  }
+)
+
+it.each(["during", "after"])(
+  "hides a running worker-check result when the same attempt finishes %s the check",
+  async (timing) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+    current = liveProgress()
+    let resolve!: (response: Response) => void
+    const delayed = new Promise<Response>((done) => {
+      resolve = done
+    })
+    const baseFetch = fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string, options?: RequestInit) =>
+        String(input).endsWith("/worker-status")
+          ? delayed
+          : baseFetch(input, options)
+      )
+    )
+    const router = renderAdminAt("/catalog-workflow?run=" + runID)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check worker status" })
+    )
+    const message =
+      "A catalog worker still owns execution. Slow work does not mean it stopped."
+    if (timing === "after") {
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+      expect(await screen.findByText(message)).toBeTruthy()
+    }
+    current.active = null
+    current.selected!.state = "success"
+    current.selected!.attempt!.status = "completed"
+    current.selected!.attempt!.finishedAt = "2026-01-01T00:01:00Z"
+    await act(() => router.options.context!.queryClient.invalidateQueries())
+    await screen.findByText("Status: completed")
+    if (timing === "during") {
+      await act(async () =>
+        resolve(Response.json({ data: { status: "running" } }))
+      )
+    }
+    expect(screen.queryByText(message)).toBeNull()
+  }
+)
+
+it("keeps unknown worker ownership unconfirmed without changing the saved attempt", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+  current = liveProgress()
+  const baseFetch = fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, options?: RequestInit) =>
+      String(input).endsWith("/worker-status")
+        ? Response.json({ data: { status: "unknown" } })
+        : baseFetch(input, options)
+    )
+  )
+  renderAdminAt("/catalog-workflow")
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Check worker status" })
+  )
+  expect(
+    await screen.findByText(
+      "Worker status is not confirmed. Read the saved report before any Restart."
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Status: running")).toBeTruthy()
+  expect(screen.queryByText(/A catalog worker still owns execution/)).toBeNull()
+  expect(screen.queryByText(/Worker stopped/)).toBeNull()
+  expect(posts).toEqual([])
+})
+
+it("does not infer interruption from stale progress or a stale heartbeat", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:01:00Z"))
+  current = liveProgress()
+  renderAdminAt("/catalog-workflow")
+  const check = await screen.findByRole(
+    "button",
+    {
+      name: "Check worker status",
+    },
+    { timeout: 10000 }
+  )
+  expect(screen.getByText("Status: running")).toBeTruthy()
+  const baseFetch = fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, options?: RequestInit) => {
+      if (String(input).endsWith("/worker-status")) {
+        current.selected!.attempt!.status = "interrupted"
+        current.selected!.attempt!.finishedAt = "2026-01-01T00:01:00Z"
+        return Response.json({ data: { status: "interrupted" } })
+      }
+      return baseFetch(input, options)
+    })
+  )
+  fireEvent.click(check)
+  expect(await screen.findByText("Status: interrupted")).toBeTruthy()
+  expect(posts).toEqual([])
+  expect(
+    screen.getByText(
+      "Worker stopped. Restart still checks saved checkpoints and provider jobs."
+    )
+  ).toBeTruthy()
+})
+it.each([
+  { outcome: "submitted", submitted: 1, rejected: 0, unknown: 0 },
+  { outcome: "reused", submitted: 0, rejected: 0, unknown: 0 },
+  { outcome: "rejected", submitted: 0, rejected: 1, unknown: 0 },
+  { outcome: "unknown", submitted: 0, rejected: 0, unknown: 1 },
+])(
+  "reopens saved embedding submission counts and guidance: $outcome",
+  async ({ submitted, rejected, unknown }) => {
+    current = {
+      active: null,
+      selected: {
+        ...run,
+        state: "success",
+        attemptNumber: 2,
+        attempt: {
+          id: runID,
+          number: 1,
+          version: 1,
+          complete: true,
+          status: "completed",
+          startedAt: run.createdAt,
+          updatedAt: run.updatedAt,
+          finishedAt: run.updatedAt,
+          steps: [
+            {
+              name: "submit-embeddings",
+              operation: "submit-embeddings",
+              status: rejected || unknown ? "partially-failed" : "completed",
+              startedAt: run.createdAt,
+              finishedAt: run.updatedAt,
+              error: "",
+              affectedCount: null,
+              unit: "jobs",
+              outcomes: null,
+              evidence: [
+                {
+                  name: "submit-embedding-inputs",
+                  origin: "submit-embeddings",
+                  recordedAt: run.updatedAt,
+                  counts: [
+                    {
+                      name: "Cards checked",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 7,
+                    },
+                    {
+                      name: "Cards already embedded",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 1,
+                    },
+                    {
+                      name: "Cards without usable images",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 2,
+                    },
+                    {
+                      name: "Eligible Cards",
+                      unit: "Cards",
+                      kind: "snapshot",
+                      value: 1,
+                    },
+                    {
+                      name: "Prepared input images",
+                      unit: "images",
+                      kind: "attempt-change",
+                      value: 1,
+                    },
+                    {
+                      name: "Confirmed new provider jobs",
+                      unit: "jobs",
+                      kind: "attempt-change",
+                      value: submitted,
+                    },
+                    {
+                      name: "Reused provider jobs",
+                      unit: "jobs",
+                      kind: "snapshot",
+                      value: 2,
+                    },
+                    {
+                      name: "Failed provider submissions",
+                      unit: "jobs",
+                      kind: "attempt-change",
+                      value: rejected,
+                    },
+                    {
+                      name: "Unknown provider acceptance",
+                      unit: "jobs",
+                      kind: "attempt-change",
+                      value: unknown,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }
+    for (let load = 0; load < 2; load++) {
+      renderAdminAt("/catalog-workflow?run=" + runID + "&attempt=1")
+      const heading = await screen.findByRole("heading", {
+        name: "submit embedding inputs",
+      })
+      const report = heading.closest("section")!
+      const counts = within(report)
+      for (const [name, value] of [
+        ["Cards checked (snapshot):", "7 Cards"],
+        ["Cards without usable images (snapshot):", "2 Cards"],
+        ["Eligible Cards (snapshot):", "1 Cards"],
+        ["Prepared input images (attempt change):", "1 images"],
+        ["Confirmed new provider jobs (attempt change):", submitted + " jobs"],
+        ["Reused provider jobs (snapshot):", "2 jobs"],
+        ["Failed provider submissions (attempt change):", rejected + " jobs"],
+        ["Unknown provider acceptance (attempt change):", unknown + " jobs"],
+      ]) {
+        const term = counts.getByText(name)
+        expect(term.nextElementSibling?.textContent).toBe(value)
+      }
+      expect(
+        counts.getByText(/Eligible Cards still need image preparation/)
+      ).toBeTruthy()
+      expect(counts.getByText(/unknown.*duplicate charge/i)).toBeTruthy()
+      expect(screen.queryByRole("button", { name: "Restart" })).toBeNull()
+      cleanup()
+    }
+  }
+)
+
+it("separates image coverage and asset outcomes from hidden execution details", async () => {
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      attemptNumber: 1,
+      attempt: {
+        id: "media-attempt",
+        number: 1,
+        version: 1,
+        complete: true,
+        status: "partially-failed",
+        startedAt: run.createdAt,
+        finishedAt: run.updatedAt,
+        updatedAt: run.updatedAt,
+        steps: [
+          {
+            name: "host-images",
+            operation: "host-images",
+            status: "partially-failed",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            evidence: [
+              {
+                name: "Card image coverage",
+                origin: "ingest-asia",
+                recordedAt: run.updatedAt,
+                counts: [
+                  {
+                    name: "Cards with a hosted image",
+                    unit: "Cards",
+                    kind: "snapshot",
+                    value: 1,
+                  },
+                  {
+                    name: "Missing Source images",
+                    unit: "Source images",
+                    kind: "snapshot",
+                    value: 1,
+                  },
+                  {
+                    name: "Cards using fallback",
+                    unit: "Cards",
+                    kind: "snapshot",
+                    value: 1,
+                  },
+                  {
+                    name: "Invalid Source images",
+                    unit: "Source images",
+                    kind: "snapshot",
+                    value: null,
+                  },
+                ],
+              },
+              {
+                name: "Card image transfers",
+                origin: "ingest-asia",
+                recordedAt: run.updatedAt,
+                counts: [
+                  {
+                    name: "Newly hosted images",
+                    unit: "images",
+                    kind: "attempt-change",
+                    value: 1,
+                  },
+                  {
+                    name: "Upload failures",
+                    unit: "images",
+                    kind: "attempt-change",
+                    value: 2,
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            name: "host-assets",
+            operation: "host-assets",
+            status: "completed-with-warnings",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            evidence: [
+              {
+                name: "Expansion Set logos",
+                origin: "host-images",
+                recordedAt: run.updatedAt,
+                counts: [
+                  {
+                    name: "Missing",
+                    unit: "assets",
+                    kind: "snapshot",
+                    value: 3,
+                  },
+                  {
+                    name: "Failed",
+                    unit: "assets",
+                    kind: "attempt-change",
+                    value: 0,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }
+  for (let load = 0; load < 2; load++) {
+    renderAdminAt("/catalog-workflow?run=" + runID)
+    await screen.findByRole("heading", { name: "Card image coverage" })
+    expect(
+      screen.getByText(/Source images count records, not distinct Cards/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText("Cards with a hosted image (snapshot):")
+    ).toBeTruthy()
+    expect(screen.getByText("Cards using fallback (snapshot):")).toBeTruthy()
+    expect(screen.getByText("Unknown Source images")).toBeTruthy()
+    expect(
+      screen.getByText("Newly hosted images (attempt change):")
+    ).toBeTruthy()
+    fireEvent.click(
+      screen.getByText("Host catalog assets · completed with warnings")
+    )
+    expect(
+      screen.getByRole("heading", { name: "Expansion Set logos" })
+    ).toBeTruthy()
+    const origin = screen.getAllByText(
+      "Executed during: Repair and discover Cards"
+    )[0]
+    expect(origin.closest("details")?.open).toBe(false)
+    fireEvent.click(origin.closest("details")!.querySelector("summary")!)
+    expect(origin.closest("details")?.open).toBe(true)
+    cleanup()
+  }
+})
 
 it("keeps checkpoints and Restart visible when report reads fail", async () => {
   current = {
@@ -221,6 +1043,20 @@ for (const available of [true, false])
                   {
                     source: "pokemon-asia",
                     status: "partially-failed",
+                    version: 1,
+                    expansionSets: 1,
+                    discoveredRecords: 3,
+                    listingSize: 3,
+                    processed: 1,
+                    failed: 1,
+                    unchanged: 0,
+                    pendingReview: 0,
+                    newCards: 0,
+                    metadataChanges: 1,
+                    metadataTakeovers: 1,
+                    blockedCreations: 1,
+                    blockedReason:
+                      "Incomplete Source discovery blocks new Cards. Completed repairs and matches were kept.",
                     failures: [
                       {
                         operation: "discover-source",
@@ -229,7 +1065,23 @@ for (const available of [true, false])
                       },
                     ],
                   },
-                  { source: "tcgcollector", status: "completed", failures: [] },
+                  {
+                    source: "tcgcollector",
+                    status: "partially-failed",
+                    failures: [],
+                    version: 1,
+                    expansionSets: 1,
+                    discoveredRecords: 0,
+                    listingSize: null,
+                    processed: 2,
+                    failed: 0,
+                    unchanged: 1,
+                    pendingReview: 1,
+                    newCards: 0,
+                    metadataChanges: 0,
+                    metadataTakeovers: 0,
+                    blockedCreations: null,
+                  },
                 ],
                 missingSourceImages: 2,
                 invalidSourceImages: 3,
@@ -274,6 +1126,30 @@ for (const available of [true, false])
       )
     ).toBeTruthy()
     expect(screen.queryByText("Skipped source records: 999")).toBeNull()
+    const asia = screen
+      .getByRole("heading", { name: "Source: Pokémon Asia" })
+      .closest("section")!
+    const collector = screen
+      .getByRole("heading", { name: "Source: TCG Collector" })
+      .closest("section")!
+    expect(
+      within(asia).getByText("Discovered Card Source Records: 3")
+    ).toBeTruthy()
+    expect(within(asia).getByText("Processed source records: 1")).toBeTruthy()
+    expect(within(asia).getByText("Failed source records: 1")).toBeTruthy()
+    expect(within(asia).getByText("Metadata takeovers: 1")).toBeTruthy()
+    expect(within(asia).getByText("Blocked Card creations: 1")).toBeTruthy()
+    expect(within(collector).getByText("Listing size: Unknown")).toBeTruthy()
+    expect(
+      within(collector).getByText("Blocked Card creations: Unknown")
+    ).toBeTruthy()
+    expect(
+      within(collector).getByText("Unchanged source records: 1")
+    ).toBeTruthy()
+    expect(within(collector).getByText("Pending reviews: 1")).toBeTruthy()
+    expect(
+      within(collector).getByText("Processed source records: 2")
+    ).toBeTruthy()
   })
 
 it("labels a pending first run as waiting, not legacy", async () => {
@@ -329,6 +1205,120 @@ it("updates elapsed time while the saved report has not changed", async () => {
     { timeout: 1800 }
   )
   expect(screen.getByText("Step elapsed: 5 seconds")).toBeTruthy()
+})
+
+it("expands saved failure groups and copies only the displayed safe details", async () => {
+  const user = userEvent.setup()
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  })
+  const failure = {
+    source: "pokemon-asia",
+    operation: "compare-source-image",
+    reason: "Operation failed.",
+    severity: "retryable-error" as const,
+    recordedAt: "2026-01-01T00:01:00Z",
+    affectedCount: 2,
+    unit: "Card Source Records",
+    identifiers: ["123", "124"],
+    impact: "Completed writes were kept.",
+    action: "Check the service before manual Restart.",
+  }
+  current = {
+    active: null,
+    selected: {
+      ...run,
+      state: "failed",
+      attemptNumber: 1,
+      attempt: {
+        id: runID,
+        number: 1,
+        version: 1,
+        complete: true,
+        status: "failed",
+        startedAt: run.createdAt,
+        updatedAt: run.updatedAt,
+        finishedAt: run.updatedAt,
+        steps: [
+          {
+            name: "host-images",
+            operation: "host-images",
+            status: "failed",
+            startedAt: run.createdAt,
+            finishedAt: run.updatedAt,
+            error: "",
+            affectedCount: null,
+            unit: "operations",
+            outcomes: null,
+            failures: [
+              failure,
+              {
+                ...failure,
+                source: "tcgcollector",
+                operation: "discover-source",
+                reason: "The operation timed out.",
+                affectedCount: null,
+                identifiers: [],
+                severity: "intervention",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }
+  renderAdminAt("/catalog-workflow?run=" + runID)
+  const summary = await screen.findByText(
+    "Pokémon Asia · compare source image · Retryable error"
+  )
+  expect(summary.closest("details")?.open).toBe(false)
+  fireEvent.click(summary)
+  expect(summary.closest("details")?.open).toBe(true)
+  expect(screen.getByText("Affected Card Source Records: 2")).toBeTruthy()
+  expect(screen.getByText("Affected Card Source Records: Unknown")).toBeTruthy()
+  expect(screen.getByText("Identifiers: 123, 124")).toBeTruthy()
+  const copy = screen.getAllByRole("button", { name: "Copy safe details" })[0]!
+  for (let tabs = 0; tabs < 40 && document.activeElement !== copy; tabs++)
+    await user.tab()
+  expect(document.activeElement).toBe(copy)
+  fireEvent.click(copy)
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce())
+  expect(writeText.mock.calls[0]?.[0]).toBe(
+    [
+      "Source: Pokémon Asia",
+      "Operation: compare source image",
+      "Severity: Retryable error",
+      "Reason: Operation failed.",
+      "Observed: 2026-01-01T00:01:00Z",
+      "Affected Card Source Records: 2",
+      "Identifiers: 123, 124",
+      "Impact: Completed writes were kept.",
+      "Next action: Check the service before manual Restart.",
+    ].join("\n")
+  )
+  expect(await screen.findByText("Safe details copied.")).toBeTruthy()
+  writeText.mockRejectedValueOnce(new Error("private clipboard exception"))
+  await user.keyboard("{Enter}")
+  expect(
+    await within(
+      screen.getByRole("region", { name: /Notifications/ })
+    ).findByText("Could not copy. Select the details and copy them manually.")
+  ).toBeTruthy()
+  expect(screen.queryByText("private clipboard exception")).toBeNull()
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  })
+  await user.keyboard("{Enter}")
+  expect(
+    await within(
+      screen.getByRole("region", { name: /Notifications/ })
+    ).findAllByText(
+      "Could not copy. Select the details and copy them manually."
+    )
+  ).not.toHaveLength(0)
 })
 
 it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {

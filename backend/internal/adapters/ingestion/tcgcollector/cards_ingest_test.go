@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	crud "github.com/itsLeonB/go-crud"
@@ -79,7 +80,8 @@ func cardsOfSet(t *testing.T, db *gorm.DB, setID uuid.UUID) map[string]entity.Ca
 
 func TestIngester_Apply_AddsTheCardsOfANewSetAndKeepsItUnpublished(t *testing.T) {
 	db := testDB(t)
-	ctx := context.Background()
+	var updates []catalogprogress.Update
+	ctx := catalogprogress.WithReporter(t.Context(), func(update catalogprogress.Update) { updates = append(updates, update) })
 	game := seedCardGame(t, db)
 
 	pages := mocks.NewMockPageSource(t)
@@ -89,6 +91,9 @@ func TestIngester_Apply_AddsTheCardsOfANewSetAndKeepsItUnpublished(t *testing.T)
 	in.gameSlug = game.Slug
 	report, err := in.Run(ctx, Options{Apply: true})
 	require.NoError(t, err)
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "List TCG Collector Expansion Sets", Processed: 1, Unit: "Expansion Sets"})
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "List TCG Collector source records", Processed: 3, Unit: "source records"})
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "Read TCG Collector source details", Processed: 3, Total: new(int64(3)), Unit: "source records"})
 
 	require.Len(t, report.Cards, 1)
 	cards := report.Cards[0]

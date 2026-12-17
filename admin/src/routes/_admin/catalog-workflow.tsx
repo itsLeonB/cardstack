@@ -1,14 +1,19 @@
+import { toast } from "sonner"
+import type { CatalogRunView } from "@/generated/models/catalogRunView"
 import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, createFileRoute } from "@tanstack/react-router"
+import { CatalogRunHistory } from "@/components/admin/catalog-run-history"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
+import { CatalogFailureDetails } from "@/components/catalog-failure-details"
 import { Button } from "@/components/ui/button"
 import {
   getGetCatalogRunQueryKey,
   useGetCatalogRun,
   useStartCatalogRun,
   useRetryCatalogRun,
+  useCheckCatalogWorker,
 } from "@/generated/endpoints/admin/admin"
 import type { startCatalogRun } from "@/generated/endpoints/admin/admin"
 import type { GetCatalogRunParams } from "@/generated/models/getCatalogRunParams"
@@ -26,7 +31,7 @@ export const Route = createFileRoute("/_admin/catalog-workflow")({
         run
       )
     )
-      result.run = run
+      result.run = run.toLowerCase()
     if (Number.isSafeInteger(attempt) && attempt > 0) result.attempt = attempt
     return result
   },
@@ -37,27 +42,50 @@ const steps = new Map([
   ["ingest-asia", "Repair and discover Cards"],
   ["ingest-collector", "Repair and discover Cards (saved source step)"],
   ["host-images", "Check and host Card images"],
-  ["host-assets", "Host Series logos and set covers"],
+  ["host-assets", "Host catalog assets"],
   ["submit-embeddings", "Submit image embeddings"],
   ["collect-embeddings", "Collect known embedding jobs"],
 ])
+
+function isWatchingAttempt(
+  view: CatalogRunView | undefined,
+  attemptNumber: number | undefined
+) {
+  return Boolean(
+    view?.active &&
+    view.selected?.id === view.active.id &&
+    ((view.selected.state === "pending" && !attemptNumber) ||
+      (!view.selected.attempt?.finishedAt &&
+        (!attemptNumber || attemptNumber === view.selected.attemptNumber)))
+  )
+}
 
 function CatalogWorkflowPage() {
   const { run, attempt: attemptNumber } = Route.useSearch()
   const navigate = Route.useNavigate()
   const client = useQueryClient()
   const [error, setError] = useState<string | null>(null)
+  const [workerMessage, setWorkerMessage] = useState<{
+    attemptID: string | undefined
+    status: string
+    message: string
+  } | null>(null)
+  const [visible, setVisible] = useState(
+    () => import.meta.env.SSR || document.visibilityState === "visible"
+  )
   const query = useGetCatalogRun(
     run || attemptNumber ? { run, attempt: attemptNumber } : undefined,
     {
       query: {
         retry: false,
+        refetchOnWindowFocus: false,
         refetchInterval: (poll) => {
           const response = poll.state.data
           return !poll.state.error &&
             response?.status === 200 &&
-            response.data.data.active
-            ? 2000
+            visible &&
+            isWatchingAttempt(response.data.data, attemptNumber)
+            ? 5000
             : false
         },
       },
@@ -67,6 +95,61 @@ function CatalogWorkflowPage() {
   const selected = view?.selected
   const attempt = selected?.attempt
   const [now, setNow] = useState(Date.now)
+  const watching = isWatchingAttempt(view, attemptNumber)
+  const { refetch } = query
+  useEffect(() => {
+    const onVisibility = () => {
+      const isVisible = document.visibilityState === "visible"
+      setVisible(isVisible)
+      if (isVisible) {
+        setNow(Date.now())
+        if (watching) void refetch()
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => document.removeEventListener("visibilitychange", onVisibility)
+  }, [watching, refetch])
+  const checkWorker = useCheckCatalogWorker({
+    mutation: {
+      retry: false,
+      onMutate: () => {
+        setWorkerMessage(null)
+        return { attemptID: attempt?.id }
+      },
+      onSuccess: async (response, _variables, context) => {
+        if (response.status !== 200) {
+          toast.error(response.data.detail ?? "Could not check worker status.")
+          return
+        }
+        const status = response.data.data.status
+        setWorkerMessage({
+          attemptID: context?.attemptID,
+          status,
+          message:
+            status === "interrupted"
+              ? "Worker stopped. Restart still checks saved checkpoints and provider jobs."
+              : status === "running"
+                ? "A catalog worker still owns execution. Slow work does not mean it stopped."
+                : "Worker status is not confirmed. Read the saved report before any Restart.",
+        })
+        await client.invalidateQueries({ queryKey: getGetCatalogRunQueryKey() })
+      },
+      onError: () =>
+        toast.error(
+          "Could not check worker status. No interruption was confirmed."
+        ),
+    },
+  })
+  const workerPending =
+    checkWorker.isPending && checkWorker.context?.attemptID === attempt?.id
+  const staleHeartbeat =
+    watching &&
+    !attempt?.finishedAt &&
+    now -
+      Date.parse(
+        attempt?.heartbeatAt ?? attempt?.startedAt ?? selected?.updatedAt ?? ""
+      ) >=
+      15000
   const clockRunning =
     selected?.state === "active" &&
     Boolean(
@@ -75,10 +158,10 @@ function CatalogWorkflowPage() {
       !attempt.finishedAt
     )
   useEffect(() => {
-    if (!clockRunning) return
+    if (!clockRunning || !visible) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [clockRunning, attempt?.id])
+  }, [clockRunning, attempt?.id, visible])
   const sourceCountsAvailable = selected
     ? hasSourceCounts(selected.outcomes)
     : false
@@ -146,6 +229,15 @@ function CatalogWorkflowPage() {
           </Link>
         </p>
       )}
+      {view?.runs?.length ? (
+        <CatalogRunHistory
+          runs={view.runs}
+          run={run}
+          onSelect={(search) => {
+            void navigate({ search })
+          }}
+        />
+      ) : null}
       {error && <p role="alert">{error}</p>}
       {query.isPending ? (
         <p>Loading workflow…</p>
@@ -157,7 +249,11 @@ function CatalogWorkflowPage() {
           </Button>
         </div>
       ) : selected ? (
-        <section aria-label="Run progress" className="flex flex-col gap-4">
+        <section
+          key={selected.id + String(attemptNumber)}
+          aria-label="Run progress"
+          className="flex flex-col gap-4"
+        >
           {view.reportError && (
             <div role="alert" className="flex flex-col items-start gap-3">
               <p>{view.reportError}</p>
@@ -167,43 +263,47 @@ function CatalogWorkflowPage() {
             </div>
           )}
           {Boolean(view.attempts?.length) && (
-            <form
-              action="/catalog-workflow"
-              method="get"
-              className="flex flex-col items-start gap-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                const number = Number(
-                  new FormData(event.currentTarget).get("attempt")
-                )
-                const search: GetCatalogRunParams = { run: selected.id }
-                if (number > 0) search.attempt = number
-                void navigate({ search })
-              }}
-            >
-              <input type="hidden" name="run" value={selected.id} />
-              <label htmlFor="saved-attempt">Saved attempt</label>
-              <select
-                id="saved-attempt"
-                name="attempt"
-                key={selected.id + String(attemptNumber)}
-                defaultValue={attemptNumber ?? ""}
-                className="min-h-12 max-w-full rounded-md border bg-background px-3 py-2 text-foreground"
+            <details className="rounded-lg border p-4">
+              <summary className="cursor-pointer">Previous attempts</summary>
+              <form
+                aria-label="Attempt history"
+                action="/catalog-workflow"
+                method="get"
+                className="flex flex-col items-start gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const number = Number(
+                    new FormData(event.currentTarget).get("attempt")
+                  )
+                  const search: GetCatalogRunParams = { run: selected.id }
+                  if (number > 0) search.attempt = number
+                  void navigate({ search })
+                }}
               >
-                <option value="">Latest attempt</option>
-                {view.attempts?.map((item) => (
-                  <option key={item.number} value={item.number}>
-                    Attempt {item.number} ·{" "}
-                    {new Date(item.startedAt).toLocaleString()} ·{" "}
-                    {item.status.replaceAll("-", " ")}
-                    {item.complete ? "" : " (report incomplete)"}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit" variant="outline">
-                View attempt
-              </Button>
-            </form>
+                <input type="hidden" name="run" value={selected.id} />
+                <label htmlFor="saved-attempt">Saved attempt</label>
+                <select
+                  id="saved-attempt"
+                  name="attempt"
+                  key={selected.id + String(attemptNumber)}
+                  defaultValue={attemptNumber ?? ""}
+                  className="min-h-12 max-w-full rounded-md border bg-background px-3 py-2 text-foreground"
+                >
+                  <option value="">Latest attempt</option>
+                  {view.attempts?.map((item) => (
+                    <option key={item.number} value={item.number}>
+                      Attempt {item.number} ·{" "}
+                      {new Date(item.startedAt).toLocaleString()} ·{" "}
+                      {item.status.replaceAll("-", " ")}
+                      {item.complete ? "" : " (report incomplete)"}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" variant="outline">
+                  View attempt
+                </Button>
+              </form>
+            </details>
           )}
           {attempt && attempt.number !== selected.attemptNumber && (
             <p>
@@ -228,7 +328,7 @@ function CatalogWorkflowPage() {
             )}
           </details>
           <p role="status">
-            {selected.state.replaceAll("-", " ")}
+            Current run checkpoint: {selected.state.replaceAll("-", " ")}
             {selected.state === "success" &&
             ((selected.outcomes.cardsWithoutHostedImage ??
               selected.outcomes.missingImages) > 0 ||
@@ -246,6 +346,44 @@ function CatalogWorkflowPage() {
             >
               <h2>Attempt {attempt.number}</h2>
               <p>Status: {attempt.status.replaceAll("-", " ")}</p>
+              <p>
+                Last progress update:{" "}
+                <time dateTime={attempt.updatedAt}>
+                  {new Date(attempt.updatedAt).toLocaleString()}
+                </time>
+              </p>
+              {watching && (
+                <p>
+                  Worker heartbeat:{" "}
+                  {attempt.heartbeatAt ? (
+                    <time dateTime={attempt.heartbeatAt}>
+                      {new Date(attempt.heartbeatAt).toLocaleString()}
+                    </time>
+                  ) : (
+                    "Not recorded"
+                  )}
+                </p>
+              )}
+              {staleHeartbeat && (
+                <div className="flex flex-col items-start gap-2">
+                  <p>
+                    Worker heartbeat is stale. This does not prove the worker
+                    stopped or allow Restart.
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={workerPending}
+                    onClick={() => checkWorker.mutate({ id: selected.id })}
+                  >
+                    {workerPending ? "Checking worker…" : "Check worker status"}
+                  </Button>
+                </div>
+              )}
+              {workerMessage?.attemptID === attempt.id &&
+                (workerMessage.status !== "running" ||
+                  (watching && !attempt.finishedAt)) && (
+                  <p role="status">{workerMessage.message}</p>
+                )}
               <p>
                 Started:{" "}
                 <time dateTime={attempt.startedAt}>
@@ -305,6 +443,29 @@ function CatalogWorkflowPage() {
                   </summary>
                   <div className="mt-3 flex flex-col gap-2">
                     <p>Operation: {step.operation}</p>
+                    {step.name === "collect-embeddings" &&
+                      step.status === "waiting-for-provider" && (
+                        <p role="status">
+                          Waiting for provider. Pending jobs are not failures.
+                          Saved results are kept.
+                        </p>
+                      )}
+                    <p>
+                      Processed: {step.processed ?? "Unknown"}
+                      {step.total !== undefined && step.total !== null ? (
+                        <>
+                          {" "}
+                          of {step.total} {step.unit}
+                          {step.total > 0 &&
+                          step.processed !== undefined &&
+                          step.processed !== null
+                            ? ` (${Math.min(100, Math.floor((step.processed / step.total) * 100))}%)`
+                            : ""}
+                        </>
+                      ) : (
+                        <> {step.unit} · Total unknown</>
+                      )}
+                    </p>
                     <p>
                       Started:{" "}
                       {step.startedAt ? (
@@ -340,6 +501,9 @@ function CatalogWorkflowPage() {
                         )}{" "}
                         seconds
                       </p>
+                    )}
+                    {step.failures && step.failures.length > 0 && (
+                      <CatalogFailureDetails failures={step.failures} />
                     )}
                     {step.error && <p role="alert">{step.error}</p>}
                     {step.error && (
@@ -391,6 +555,58 @@ function CatalogWorkflowPage() {
                                 Discovery and source record processing:{" "}
                                 {source.status.replaceAll("-", " ")}
                               </p>
+                              {source.version ? (
+                                <>
+                                  <p>
+                                    Expansion Sets:{" "}
+                                    {source.expansionSets ?? "Unknown"}
+                                  </p>
+                                  <p>
+                                    Discovered Card Source Records:{" "}
+                                    {source.discoveredRecords}
+                                  </p>
+                                  <p>
+                                    Listing size:{" "}
+                                    {source.listingSize ?? "Unknown"}
+                                  </p>
+                                  <p>
+                                    Processed source records: {source.processed}
+                                  </p>
+                                  <p>Failed source records: {source.failed}</p>
+                                  <p>
+                                    Unchanged source records: {source.unchanged}
+                                  </p>
+                                  <p>Pending reviews: {source.pendingReview}</p>
+                                  <p>New Cards: {source.newCards}</p>
+                                  <p>
+                                    Metadata changes: {source.metadataChanges}
+                                  </p>
+                                  <p>
+                                    Metadata takeovers:{" "}
+                                    {source.metadataTakeovers}
+                                  </p>
+                                  <p>
+                                    Blocked Card creations:{" "}
+                                    {source.blockedCreations ?? "Unknown"}
+                                  </p>
+                                  {source.blockedReason && (
+                                    <p>{source.blockedReason}</p>
+                                  )}
+                                  <p>
+                                    Unchanged records and pending reviews count
+                                    as processed successes. Card changes are
+                                    separate from source record counts. Metadata
+                                    takeovers are included in metadata changes.
+                                    These are saved attempt counts, not the live
+                                    review queue.
+                                  </p>
+                                </>
+                              ) : (
+                                <p>
+                                  Source counts were not recorded for this
+                                  attempt.
+                                </p>
+                              )}
                               {(source.failures ?? []).map((failure) => (
                                 <p
                                   role="alert"
@@ -417,22 +633,58 @@ function CatalogWorkflowPage() {
                         </p>
                       </>
                     )}
+                    {step.name === "host-images" && (
+                      <p>
+                        Source images count records, not distinct Cards. A Card
+                        can have images from both Sources. A working fallback
+                        counts as coverage. Hosted-image snapshots include newly
+                        hosted images. Missing and invalid images are not
+                        transfer failures.
+                      </p>
+                    )}
+                    {step.name === "host-assets" && (
+                      <p>
+                        Assets are grouped by type. Missing means unavailable;
+                        Failed means a technical operation did not succeed.
+                      </p>
+                    )}
                     {(step.evidence ?? []).map((operation) => (
                       <section
                         key={operation.name + operation.recordedAt}
                         className="flex flex-col gap-2"
                       >
                         <h3>{operation.name.replaceAll("-", " ")}</h3>
-                        <p>
-                          Executed during:{" "}
-                          {steps.get(operation.origin) ?? operation.origin}
-                        </p>
-                        <p>
-                          Observed:{" "}
-                          <time dateTime={operation.recordedAt}>
-                            {new Date(operation.recordedAt).toLocaleString()}
-                          </time>
-                        </p>
+                        {operation.name === "submit-embedding-inputs" && (
+                          <>
+                            <p>
+                              Eligible Cards still need image preparation. One
+                              job can contain many input images. Reused jobs are
+                              a snapshot of saved jobs, not new submissions;
+                              Card snapshots can overlap.
+                            </p>
+                            <p>
+                              Failed provider submissions were rejected. If
+                              acceptance is unknown, the provider may have
+                              accepted the job: manual Restart can cause a
+                              duplicate charge. Known provider jobs are reused.
+                            </p>
+                          </>
+                        )}
+                        <details>
+                          <summary className="cursor-pointer">
+                            Execution details
+                          </summary>
+                          <p>
+                            Executed during:{" "}
+                            {steps.get(operation.origin) ?? operation.origin}
+                          </p>
+                          <p>
+                            Observed:{" "}
+                            <time dateTime={operation.recordedAt}>
+                              {new Date(operation.recordedAt).toLocaleString()}
+                            </time>
+                          </p>
+                        </details>
                         <dl>
                           {operation.counts.map((count) => (
                             <div

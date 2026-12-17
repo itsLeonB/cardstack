@@ -9,7 +9,23 @@ import type { CatalogSourceFailure } from './catalogSourceFailure.ts';
 
 export interface CatalogSourceReport {
   /** @nullable */
+  blockedCreations: number | null;
+  blockedReason?: string;
+  discoveredRecords: number;
+  /** @nullable */
+  expansionSets: number | null;
+  failed: number;
+  /** @nullable */
   failures?: CatalogSourceFailure[] | null;
+  /** @nullable */
+  listingSize: number | null;
+  metadataChanges: number;
+  metadataTakeovers: number;
+  newCards: number;
+  pendingReview: number;
+  processed: number;
   source: string;
   status: string;
+  unchanged: number;
+  version?: number;
 }

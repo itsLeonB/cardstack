@@ -176,6 +176,36 @@ func TestAdminCardDisplayDoesNotLoadSourceHTML(t *testing.T) {
 	assert.True(t, missing.IsZero())
 }
 
+func TestCatalogImageCountsDoNotLoadSourceHTML(t *testing.T) {
+	testDB(t)
+	db, received := transferDB(t)
+	db = db.Begin()
+	require.NoError(t, db.Error)
+	defer func() { require.NoError(t, db.Rollback().Error) }()
+	fixture := newCatalogFixture(t, db)
+	set := fixture.newExpansionSet(t, db, nil, nil)
+	for i := range 20 {
+		card := fixture.newCard(t, db, set.ID, func(c *entity.Card) {
+			c.LocalID = fmt.Sprintf("%03d", i+1)
+			c.Raw = strings.Repeat("x", 20*1024)
+		})
+		record := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: card.ID.String(), Number: card.LocalID, ExpansionSetID: set.ID, CardID: &card.ID, AcceptedNumber: card.LocalID, AcceptedExpansionSetID: &set.ID, ObservedCard: card}
+		require.NoError(t, db.Create(&record).Error)
+	}
+	repo := NewCardRepository(crud.NewRepository[entity.Card](db))
+	_, err := repo.ImageReportCounts(t.Context())
+	require.NoError(t, err)
+	received.Store(0)
+	counts, err := repo.ImageReportCounts(t.Context())
+	require.NoError(t, err)
+	bytes := received.Load()
+	t.Logf("PostgreSQL received bytes=%d for image counts with 20 Cards and Source records", bytes)
+	assert.Positive(t, bytes)
+	assert.Less(t, bytes, int64(2000), "only aggregate counts should cross this boundary")
+	assert.GreaterOrEqual(t, counts.Uncovered, int64(20))
+	assert.GreaterOrEqual(t, counts.Unknown, int64(20))
+}
+
 type transferCountingConn struct {
 	net.Conn
 	received *atomic.Int64

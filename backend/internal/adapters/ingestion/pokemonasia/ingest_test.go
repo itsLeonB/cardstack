@@ -5,15 +5,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
 )
@@ -423,7 +427,20 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 	in.client.limiter = rate.NewLimiter(rate.Inf, 0)
 	in.client.baseURL = server.URL
 
-	summary, err := in.Run(context.Background(), "", "")
+	var updates []catalogprogress.Update
+	var progressMu sync.Mutex
+	progressCtx := catalogprogress.WithReporter(t.Context(), func(update catalogprogress.Update) {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		updates = append(updates, update)
+	})
+	summary, err := in.Run(progressCtx, "", "")
+	progressMu.Lock()
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "List Pokémon Asia Expansion Sets", Processed: 1, Unit: "Expansion Sets"})
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "Read Pokémon Asia rarity listings", Processed: 1, Unit: "listing pages"})
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "List Pokémon Asia source records", Processed: 1, Unit: "source records"})
+	assert.Contains(t, updates, catalogprogress.Update{Operation: "Read Pokémon Asia source details", Processed: 1, Total: new(int64(1)), Unit: "source records"})
+	progressMu.Unlock()
 	require.NoError(t, err)
 	require.NotEmpty(t, summary.Failures)
 	var failedSource entity.CardSourceRecord
@@ -435,6 +452,34 @@ func TestIngester_Run_EndToEnd(t *testing.T) {
 	var cardsBefore int64
 	require.NoError(t, db.Model(&entity.Card{}).Where("expansion_set_id = ?", failedSource.ExpansionSetID).Count(&cardsBefore).Error)
 	assert.Zero(t, cardsBefore)
+
+	for _, operation := range []string{"save-series", "save-expansion-set", "resolve-rarity"} {
+		t.Run(operation, func(t *testing.T) {
+			originalSeries, originalSets, originalRarities := in.series, in.sets, in.rarities
+			originalCache := in.rarityCache
+			defer func() { in.rarityCache = originalCache }()
+			defer func() { in.series, in.sets, in.rarities = originalSeries, originalSets, originalRarities }()
+			switch operation {
+			case "save-series":
+				repo := mocks.NewMockRepository[entity.Series](t)
+				repo.EXPECT().FindFirst(mock.Anything, mock.Anything).Return(entity.Series{}, assert.AnError)
+				in.series = repo
+			case "save-expansion-set":
+				repo := mocks.NewMockRepository[entity.ExpansionSet](t)
+				repo.EXPECT().FindAll(mock.Anything, mock.Anything).Return(nil, assert.AnError)
+				in.sets = repo
+			case "resolve-rarity":
+				in.rarityCache = nil
+				repo := mocks.NewMockRepository[entity.Rarity](t)
+				repo.EXPECT().FindFirst(mock.Anything, mock.Anything).Return(entity.Rarity{}, assert.AnError)
+				in.rarities = repo
+			}
+			failed, err := in.Run(t.Context(), "", "")
+			require.NoError(t, err)
+			require.NotEmpty(t, failed.Failures)
+			assert.Equal(t, operation, failed.Failures[0].Operation)
+		})
+	}
 	failDetail.Store(false)
 
 	summary, err = in.Run(context.Background(), "", "")

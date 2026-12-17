@@ -8,12 +8,14 @@ import (
 	"strings"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/pokemonasia"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/core/objectstore"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
@@ -149,16 +151,21 @@ func (in *Ingester) run(ctx context.Context, opts Options) (Report, error) {
 		ctx = withRefresh(ctx)
 	}
 
+	catalogprogress.Record(ctx, "List TCG Collector Expansion Sets", 0, nil, "Expansion Sets")
 	page, err := in.pages.Fetch(ctx, setsPageURL)
 	if err != nil {
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true, Cause: err})
 		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
 	listings, err := parseSets(page)
 	if err != nil {
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Failed: true, Cause: err})
 		return Report{}, &apperr.CatalogPartialError{Err: err}
 	}
 
+	catalogprogress.Record(ctx, "List TCG Collector Expansion Sets", int64(len(listings)), nil, "Expansion Sets")
+	service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-expansion-sets", Count: len(listings)})
 	if opts.SetCode != "" {
 		// The flag takes either code, so SMP and SM-P both select the set.
 		listings = filterByCode(listings, normalizeSetCode(opts.SetCode))

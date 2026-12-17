@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 )
@@ -23,10 +26,11 @@ import (
 type Step struct {
 	Name string
 	// ResumeFrom accepts a saved checkpoint from before steps were combined.
-	ResumeFrom string
-	Run        func(context.Context) error
-	RunReport  func(context.Context) ([]entity.CatalogOperationReport, error)
-	Ingest     func(context.Context) (entity.CatalogIngestionOutcomes, error)
+	ResumeFrom    string
+	Run           func(context.Context) error
+	RunReport     func(context.Context) ([]entity.CatalogOperationReport, error)
+	RunCollection func(context.Context, func([]entity.CatalogOperationReport, bool, bool)) ([]entity.CatalogOperationReport, error)
+	Ingest        func(context.Context) (entity.CatalogIngestionOutcomes, error)
 }
 
 type Worker struct {
@@ -124,9 +128,14 @@ func (w *Worker) start(rw http.ResponseWriter, r *http.Request) {
 func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) {
 	attempt := entity.NewCatalogAttempt(run)
 	attempt.Status = "running"
+	heartbeat := time.Now().UTC()
+	attempt.HeartbeatAt = &heartbeat
+	w.saveReport(ctx, attempt)
+	stopHeartbeat := w.heartbeat(ctx, attempt.ID)
 	defer func() {
+		stopHeartbeat()
 		now := time.Now().UTC()
-		if attempt.Status == "running" {
+		if attempt.Status == "running" || attempt.Status == "waiting-for-provider" {
 			attempt.Status = "interrupted"
 		}
 		attempt.FinishedAt = &now
@@ -152,10 +161,23 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			run.Step = step.Name
 		}
 		logger.Infof("catalog run %s: %s", run.ID, step.Name)
+		lastProgress := time.Time{}
+		var progressMu sync.Mutex
+		stepCtx := catalogprogress.WithReporter(ctx, func(update catalogprogress.Update) {
+			progressMu.Lock()
+			defer progressMu.Unlock()
+			changedOperation := report.Operation != update.Operation
+			report.Operation, report.Processed, report.Total, report.Unit = update.Operation, &update.Processed, update.Total, update.Unit
+			if changedOperation || time.Since(lastProgress) >= time.Second || (update.Total != nil && update.Processed == *update.Total) {
+				w.saveReport(ctx, attempt)
+				lastProgress = time.Now()
+			}
+		})
+		stepCtx, media := service.WithCatalogMediaReport(stepCtx, step.Name)
 		err := ctx.Err()
 		if err == nil {
 			if step.Ingest != nil {
-				run.Outcomes, err = step.Ingest(ctx)
+				run.Outcomes, err = step.Ingest(stepCtx)
 				outcomes := run.Outcomes
 				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes
@@ -163,10 +185,28 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}
+			} else if step.RunCollection != nil {
+				report.Evidence, err = step.RunCollection(stepCtx, func(evidence []entity.CatalogOperationReport, waiting, failed bool) {
+					report.Evidence = evidence
+					report.Status, attempt.Status = "running", "running"
+					if waiting {
+						report.Status, attempt.Status = "waiting-for-provider", "waiting-for-provider"
+					}
+					if failed {
+						report.Error = "Some collection operations failed. Successful results were kept; pending jobs are still being checked."
+					}
+					w.saveReport(ctx, attempt)
+				})
 			} else if step.RunReport != nil {
-				report.Evidence, err = step.RunReport(ctx)
+				report.Evidence, err = step.RunReport(stepCtx)
 			} else {
-				err = step.Run(ctx)
+				err = step.Run(stepCtx)
+			}
+		}
+		for target, evidence := range media.Reports() {
+			index := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == target })
+			if index >= 0 {
+				attempt.Steps[index].Evidence = append(attempt.Steps[index].Evidence, evidence...)
 			}
 		}
 		if err == nil {
@@ -174,8 +214,12 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 		}
 		finished := time.Now().UTC()
 		report.FinishedAt = &finished
+		report.Failures = mapper.ToCatalogFailureReports(*report, err)
 		report.Status = "completed"
 		if err == nil && report.Outcomes != nil && (report.Outcomes.PendingReview > 0 || report.Outcomes.MissingSourceImages > 0 || report.Outcomes.InvalidSourceImages > 0 || (report.Outcomes.CardsWithoutHostedImage != nil && *report.Outcomes.CardsWithoutHostedImage > 0)) {
+			report.Status = "completed-with-warnings"
+		}
+		if err == nil && mediaWarnings(report.Evidence) {
 			report.Status = "completed-with-warnings"
 		}
 		if err != nil {
@@ -195,7 +239,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			}
 			run.Step = failedStep
 			if step.Name == entity.CatalogSubmitEmbeddings {
-				report.Error = "Embedding submission failed; acceptance may be unknown. Manual Restart may create another billable job. Known jobs will be reused."
+				report.Error = submissionReportError(report.Failures)
 			} else if apperr.IsCatalogPartial(err) {
 				report.Error = "Partial failure: completed writes were kept; independent work continued. Restart reselects unfinished work."
 			} else {

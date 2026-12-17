@@ -81,7 +81,7 @@ func catalogView(t *testing.T, api testAPI, token string, id uuid.UUID, attempt 
 func seedCatalogCard(t *testing.T, api testAPI, c adminCatalog, localID, imageKey string) entity.Card {
 	t.Helper()
 	card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: localID, Name: "Fixture " + localID, Category: "Pokémon", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, SourceImageURL: "https://asia.pokemon-card.com/fixture/" + localID, ImageKey: imageKey}
-	require.NoError(t, api.db.Create(&card).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Create(&card).Error)
 	return card
 }
 

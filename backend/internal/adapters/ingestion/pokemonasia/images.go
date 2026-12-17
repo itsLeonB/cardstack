@@ -2,6 +2,7 @@ package pokemonasia
 
 import (
 	"context"
+	"errors"
 
 	"crypto/sha256"
 	"fmt"
@@ -291,7 +292,7 @@ func (in *Ingester) hostSetLogo(ctx context.Context, set entity.ExpansionSet, ex
 		return
 	}
 	key := expansionSetLogoKey(set.ID)
-	in.hostAndSave(ctx, IngestFailure{ExpansionCode: expansionCode}, "expansion set logo", key, set.SourceLogoURL, in.client.fetchTCGCollector, func() error {
+	err := in.hostAndSave(ctx, IngestFailure{ExpansionCode: expansionCode}, "expansion set logo", key, set.SourceLogoURL, in.client.fetchTCGCollector, func() error {
 		row, err := in.sets.FindFirst(ctx, crud.Specification[entity.ExpansionSet]{Model: entity.ExpansionSet{BaseEntity: crud.BaseEntity{ID: set.ID}}})
 		if err != nil {
 			return err
@@ -303,21 +304,32 @@ func (in *Ingester) hostSetLogo(ctx context.Context, set entity.ExpansionSet, ex
 		_, err = in.sets.Update(ctx, row)
 		return err
 	})
+	outcome := "Newly hosted"
+	if err != nil {
+		outcome = "Failed"
+		var imageErr *objectstore.ImageError
+		if errors.As(err, &imageErr) && (imageErr.State == "missing" || imageErr.State == "invalid") {
+			outcome = "Missing"
+		}
+	}
+	service.RecordCatalogAsset(ctx, "Expansion Set logos", outcome)
 }
 
 // hostAndSave copies sourceURL to key, then runs save to persist the key.
 // base carries the failure's identifiers; a failure at either step is
 // recorded with Stage "hosting <what>" or "saving <what> key".
-func (in *Ingester) hostAndSave(ctx context.Context, base IngestFailure, what, key, sourceURL string, fetch imageFetcher, save func() error) {
+func (in *Ingester) hostAndSave(ctx context.Context, base IngestFailure, what, key, sourceURL string, fetch imageFetcher, save func() error) error {
 	if err := in.hostImage(ctx, fetch, key, sourceURL); err != nil {
 		base.Stage, base.Err = "hosting "+what, err
 		in.recordImageFailure(ctx, base)
-		return
+		return err
 	}
 	if err := save(); err != nil {
 		base.Stage, base.Err = "saving "+what+" key", err
 		in.recordImageFailure(ctx, base)
+		return err
 	}
+	return nil
 }
 
 func (in *Ingester) failureCount() int {

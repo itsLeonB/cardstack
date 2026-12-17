@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/catalogidentity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/datatypes"
@@ -404,6 +406,7 @@ func (in *Ingester) setCards(
 
 	// A card list that cannot be read fails the set's Cards, not the set: a new
 	// set is still created, as it is for any run.
+	catalogprogress.Record(ctx, "List TCG Collector source records", 0, nil, "source records")
 	var listed []cardListing
 	page, err := in.pages.Fetch(ctx, listing.CardListURL)
 	if err == nil {
@@ -411,8 +414,13 @@ func (in *Ingester) setCards(
 	}
 	if err != nil {
 		result.Failed = append(result.Failed, fmt.Sprintf("card list: %v", err))
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-source-records", Failed: true, Cause: err})
 	}
 
+	if err == nil {
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-source-records", Count: len(listed)})
+	}
+	catalogprogress.Record(ctx, "List TCG Collector source records", int64(len(listed)), nil, "source records")
 	var existing []entity.Card
 	if matched {
 		existing, err = in.cards.ListIdentitiesInSet(ctx, set.ID, false)
@@ -482,6 +490,11 @@ func (in *Ingester) setCards(
 			continue
 		}
 		if knownSource && record.Work != "unfinished" {
+			outcome := "skipped"
+			if record.Work == "review" {
+				outcome = "review"
+			}
+			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Outcome: outcome})
 			result.Skipped = append(result.Skipped, fmt.Sprintf("%s: %s", card.TCGCollectorID, record.Work))
 			continue
 		}
@@ -496,6 +509,7 @@ func (in *Ingester) setCards(
 		number, ok := cardNumber(card.Number)
 		text, isText := textCardID(card.Number)
 		if !ok && !isText {
+			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Operation: "parse-source-record", Failed: true, Cause: err})
 			result.Failed = append(result.Failed, fmt.Sprintf("%s: number %q has no digits", card.Name, card.Number))
 			continue
 		}
@@ -515,6 +529,7 @@ func (in *Ingester) setCards(
 		// set's local IDs instead.
 		if isText {
 			if seenText[text] && !approvedMetadata {
+				service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: card.TCGCollectorID, Operation: "parse-source-record", Failed: true, Cause: err})
 				result.Failed = append(result.Failed, fmt.Sprintf("%s: number %q is listed more than once in this card list", card.Name, card.Number))
 				continue
 			}
@@ -546,6 +561,7 @@ func (in *Ingester) setCards(
 		card    entity.Card
 		listing cardListing
 	}
+	catalogprogress.Record(ctx, "Read TCG Collector source details", 0, new(int64(len(todo))), "source records")
 	var pending []pendingCard
 	for i, item := range todo {
 		if i > 0 && i%cardBatch == 0 {
@@ -554,7 +570,9 @@ func (in *Ingester) setCards(
 
 		label := fmt.Sprintf("%s %s", item.localID, item.listing.Name)
 		card, err := in.newCard(ctx, item.localID, item.listing, run)
+		catalogprogress.Record(ctx, "Read TCG Collector source details", int64(i+1), new(int64(len(todo))), "source records")
 		if err != nil {
+			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: item.listing.TCGCollectorID, Operation: "fetch-source-detail", Failed: true, Cause: err})
 			if in.discovering && !apperr.IsCatalogPartial(err) {
 				return result, err
 			}

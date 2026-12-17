@@ -35,8 +35,13 @@ func (h *CatalogRunsHandler) retry(ctx context.Context, in catalogRunRetryInput)
 	return h.runs.Retry(ctx, dto.CatalogRunLookup{ID: in.ID})
 }
 
+func (h *CatalogRunsHandler) checkWorker(ctx context.Context, in catalogRunRetryInput) (dto.CatalogWorkerStatus, error) {
+	return h.runs.CheckWorker(ctx, dto.CatalogRunLookup{ID: in.ID})
+}
+
 func (h *CatalogRunsHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
+		endpoint.New(endpoint.Endpoint[catalogRunRetryInput, dto.CatalogWorkerStatus]{OperationID: "check-catalog-worker", Method: http.MethodPost, Path: "/admin/catalog-runs/{id}/worker-status", Summary: "Check worker ownership without dispatching or allowing Restart", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.checkWorker}),
 		endpoint.New(endpoint.Endpoint[catalogRunStartInput, dto.CatalogRunAdmission]{OperationID: "start-catalog-run", Method: http.MethodPost, Path: "/admin/catalog-runs", Summary: "Start the catalog commands, or return the active run if the worker is busy", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.start}),
 		endpoint.New(endpoint.Endpoint[catalogRunViewInput, dto.CatalogRunView]{OperationID: "get-catalog-run", Method: http.MethodGet, Path: "/admin/catalog-runs", Summary: "Read the active and selected catalog run (latest when run is absent)", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.view}),
 		endpoint.New(endpoint.Endpoint[catalogRunRetryInput, dto.CatalogRunAdmission]{OperationID: "retry-catalog-run", Method: http.MethodPost, Path: "/admin/catalog-runs/{id}/retry", Summary: "Restart the same run; reselect unfinished work and keep completed outer steps", Tags: []string{"admin"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.retry}),

@@ -107,6 +107,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 			out.MissingImage = true
 			return out, nil
 		}
+		recordImageTransfer(ctx, "Download failures")
 		return out, &apperr.CatalogPartialError{Err: err}
 	}
 	out.UpstreamVersion = image.Version
@@ -146,6 +147,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 	}
 	// Immutable keys keep a delayed PUT from changing either an Admin or source photo.
 	if err := s.host.StoreCardImage(ctx, image); err != nil {
+		recordImageTransfer(ctx, "Upload failures")
 		return out, &apperr.CatalogPartialError{Err: err}
 	}
 	err = s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -162,5 +164,8 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		_, err = s.cards.Update(ctx, current)
 		return err
 	})
+	if err == nil && out.State == "success" {
+		recordImageTransfer(ctx, "Newly hosted images")
+	}
 	return out, err
 }

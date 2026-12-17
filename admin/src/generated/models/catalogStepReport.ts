@@ -5,6 +5,7 @@
  * A handler that returns a deadline error before the response starts receives a redacted 503 Service Unavailable response. Deadlines are cooperative: late success stays successful, and a disconnect or socket timeout can prevent delivery.
  * OpenAPI spec version: 1.0
  */
+import type { CatalogFailureReport } from './catalogFailureReport.ts';
 import type { CatalogIngestionOutcomes } from './catalogIngestionOutcomes.ts';
 import type { CatalogOperationReport } from './catalogOperationReport.ts';
 import type { CatalogStepReportStatus } from './catalogStepReportStatus.ts';
@@ -16,12 +17,16 @@ export interface CatalogStepReport {
   /** @nullable */
   evidence?: CatalogOperationReport[] | null;
   /** @nullable */
+  failures?: CatalogFailureReport[] | null;
+  /** @nullable */
   finishedAt: string | null;
   name: string;
   operation: string;
   outcomes: CatalogIngestionOutcomes | null;
+  processed?: number;
   /** @nullable */
   startedAt: string | null;
   status: CatalogStepReportStatus;
+  total?: number;
   unit: string;
 }
