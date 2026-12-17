@@ -151,6 +151,7 @@ func (g *GeminiBatchEmbedder) Submit(ctx context.Context, input embedding.Submis
 			failure.Cause = err
 		}
 		if apiError, ok := errors.AsType[genai.APIError](err); ok && apiError.Code >= 400 && apiError.Code < 500 && apiError.Code != 408 {
+			failure.Rejected = true
 			g.deleteInput(ctx, input.InputName)
 		}
 		return "", failure

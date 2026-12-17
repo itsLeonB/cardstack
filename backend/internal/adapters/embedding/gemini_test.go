@@ -230,6 +230,9 @@ func TestGeminiBatchEmbedder_SubmitDeletesTheUploadWhenTheJobIsRefused(t *testin
 	_, err := submitTestBatch(e, context.Background(), []embedding.Image{{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")}})
 	require.ErrorContains(t, err, "Embedding submission failed")
 	assert.True(t, f.deleted, "the input nobody will read is removed")
+	var failure *embedding.SubmissionError
+	require.ErrorAs(t, err, &failure)
+	assert.True(t, failure.Rejected)
 }
 
 func TestGeminiBatchEmbedder_SubmitDoesNotResendOrDeletePossiblyAcceptedInput(t *testing.T) {
@@ -243,6 +246,7 @@ func TestGeminiBatchEmbedder_SubmitDoesNotResendOrDeletePossiblyAcceptedInput(t 
 	var classified *embedding.SubmissionError
 	require.ErrorAs(t, err, &classified)
 	require.NotNil(t, classified.Unwrap())
+	assert.False(t, classified.Rejected)
 }
 
 func TestGeminiBatchEmbedder_SubmitPreservesCancellationAfterPossibleAcceptance(t *testing.T) {

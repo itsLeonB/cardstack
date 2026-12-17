@@ -69,7 +69,8 @@ type Submission struct {
 
 // SubmissionError preserves its cause without exposing it in public error text.
 type SubmissionError struct {
-	Cause error
+	Rejected bool // The provider explicitly refused the create; false means acceptance is unknown.
+	Cause    error
 }
 
 func (e *SubmissionError) Error() string { return "Embedding submission failed" }

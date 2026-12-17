@@ -10,15 +10,21 @@ type SubmitCatalogRequest struct {
 	Set string
 }
 
-// SubmitCatalogSummary reports one submit run. Total, NoImage, AlreadyEmbedded
-// and InFlight describe the scope before the run. Submitted and Batches count
-// this run's work, and Failed counts the cards that could not be submitted.
+// SubmitCatalogSummary separates overlapping pre-run snapshots from attempt changes.
+// Prepared, Submitted and Failed count images; Batches, Rejected, Unknown and
+// UnsavedJobs count jobs. A nil Eligible means selection did not finish.
 type SubmitCatalogSummary struct {
 	CountsAvailable bool
 	Total           int64
 	NoImage         int64
 	AlreadyEmbedded int64
 	InFlight        int64
+	Eligible        *int64
+	ReusedJobs      int64
+	Prepared        int
+	Rejected        int
+	Unknown         int
+	UnsavedJobs     int
 	Submitted       int
 	Batches         int
 	Failed          int
