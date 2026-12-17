@@ -74,6 +74,7 @@ func TestCatalogCollectionReportsPendingAndCompletedResults(t *testing.T) {
 	assert.NotEmpty(t, pending.Attempt.Steps[0].Error)
 	collect := pending.Attempt.Steps[4]
 	assert.Equal(t, "waiting-for-provider", collect.Status)
+	assert.Equal(t, "Check embedding jobs", collect.Operation)
 	require.NotEmpty(t, collect.Evidence)
 	counts := collectionCounts(collect.Evidence)
 	assert.Equal(t, int64(3), counts["Completed jobs"])

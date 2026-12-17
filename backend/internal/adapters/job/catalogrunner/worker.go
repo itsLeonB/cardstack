@@ -183,7 +183,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}
 			} else if step.RunCollection != nil {
-				report.Evidence, err = step.RunCollection(ctx, func(evidence []entity.CatalogOperationReport, waiting, failed bool) {
+				report.Evidence, err = step.RunCollection(stepCtx, func(evidence []entity.CatalogOperationReport, waiting, failed bool) {
 					report.Evidence = evidence
 					report.Status, attempt.Status = "running", "running"
 					if waiting {
