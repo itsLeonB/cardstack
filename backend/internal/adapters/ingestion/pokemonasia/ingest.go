@@ -473,6 +473,7 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 				in.recordFailure(IngestFailure{Operation: "fetch-source-detail", ExpansionCode: expansionCode, CardID: id, Stage: "ingesting card", Err: err})
 				return nil
 			}
+			service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourcePokemonAsia, RecordID: id, Operation: "fetch-source-detail"})
 			pending[index] = item
 			return nil
 		})

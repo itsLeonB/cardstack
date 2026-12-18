@@ -5,8 +5,8 @@
 # With no step it runs every step in order and stops at the first failure; with
 # no package, both. Every step but e2e needs no API, so it starts only the
 # tooling container and runs against the bind-mounted source, with no rebuild.
-# e2e seeds the database, rebuilds the user app's image if its source changed
-# and runs the Playwright suite against it (docs/agents/testing.md).
+# e2e seeds the database, rebuilds both apps and runs the Playwright suite
+# against them (docs/agents/testing.md).
 set -euo pipefail
 
 source "$(dirname "$0")/lib.sh"
@@ -35,6 +35,7 @@ step_build() {
 }
 
 step_e2e() {
+  export COMPOSE_PROJECT_NAME="e2e-$(printf '%s' "${COMPOSE_PROJECT_NAME:-$(basename "$root")}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
   # The user app's key, so the built app and the suite agree on the Clerk
   # instance. CI sets it; a local run reads it from the app's env file.
   if [ -z "${VITE_CLERK_PUBLISHABLE_KEY:-}" ] && [ -f "$root/frontend/.env" ]; then
@@ -51,16 +52,24 @@ step_e2e() {
     CLERK_ISSUER="$(sed -n 's/^CLERK_ISSUER=//p' "$root/compose.defaults.env" | tr -d '"\r' | head -1)"
   fi
   export CLERK_ISSUER
-  # Skip compose.override.yaml: it rebuilds the app with a localhost API
-  # address, which the browser in the tooling container cannot reach.
-  export COMPOSE_FILE="$root/compose.yaml"
-  up api-ready web frontend-tools
+  # Only the e2e API grants Admin access to the Clerk test account.
+  if [ -z "${E2E_CLERK_USER_EMAIL:-}" ] && [ -f "$root/frontend/.env" ]; then
+    E2E_CLERK_USER_EMAIL="$(sed -n 's/^E2E_CLERK_USER_EMAIL=//p' "$root/frontend/.env" | tr -d '"\r')"
+    export E2E_CLERK_USER_EMAIL
+  fi
+  export COMPOSE_FILE="$root/compose.yaml:$root/compose.e2e.yaml"
+  trap 'status=$?; compose down || exit $?; exit "$status"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # A fresh, isolated stack limits the Admin grant and recompiles the fixture.
+  compose down
+  up api-ready web admin frontend-tools catalog-fixture
   pkg=frontend install
   compose run --rm seed
   RUN_DIR=frontend \
     RUN_ENV="VITE_CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_ISSUER E2E_CLERK_USER_EMAIL E2E_CLERK_USER_PASSWORD E2E_REQUIRE_SIGN_IN CI" \
-    run env PLAYWRIGHT_BASE_URL=http://web:3000 \
-      bunx playwright test
+    run env PLAYWRIGHT_BASE_URL=http://web:3000 PLAYWRIGHT_ADMIN_BASE_URL=http://admin:3001 \
+      bunx playwright test "${@:2}"
 }
 
 steps=(codegen lint format typecheck test build)
@@ -93,5 +102,9 @@ for pkg in "${packages[@]}"; do
 done
 
 if [ "$step" = e2e ] || { [ "$step" = all ] && [[ " ${packages[*]} " == *" frontend "* ]]; }; then
-  step_e2e
+  (step_e2e "$@") &
+  e2e_pid=$!
+  # Forward cancellation, then let the isolated stack finish its cleanup.
+  trap 'kill -TERM "$e2e_pid" 2>/dev/null || true; wait "$e2e_pid" || true; exit 143' TERM
+  wait "$e2e_pid"
 fi

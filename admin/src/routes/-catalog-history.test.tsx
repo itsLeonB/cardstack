@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-router"
 import type { CatalogRun } from "@/generated/models/catalogRun"
 import type { CatalogAttempt } from "@/generated/models/catalogAttempt"
+import { unknownCatalogSummary } from "@/test-catalog-attempt"
 import { routeTree } from "@/routeTree.gen"
 
 // oxlint-disable-next-line anti-slop/no-module-mocking
@@ -43,6 +44,7 @@ const earlier: CatalogAttempt = {
   id: "00000000-0000-4000-8000-000000000003",
   number: 1,
   version: 1,
+  summary: unknownCatalogSummary,
   complete: true,
   status: "failed",
   startedAt: date,
@@ -152,6 +154,101 @@ function renderHistory(
   render(<RouterProvider router={router} />)
   return { router, reads }
 }
+
+it.each([1, 2])(
+  "keeps attempt %s and Restart usable when an older API omits the summary",
+  async (number) => {
+    const attempt = { ...earlier, number }
+    Reflect.deleteProperty(attempt, "summary")
+    renderHistory(undefined, { ...saved, state: "failed", attempt })
+    expect(
+      await screen.findByRole("heading", { name: "Attempt " + number })
+    ).toBeTruthy()
+    expect(screen.getByText("Pending reviews: 7")).toBeTruthy()
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Restart" })
+        .disabled
+    ).toBe(false)
+    expect(
+      screen.getByText("New Cards (distinct, attempt changes): Unknown")
+    ).toBeTruthy()
+  }
+)
+
+it("summarizes only the selected attempt and separates confirmed recovery from unresolved rechecks", async () => {
+  const failure = {
+    step: "ingest-asia",
+    source: "pokemon-asia",
+    operation: "fetch-card-detail",
+    reason: "Source request failed.",
+    severity: "retryable-error" as const,
+    recordedAt: date,
+    affectedCount: 1,
+    unit: "source records",
+    impact: "One record needs another check.",
+    action: "Check source access.",
+  }
+  const attempt: CatalogAttempt = {
+    ...latest,
+    version: 2,
+    summary: {
+      stepStatuses: {
+        completed: 2,
+        "completed-with-warnings": 1,
+        "partially-failed": 1,
+        blocked: 1,
+      },
+      newCards: 2,
+      updatedCards: 3,
+      imageRepairs: 4,
+      pendingReview: 5,
+      warningGroups: 1,
+      failureGroups: 2,
+    },
+    recovery: {
+      comparedTo: 1,
+      recovered: [{ ...failure, identifiers: ["recovered-record"] }],
+      recurring: [{ ...failure, identifiers: ["recurring-record"] }],
+      new: [{ ...failure, identifiers: ["new-record"] }],
+      unresolved: [{ ...failure, identifiers: ["unresolved-record"] }],
+    },
+  }
+  renderHistory(undefined, { ...saved, attempt })
+  const summary = await screen.findByRole("region", { name: "Attempt summary" })
+  expect(
+    within(summary).getByText("New Cards (distinct, attempt changes): 2")
+  ).toBeTruthy()
+  expect(
+    within(summary).getByText("Updated Cards (distinct, attempt changes): 3")
+  ).toBeTruthy()
+  expect(
+    within(summary).getByText("Image repairs (attempt changes): 4")
+  ).toBeTruthy()
+  expect(
+    within(summary).getByText("Pending reviews (attempt snapshot): 5")
+  ).toBeTruthy()
+  expect(within(summary).getByText("Warning groups: 1")).toBeTruthy()
+  expect(within(summary).getByText("Failure groups: 2")).toBeTruthy()
+  expect(within(summary).getByText("completed: 2")).toBeTruthy()
+  const recovery = screen.getByRole("region", {
+    name: "Recovery across attempts",
+  })
+  for (const label of [
+    "Confirmed recoveries: 1",
+    "Recurring failures: 1",
+    "New failures: 1",
+    "Unresolved rechecks: 1",
+  ])
+    expect(within(recovery).getByText(label)).toBeTruthy()
+  fireEvent.click(within(recovery).getByText("Unresolved rechecks: 1"))
+  expect(within(recovery).getByText(/unresolved-record/)).toBeTruthy()
+  expect(
+    within(recovery).getByText(
+      /Missing evidence, skipped work and incomplete reports do not confirm recovery/
+    )
+  ).toBeTruthy()
+  expect(screen.queryByText(/999/)).toBeNull()
+})
 
 it.each([
   {

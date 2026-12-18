@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/google/uuid"
+
 	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 
@@ -43,6 +45,7 @@ type cardDiscovery struct {
 	CardIngestionService
 	mu       sync.Mutex
 	pending  []dto.IngestCardRequest
+	changes  map[uuid.UUID]string
 	outcomes map[string]string
 	reports  *ingestionSourceReports
 }
@@ -88,6 +91,9 @@ func (d *cardDiscovery) ListSources(ctx context.Context, req dto.CardSourceListR
 
 func (d *cardDiscovery) record(req dto.IngestCardRequest, result dto.IngestCardResult) {
 	key := req.Observation.Source + "/" + req.Observation.UpstreamID
+	if (result.Outcome == "created" || result.Outcome == "takeover") && d.changes[result.Card.ID] != "created" {
+		d.changes[result.Card.ID] = result.Outcome
+	}
 	d.outcomes[key] = result.Outcome
 	if result.State == "held" && (entity.CardSourceRecord{Reason: result.Reason}).RoutineWork() == "review" {
 		d.outcomes[key] = "review"
@@ -122,7 +128,7 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 	outcomes.SourceCountsAvailable = &sourceCountsAvailable
 	reports := &ingestionSourceReports{sources: outcomes.Sources, records: map[string]map[string]string{}, incomplete: map[string]bool{}, listings: map[string]int{}}
 	defer reports.finish()
-	discovery := &cardDiscovery{CardIngestionService: s.identity, outcomes: map[string]string{}, reports: reports}
+	discovery := &cardDiscovery{CardIngestionService: s.identity, changes: map[uuid.UUID]string{}, outcomes: map[string]string{}, reports: reports}
 	finished := make(map[int]bool)
 	defer func() {
 		unfinished := make(map[string]bool)
@@ -146,12 +152,16 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 		}
 	}()
 	defer func() {
-		for _, outcome := range discovery.outcomes {
+		for _, outcome := range discovery.changes {
 			switch outcome {
 			case "created":
 				outcomes.NewCards++
 			case "takeover":
 				outcomes.MetadataTakeovers++
+			}
+		}
+		for _, outcome := range discovery.outcomes {
+			switch outcome {
 			case "skipped":
 				outcomes.Skipped++
 			case "review":
@@ -163,7 +173,11 @@ func (s *cardIngestionRunService) RepairFirst(ctx context.Context) (outcomes ent
 			err = errors.Join(err, &mapper.CatalogOperationError{Operation: "list-source-records", Err: readErr})
 		} else {
 			sourceCountsAvailable = true
+			outcomes.PendingReview = 0
 			for _, record := range records {
+				if record.Work == "review" {
+					outcomes.PendingReview++
+				}
 				if record.Work == "hosting-only" {
 					outcomes.HostingOnly++
 				}

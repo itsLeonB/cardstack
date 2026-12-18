@@ -180,9 +180,12 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 			if step.Ingest != nil {
 				run.Outcomes, err = step.Ingest(stepCtx)
 				outcomes := run.Outcomes
+				if attempt.Number > 1 {
+					mapper.RecordCatalogRechecks(outcomes.Sources)
+				}
 				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes
-				if run.Outcomes.ImageRepairs > 0 {
+				if run.Outcomes.ImageRepairs > 0 || err == nil || apperr.IsCatalogPartial(err) {
 					imageIndex := slices.IndexFunc(attempt.Steps, func(item entity.CatalogStepReport) bool { return item.Name == entity.CatalogHostImages })
 					attempt.Steps[imageIndex].Evidence = append(attempt.Steps[imageIndex].Evidence, entity.CatalogOperationReport{Name: "repair-card-images", Origin: step.Name, RecordedAt: time.Now().UTC(), Counts: []entity.CatalogReportCount{{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(run.Outcomes.ImageRepairs))}}})
 				}

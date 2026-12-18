@@ -42,7 +42,10 @@ func (s *CatalogImageService) CountWithoutHostedImage(ctx context.Context) (int,
 
 // Refresh checks current source content; CardImageService protects concurrent Admin edits.
 func (s *CatalogImageService) Refresh(ctx context.Context) error {
-	_, err := s.Repair(ctx, dto.CatalogImagesRepair{})
+	result, err := s.Repair(ctx, dto.CatalogImagesRepair{})
+	if result.Repaired > 0 || err == nil || apperr.IsCatalogPartial(err) {
+		RecordCatalogMediaCount(ctx, entity.CatalogHostImages, "repair-card-images", entity.CatalogReportCount{Name: "Image repairs", Unit: "Cards", Kind: "attempt-change", Value: new(int64(result.Repaired))})
+	}
 	return err
 }
 

@@ -150,6 +150,7 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 		recordImageTransfer(ctx, "Upload failures")
 		return out, &apperr.CatalogPartialError{Err: err}
 	}
+	hosted := false
 	err = s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		current, err := s.cards.FindFirst(ctx, spec)
 		if err != nil {
@@ -160,11 +161,12 @@ func (s *cardImageService) Refresh(ctx context.Context, req dto.CardImageRefresh
 			return nil
 		}
 		current.ImageKey, current.ImageVersion, current.PendingImageVersion = image.Key, image.Version, ""
-		out.State, out.ImageVersion, out.Warning = "success", image.Version, "Hosted image version refreshed."
 		_, err = s.cards.Update(ctx, current)
+		hosted = err == nil
 		return err
 	})
-	if err == nil && out.State == "success" {
+	if err == nil && hosted {
+		out.State, out.ImageVersion, out.Warning = "success", image.Version, "Hosted image version refreshed."
 		recordImageTransfer(ctx, "Newly hosted images")
 	}
 	return out, err

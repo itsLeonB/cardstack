@@ -1634,6 +1634,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "recovery": {
+            "$ref": "#/components/schemas/CatalogRecovery"
+          },
           "startedAt": {
             "format": "date-time",
             "type": "string"
@@ -1647,6 +1650,9 @@
             },
             "type": "array"
           },
+          "summary": {
+            "$ref": "#/components/schemas/CatalogAttemptTotals"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -1657,6 +1663,7 @@
           }
         },
         "required": [
+          "summary",
           "id",
           "number",
           "version",
@@ -1692,6 +1699,64 @@
           "status",
           "startedAt",
           "complete"
+        ],
+        "type": "object"
+      },
+      "CatalogAttemptTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "failureGroups": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imageRepairs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "newCards": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pendingReview": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stepStatuses": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "updatedCards": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "warningGroups": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stepStatuses",
+          "newCards",
+          "updatedCards",
+          "pendingReview",
+          "imageRepairs",
+          "warningGroups",
+          "failureGroups"
         ],
         "type": "object"
       },
@@ -1911,6 +1976,113 @@
           "origin",
           "recordedAt",
           "counts"
+        ],
+        "type": "object"
+      },
+      "CatalogRecovery": {
+        "additionalProperties": false,
+        "properties": {
+          "comparedTo": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRecoveryFailure"
+            },
+            "type": "array"
+          },
+          "recovered": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRecoveryFailure"
+            },
+            "type": "array"
+          },
+          "recurring": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRecoveryFailure"
+            },
+            "type": "array"
+          },
+          "unresolved": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRecoveryFailure"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "comparedTo",
+          "recovered",
+          "recurring",
+          "new",
+          "unresolved"
+        ],
+        "type": "object"
+      },
+      "CatalogRecoveryFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "affectedCount": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "identifiers": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "impact": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "retryable-error",
+              "intervention"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "operation",
+          "reason",
+          "severity",
+          "recordedAt",
+          "affectedCount",
+          "unit",
+          "impact",
+          "action"
         ],
         "type": "object"
       },
@@ -2265,6 +2437,15 @@
           "processed": {
             "format": "int64",
             "type": "integer"
+          },
+          "recheckedDetails": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "source": {
             "type": "string"

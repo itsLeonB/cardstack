@@ -14,6 +14,8 @@ on:
     paths:
       - "backend/**"
       - "frontend/**"
+      - "admin/**"
+      - "compose.e2e.yaml"
       - "compose.yaml"
       - "compose.defaults.env"
       - "scripts/verification/**"
@@ -24,6 +26,8 @@ on:
     paths:
       - "backend/**"
       - "frontend/**"
+      - "admin/**"
+      - "compose.e2e.yaml"
       - "compose.yaml"
       - "compose.defaults.env"
       - "scripts/verification/**"
@@ -56,9 +60,9 @@ jobs:
       - name: Set up the stack images
         uses: ./.github/actions/compose-images
         with:
-          services: migrate,api,web,frontend-tools
+          services: migrate,api,web,admin,backend-tools,frontend-tools
           cache: bun
-          lockfiles: frontend/bun.lock
+          lockfiles: "**/bun.lock"
 
       - name: Configure the API's Clerk settings
         env:
