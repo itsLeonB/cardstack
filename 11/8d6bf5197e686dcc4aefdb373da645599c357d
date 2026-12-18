@@ -1,0 +1,25 @@
+backend/internal/adapters/http/routes/catalog_runs_history_routes_test.go
+  s_b7d483f0e425ca::t_8f4cd3bfe9c93b 12,22-102,140-147
+backend/internal/domain/dto/catalog_run_dto.go
+  s_b7d483f0e425ca::t_b5a963c8b66683 89-111,114-115
+backend/internal/domain/mapper/catalog_recovery_mapper.go
+  s_b7d483f0e425ca::t_935d88417ad609 1-151
+backend/openapi.json
+  s_b7d483f0e425ca::t_eacb8a98e2db85 1637-1639,1653-1655,1666,1705-1762,1982-2088,2441-2449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.3",
+  "base_commit_sha": "118d6bf5197e686dcc4aefdb373da645599c357d",
+  "prompts": {},
+  "sessions": {
+    "s_b7d483f0e425ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b411ef7e-7fb9-4d43-a136-83c84223f651",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "itsLeonB <ellionblessan@gmail.com>"
+    }
+  }
+}
