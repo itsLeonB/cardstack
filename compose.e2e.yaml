@@ -1,0 +1,30 @@
+services:
+  api:
+    environment:
+      ADMIN_EMAILS: ${E2E_CLERK_USER_EMAIL:-}
+      R2_ACCOUNT_ID: fixture
+      R2_ACCESS_KEY_ID: fixture
+      R2_SECRET_ACCESS_KEY: fixture
+      R2_BUCKET: fixture
+      R2_ENDPOINT: http://catalog-fixture:8090
+      CATALOG_WORKER_URL: http://catalog-fixture:8090
+      CATALOG_WORKER_TOKEN: fixture
+  catalog-fixture:
+    extends:
+      file: compose.yaml
+      service: backend-tools
+    command:
+      - go
+      - test
+      - -tags=e2e
+      - -timeout=0
+      - -run=^TestCatalogE2EWorker$$
+      - ./internal/adapters/http/routes
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8090/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 120

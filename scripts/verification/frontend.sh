@@ -51,16 +51,21 @@ step_e2e() {
     CLERK_ISSUER="$(sed -n 's/^CLERK_ISSUER=//p' "$root/compose.defaults.env" | tr -d '"\r' | head -1)"
   fi
   export CLERK_ISSUER
-  # Skip compose.override.yaml: it rebuilds the app with a localhost API
-  # address, which the browser in the tooling container cannot reach.
-  export COMPOSE_FILE="$root/compose.yaml"
-  up api-ready web admin frontend-tools
+  # Only the e2e API grants Admin access to the Clerk test account.
+  if [ -z "${E2E_CLERK_USER_EMAIL:-}" ] && [ -f "$root/frontend/.env" ]; then
+    E2E_CLERK_USER_EMAIL="$(sed -n 's/^E2E_CLERK_USER_EMAIL=//p' "$root/frontend/.env" | tr -d '"\r')"
+    export E2E_CLERK_USER_EMAIL
+  fi
+  export COMPOSE_FILE="$root/compose.yaml:$root/compose.e2e.yaml"
+  # CI prebuilds only the API, web and frontend tools.
+  if [ -n "${SKIP_BUILD:-}" ]; then compose build admin catalog-fixture; fi
+  up api-ready web admin frontend-tools catalog-fixture
   pkg=frontend install
   compose run --rm seed
   RUN_DIR=frontend \
     RUN_ENV="VITE_CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_ISSUER E2E_CLERK_USER_EMAIL E2E_CLERK_USER_PASSWORD E2E_REQUIRE_SIGN_IN CI" \
     run env PLAYWRIGHT_BASE_URL=http://web:3000 PLAYWRIGHT_ADMIN_BASE_URL=http://admin:3001 \
-      bunx playwright test
+      bunx playwright test "${@:2}"
 }
 
 steps=(codegen lint format typecheck test build)
@@ -93,5 +98,5 @@ for pkg in "${packages[@]}"; do
 done
 
 if [ "$step" = e2e ] || { [ "$step" = all ] && [[ " ${packages[*]} " == *" frontend "* ]]; }; then
-  step_e2e
+  step_e2e "$@"
 fi

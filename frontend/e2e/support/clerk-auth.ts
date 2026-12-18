@@ -80,7 +80,12 @@ export async function signInAsUser(page: Page, emailAddress: string) {
   await page.addInitScript(() => localStorage.clear())
   await setupClerkTestingToken({ page })
   await page.goto("/")
-  await clerk.signIn({ page, emailAddress })
+  try {
+    await clerk.signIn({ page, emailAddress })
+  } catch {
+    // Clerk includes the account email in its error, even without a trace.
+    throw new Error("Clerk could not sign in the test account.")
+  }
 }
 
 // The native setter plus an `input` event is what React's controlled inputs
