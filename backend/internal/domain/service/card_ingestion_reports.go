@@ -32,6 +32,14 @@ func (r *ingestionSourceReports) observe(event dto.CardDiscoveryEvent) {
 			continue
 		}
 		switch event.Operation {
+		case "fetch-source-detail":
+			if !event.Failed {
+				if source.FetchedDetails == nil {
+					source.FetchedDetails = make(map[string]bool)
+				}
+				source.FetchedDetails[event.RecordID] = true
+				return
+			}
 		case "list-expansion-sets":
 			if !event.Failed && !r.incomplete[event.Source] {
 				source.ExpansionSets = &event.Count

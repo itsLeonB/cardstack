@@ -86,8 +86,33 @@ type CatalogAttemptSummary struct {
 	Complete  bool      `json:"complete"`
 }
 
+type CatalogRecoveryFailure struct {
+	Step string `json:"step"`
+	entity.CatalogFailureReport
+}
+
+type CatalogRecovery struct {
+	ComparedTo int                      `json:"comparedTo"`
+	Recovered  []CatalogRecoveryFailure `json:"recovered" nullable:"false"`
+	Recurring  []CatalogRecoveryFailure `json:"recurring" nullable:"false"`
+	New        []CatalogRecoveryFailure `json:"new" nullable:"false"`
+	Unresolved []CatalogRecoveryFailure `json:"unresolved" nullable:"false"`
+}
+
+type CatalogAttemptTotals struct {
+	StepStatuses  map[string]int `json:"stepStatuses"`
+	NewCards      *int           `json:"newCards"`
+	UpdatedCards  *int           `json:"updatedCards"`
+	PendingReview *int           `json:"pendingReview"`
+	ImageRepairs  *int64         `json:"imageRepairs"`
+	WarningGroups int            `json:"warningGroups"`
+	FailureGroups int            `json:"failureGroups"`
+}
+
 // CatalogAttempt contains only safe evidence recorded during this execution.
 type CatalogAttempt struct {
+	Summary     CatalogAttemptTotals       `json:"summary"`
+	Recovery    *CatalogRecovery           `json:"recovery,omitempty"`
 	HeartbeatAt *time.Time                 `json:"heartbeatAt,omitempty"`
 	ID          uuid.UUID                  `json:"id"`
 	Number      int                        `json:"number"`

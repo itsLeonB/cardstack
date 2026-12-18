@@ -19,6 +19,7 @@ import type { AuthGate } from "@/lib/clerk-auth"
 import type { CatalogRunView } from "@/generated/models/catalogRunView"
 import type { CatalogStepReport } from "@/generated/models/catalogStepReport"
 import type { CatalogAttempt } from "@/generated/models/catalogAttempt"
+import { unknownCatalogSummary } from "@/test-catalog-attempt"
 import { routeTree } from "@/routeTree.gen"
 
 // Clerk is the identity boundary; router, query client, generated calls, and route stay real.
@@ -222,6 +223,7 @@ it("shows provider waiting separately from failures and reopens saved collection
     id: runID,
     number: 1,
     version: 1,
+    summary: unknownCatalogSummary,
     complete: true,
     status: "waiting-for-provider",
     finishedAt: null,
@@ -353,6 +355,7 @@ function liveProgress(): CatalogRunView {
       id: runID,
       number: 1,
       version: 1,
+      summary: unknownCatalogSummary,
       complete: false,
       status: "running",
       startedAt: "2026-01-01T00:00:00Z",
@@ -818,6 +821,7 @@ it.each([
           id: runID,
           number: 1,
           version: 1,
+          summary: unknownCatalogSummary,
           complete: true,
           status: "completed",
           startedAt: run.createdAt,
@@ -943,6 +947,7 @@ it("separates image coverage and asset outcomes from hidden execution details", 
         id: "media-attempt",
         number: 1,
         version: 1,
+        summary: unknownCatalogSummary,
         complete: true,
         status: "partially-failed",
         startedAt: run.createdAt,
@@ -1102,6 +1107,7 @@ it("selects an earlier run-scoped attempt and reopens it after reload", async ()
     id: "00000000-0000-4000-8000-000000000003",
     number: 1,
     version: 1,
+    summary: unknownCatalogSummary,
     complete: true,
     status: "failed",
     startedAt: run.createdAt,
@@ -1174,6 +1180,7 @@ for (const available of [true, false])
           id: runID,
           number: 1,
           version: 1,
+          summary: unknownCatalogSummary,
           complete: true,
           status: "completed",
           startedAt: run.createdAt,
@@ -1330,6 +1337,7 @@ it("updates elapsed time while the saved report has not changed", async () => {
       id: runID,
       number: 1,
       version: 1,
+      summary: unknownCatalogSummary,
       complete: false,
       status: "running",
       startedAt: "2026-01-01T00:00:00Z",
@@ -1390,6 +1398,7 @@ it("expands saved failure groups and copies only the displayed safe details", as
         id: runID,
         number: 1,
         version: 1,
+        summary: unknownCatalogSummary,
         complete: true,
         status: "failed",
         startedAt: run.createdAt,
@@ -1486,6 +1495,7 @@ it("reopens a saved attempt after reload with failed steps expanded and technica
         id: "00000000-0000-4000-8000-000000000002",
         number: 2,
         version: 1,
+        summary: unknownCatalogSummary,
         complete: true,
         status: "partially-failed",
         startedAt: "2026-01-01T00:00:00Z",

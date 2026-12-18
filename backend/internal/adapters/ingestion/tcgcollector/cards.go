@@ -579,6 +579,7 @@ func (in *Ingester) setCards(
 			result.Failed = append(result.Failed, fmt.Sprintf("%s: %v", label, err))
 			continue
 		}
+		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, RecordID: item.listing.TCGCollectorID, Operation: "fetch-source-detail"})
 		pending = append(pending, pendingCard{label: label, card: card, listing: item.listing})
 	}
 

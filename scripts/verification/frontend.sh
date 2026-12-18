@@ -5,8 +5,8 @@
 # With no step it runs every step in order and stops at the first failure; with
 # no package, both. Every step but e2e needs no API, so it starts only the
 # tooling container and runs against the bind-mounted source, with no rebuild.
-# e2e seeds the database, rebuilds the user app's image if its source changed
-# and runs the Playwright suite against it (docs/agents/testing.md).
+# e2e seeds the database, rebuilds both apps and runs the Playwright suite
+# against them (docs/agents/testing.md).
 set -euo pipefail
 
 source "$(dirname "$0")/lib.sh"
@@ -54,12 +54,12 @@ step_e2e() {
   # Skip compose.override.yaml: it rebuilds the app with a localhost API
   # address, which the browser in the tooling container cannot reach.
   export COMPOSE_FILE="$root/compose.yaml"
-  up api-ready web frontend-tools
+  up api-ready web admin frontend-tools
   pkg=frontend install
   compose run --rm seed
   RUN_DIR=frontend \
     RUN_ENV="VITE_CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_ISSUER E2E_CLERK_USER_EMAIL E2E_CLERK_USER_PASSWORD E2E_REQUIRE_SIGN_IN CI" \
-    run env PLAYWRIGHT_BASE_URL=http://web:3000 \
+    run env PLAYWRIGHT_BASE_URL=http://web:3000 PLAYWRIGHT_ADMIN_BASE_URL=http://admin:3001 \
       bunx playwright test
 }
 

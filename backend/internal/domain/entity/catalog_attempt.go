@@ -62,6 +62,8 @@ type CatalogReportCount struct {
 }
 
 type CatalogSourceReport struct {
+	FetchedDetails    map[string]bool        `json:"-"`
+	RecheckedDetails  []string               `json:"recheckedDetails,omitempty"`
 	Source            string                 `json:"source"`
 	Status            string                 `json:"status"`
 	Version           int                    `json:"version,omitempty"`

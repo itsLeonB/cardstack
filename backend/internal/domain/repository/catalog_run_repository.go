@@ -288,7 +288,7 @@ func (r *catalogRunRepository) ListAttempts(ctx context.Context, runID uuid.UUID
 		return nil, err
 	}
 	var attempts []entity.CatalogAttempt
-	if err := db.Select("number", "status", "started_at", "complete").Where("run_id = ?", runID).Order("number DESC").Find(&attempts).Error; err != nil {
+	if err := db.Select("number", "status", "started_at", "complete", "steps").Where("run_id = ?", runID).Order("number DESC").Find(&attempts).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading catalog attempt history")
 	}
 	return attempts, nil

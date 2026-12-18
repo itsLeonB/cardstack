@@ -388,6 +388,16 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 						latest := catalogView(t, api, c.bearerHeader, run.Run.ID).Selected.Attempt
 						require.NotNil(t, latest)
 						assert.Zero(t, latest.Steps[0].Outcomes.Sources[0].Failed)
+						assert.Nil(t, previous.Recovery)
+						require.NotNil(t, latest.Recovery)
+						assert.Equal(t, 1, latest.Recovery.ComparedTo)
+						require.Len(t, latest.Recovery.Recovered, 1)
+						cleared := latest.Recovery.Recovered[0]
+						assert.Equal(t, entity.CatalogIngest, cleared.Step)
+						assert.Equal(t, entity.SourcePokemonAsia, cleared.Source)
+						assert.Equal(t, "fetch-source-detail", cleared.Operation)
+						assert.Equal(t, []string{"103"}, cleared.Identifiers)
+						assert.Empty(t, latest.Recovery.Unresolved)
 						var recoveredSource entity.CardSourceRecord
 						require.NoError(t, api.db.Where("source = ? AND upstream_id = ?", entity.SourcePokemonAsia, "103").First(&recoveredSource).Error)
 						assert.NotNil(t, recoveredSource.CardID, "an omitted source ID must retry from saved discovery")

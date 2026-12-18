@@ -216,6 +216,9 @@ func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) 
 			out.ReportError = "Could not read saved reports. The current checkpoint is available."
 		} else {
 			out.Attempts = ezutil.MapSlice(attempts, mapper.ToCatalogAttemptSummary)
+			if snapshot.Attempt != nil {
+				snapshot.Attempt.Recovery = mapper.ToCatalogRecovery(attempt, attempts)
+			}
 		}
 	}
 	return out, nil

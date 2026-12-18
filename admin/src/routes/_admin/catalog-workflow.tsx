@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { CatalogRunHistory } from "@/components/admin/catalog-run-history"
+import { CatalogAttemptOverview } from "@/components/admin/catalog-attempt-overview"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
 import { CatalogFailureDetails } from "@/components/catalog-failure-details"
@@ -470,6 +471,7 @@ function CatalogWorkflowPage() {
                 Unknown does not mean zero. Steps not started here may retain
                 work from an earlier checkpoint.
               </p>
+              <CatalogAttemptOverview attempt={attempt} />
               {attempt.steps.map((step) => (
                 <details
                   key={attempt.id + step.name + step.status}

@@ -297,6 +297,13 @@ func TestCatalogAttemptGroupsRepairsByPurpose(t *testing.T) {
 	saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.Attempt
 	require.NotNil(t, saved)
 	assert.Equal(t, "completed-with-warnings", saved.Status)
+	assert.Equal(t, map[string]int{"not-started": 3, "completed-with-warnings": 1, "completed": 1}, saved.Summary.StepStatuses)
+	assert.Equal(t, new(1), saved.Summary.NewCards)
+	assert.Equal(t, new(0), saved.Summary.UpdatedCards)
+	assert.Equal(t, new(2), saved.Summary.PendingReview)
+	assert.Equal(t, new(int64(3)), saved.Summary.ImageRepairs)
+	assert.Equal(t, 1, saved.Summary.WarningGroups)
+	assert.Zero(t, saved.Summary.FailureGroups)
 	assert.Zero(t, saved.Steps[0].Outcomes.ImageRepairs, "image repairs belong to hosting, not ingestion")
 	assert.Equal(t, 1, saved.Steps[0].Outcomes.NewCards)
 	require.Len(t, saved.Steps[1].Evidence, 1)

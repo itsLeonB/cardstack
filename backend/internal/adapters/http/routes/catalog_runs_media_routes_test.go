@@ -98,6 +98,7 @@ func TestCatalogAttemptSavesImageCoverageAndTransfers(t *testing.T) {
 		attempt := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.Attempt
 		require.NotNil(t, attempt)
 		require.Equal(t, "partially-failed", attempt.Status)
+		assert.Equal(t, new(int64(2)), attempt.Summary.ImageRepairs)
 		reports := attempt.Steps[1].Evidence
 		require.NotEmpty(t, reports)
 		changes := map[string]int64{}

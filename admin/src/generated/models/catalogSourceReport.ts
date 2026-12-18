@@ -24,6 +24,8 @@ export interface CatalogSourceReport {
   newCards: number;
   pendingReview: number;
   processed: number;
+  /** @nullable */
+  recheckedDetails?: string[] | null;
   source: string;
   status: string;
   unchanged: number;
