@@ -243,7 +243,7 @@ func TestCatalogImageRepairCountExcludesFailedWritesAndKeepsFallbackSuccess(t *t
 	for _, source := range []string{entity.SourcePokemonAsia, entity.SourceTCGCollector} {
 		records = append(records, entity.CardSourceRecord{Source: source, UpstreamID: source, Number: "002", ExpansionSetID: c.set.ID, CardID: &fallback.ID, AcceptedNumber: "002", AcceptedExpansionSetID: &c.set.ID, ImageURL: "https://fixture/" + source})
 	}
-	require.NoError(t, api.db.Create(&records).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Create(&records).Error)
 	body := readinessPNG(t, 90)
 	host := mocks.NewMockCardImageHost(t)
 	host.EXPECT().FetchCardImage(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, card entity.Card) (dto.SourceCardImage, error) {
