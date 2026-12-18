@@ -40,6 +40,12 @@ type CatalogAttemptLookup struct {
 	Number int
 }
 
+// CatalogAttemptHistory limits report evidence to earlier attempts; selector metadata remains complete.
+type CatalogAttemptHistory struct {
+	RunID  uuid.UUID
+	Before int
+}
+
 // CatalogRunDispatch stays between the API and worker; it is not a public run field.
 type CatalogRunDispatch struct {
 	ID         uuid.UUID

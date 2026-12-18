@@ -225,4 +225,5 @@ func TestCatalogUnavailableAssetsAreWarnings(t *testing.T) {
 	assert.Equal(t, "success", selected.State)
 	assert.Equal(t, "completed-with-warnings", selected.Attempt.Status)
 	assert.Equal(t, "completed-with-warnings", selected.Attempt.Steps[2].Status)
+	assert.Positive(t, selected.Attempt.Summary.WarningGroups, "missing asset categories must appear in the summary")
 }

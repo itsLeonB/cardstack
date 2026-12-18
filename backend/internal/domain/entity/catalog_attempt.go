@@ -93,5 +93,5 @@ func NewCatalogAttempt(run CatalogRun) CatalogAttempt {
 	steps := ezutil.MapSlice([]string{CatalogIngest, CatalogHostImages, CatalogHostAssets, CatalogSubmitEmbeddings, CatalogCollectEmbeddings}, func(name string) CatalogStepReport {
 		return CatalogStepReport{Name: name, Status: "not-started", Operation: name, Unit: "operations"}
 	})
-	return CatalogAttempt{BaseEntity: crud.BaseEntity{ID: run.DispatchID}, RunID: run.ID, Number: run.AttemptNumber, Version: 1, Status: "running", StartedAt: run.UpdatedAt, Steps: steps}
+	return CatalogAttempt{BaseEntity: crud.BaseEntity{ID: run.DispatchID}, RunID: run.ID, Number: run.AttemptNumber, Version: 2, Status: "running", StartedAt: run.UpdatedAt, Steps: steps}
 }

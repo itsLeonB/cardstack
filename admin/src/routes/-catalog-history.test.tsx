@@ -170,6 +170,7 @@ it("summarizes only the selected attempt and separates confirmed recovery from u
   }
   const attempt: CatalogAttempt = {
     ...latest,
+    version: 2,
     summary: {
       stepStatuses: {
         completed: 2,

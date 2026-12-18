@@ -31,29 +31,31 @@ func RecordCatalogRechecks(sources []entity.CatalogSourceReport, history []entit
 
 type catalogProblem struct{ step, source, operation, reason, id string }
 
-func (p catalogProblem) confirmed(attempt entity.CatalogAttempt) bool {
-	if !attempt.Complete || p.step != entity.CatalogIngest {
-		return false
+func (p catalogProblem) confirmed(checks map[catalogProblem]bool) bool {
+	p.reason = ""
+	return checks[p]
+}
+
+func catalogRechecks(attempt entity.CatalogAttempt) map[catalogProblem]bool {
+	checks := map[catalogProblem]bool{}
+	if !attempt.Complete {
+		return checks
 	}
 	for _, step := range attempt.Steps {
-		if step.Name != p.step || step.Outcomes == nil || (step.Status != "completed" && step.Status != "completed-with-warnings" && step.Status != "partially-failed") {
+		if step.Name != entity.CatalogIngest || step.Outcomes == nil || (step.Status != "completed" && step.Status != "completed-with-warnings" && step.Status != "partially-failed") {
 			continue
 		}
 		for _, source := range step.Outcomes.Sources {
-			if source.Source != p.source {
-				continue
+			for _, id := range source.RecheckedDetails {
+				checks[catalogProblem{step.Name, source.Source, "fetch-source-detail", "", id}] = true
 			}
-			switch p.operation {
-			case "fetch-source-detail":
-				return p.id != "" && slices.Contains(source.RecheckedDetails, p.id)
-			case "list-expansion-sets":
-				return source.ExpansionSets != nil
-			case "list-source-records":
-				return source.ExpansionSets != nil && *source.ExpansionSets > 0 && source.ListingSize != nil
+			if source.ExpansionSets != nil {
+				checks[catalogProblem{step.Name, source.Source, "list-expansion-sets", "", ""}] = true
 			}
+			// Source-record listing totals do not identify which Expansion Sets were checked.
 		}
 	}
-	return false
+	return checks
 }
 
 func catalogProblems(attempt entity.CatalogAttempt) ([]catalogProblem, map[catalogProblem]dto.CatalogRecoveryFailure) {
@@ -112,8 +114,9 @@ func ToCatalogRecovery(selected entity.CatalogAttempt, history []entity.CatalogA
 			continue
 		}
 		result.ComparedTo = prior.Number
+		checks := catalogRechecks(prior)
 		for key := range open {
-			if key.confirmed(prior) {
+			if key.confirmed(checks) {
 				delete(open, key)
 			}
 		}
@@ -138,10 +141,11 @@ func ToCatalogRecovery(selected entity.CatalogAttempt, history []entity.CatalogA
 		addCatalogProblem(target, key, current[key])
 		delete(open, key)
 	}
+	checks := catalogRechecks(selected)
 	for _, key := range order {
 		if entry, ok := open[key]; ok {
 			target := &result.Unresolved
-			if key.confirmed(selected) {
+			if key.confirmed(checks) {
 				target = &result.Recovered
 			}
 			addCatalogProblem(target, key, entry)

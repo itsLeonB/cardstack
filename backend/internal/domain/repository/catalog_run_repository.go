@@ -32,7 +32,7 @@ type CatalogRunRepository interface {
 	SaveCheckpoint(context.Context, entity.CatalogRun) error
 	FindAttempt(context.Context, uuid.UUID) (entity.CatalogAttempt, error)
 	FindRunAttempt(context.Context, dto.CatalogAttemptLookup) (entity.CatalogAttempt, error)
-	ListAttempts(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)
+	ListAttempts(context.Context, dto.CatalogAttemptHistory) ([]entity.CatalogAttempt, error)
 	SaveAttempt(context.Context, entity.CatalogAttempt) error
 	Heartbeat(context.Context, uuid.UUID) error
 	AcceptDispatch(context.Context, entity.CatalogRun) (entity.CatalogRun, error)
@@ -279,8 +279,8 @@ func (r *catalogRunRepository) FindRunAttempt(ctx context.Context, req dto.Catal
 	return crud.NewRepository[entity.CatalogAttempt](db).FindFirst(ctx, crud.Specification[entity.CatalogAttempt]{Model: entity.CatalogAttempt{RunID: req.RunID, Number: req.Number}})
 }
 
-func (r *catalogRunRepository) ListAttempts(ctx context.Context, runID uuid.UUID) ([]entity.CatalogAttempt, error) {
-	if runID == uuid.Nil {
+func (r *catalogRunRepository) ListAttempts(ctx context.Context, req dto.CatalogAttemptHistory) ([]entity.CatalogAttempt, error) {
+	if req.RunID == uuid.Nil {
 		return nil, nil
 	}
 	db, err := r.GetGormInstance(ctx)
@@ -288,7 +288,7 @@ func (r *catalogRunRepository) ListAttempts(ctx context.Context, runID uuid.UUID
 		return nil, err
 	}
 	var attempts []entity.CatalogAttempt
-	if err := db.Select("number", "status", "started_at", "complete", "steps").Where("run_id = ?", runID).Order("number DESC").Find(&attempts).Error; err != nil {
+	if err := db.Select("number, status, started_at, complete, CASE WHEN number < ? THEN steps ELSE NULL END AS steps", req.Before).Where("run_id = ?", req.RunID).Order("number DESC").Find(&attempts).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading catalog attempt history")
 	}
 	return attempts, nil

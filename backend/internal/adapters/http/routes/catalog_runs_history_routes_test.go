@@ -76,10 +76,10 @@ func TestCatalogRecoveryNeedsTheSameRecheck(t *testing.T) {
 	assert.Equal(t, 1, second.Summary.WarningGroups)
 	comparison := second.Recovery
 	require.NotNil(t, comparison)
-	require.Len(t, comparison.Recovered, 1)
-	assert.Equal(t, "list-source-records", comparison.Recovered[0].Operation)
-	require.Len(t, comparison.Unresolved, 1)
+	assert.Empty(t, comparison.Recovered, "a complete listing can cover a different set selection")
+	require.Len(t, comparison.Unresolved, 2)
 	assert.Equal(t, []string{"101"}, comparison.Unresolved[0].Identifiers)
+	assert.Equal(t, "list-source-records", comparison.Unresolved[1].Operation)
 	require.Len(t, comparison.Recurring, 1)
 	assert.Equal(t, []string{"102"}, comparison.Recurring[0].Identifiers)
 	require.Len(t, comparison.New, 1)
@@ -94,9 +94,10 @@ func TestCatalogRecoveryNeedsTheSameRecheck(t *testing.T) {
 	final := catalogView(t, api, c.bearerHeader, first.Run.ID).Selected.Attempt
 	require.Len(t, final.Recovery.Recovered, 1)
 	assert.Equal(t, []string{"102"}, final.Recovery.Recovered[0].Identifiers)
-	require.Len(t, final.Recovery.Unresolved, 2)
+	require.Len(t, final.Recovery.Unresolved, 3)
 	assert.Equal(t, []string{"101"}, final.Recovery.Unresolved[0].Identifiers)
-	assert.Equal(t, []string{"103"}, final.Recovery.Unresolved[1].Identifiers)
+	assert.Equal(t, "list-source-records", final.Recovery.Unresolved[1].Operation)
+	assert.Equal(t, []string{"103"}, final.Recovery.Unresolved[2].Identifiers)
 	assert.Equal(t, second, catalogView(t, api, c.bearerHeader, first.Run.ID, 2).Selected.Attempt)
 }
 
@@ -182,4 +183,25 @@ func TestCatalogRunHistoryKeepsAttemptSnapshots(t *testing.T) {
 	require.Len(t, history, 3)
 	assert.Equal(t, legacy.ID, history[0].ID)
 	assert.Zero(t, history[0].AttemptCount)
+}
+
+func TestCatalogVersionOneTotalsKeepTheirOriginalMeaning(t *testing.T) {
+	api := catalogTestAPI(t)
+	c := api.seedAdminCatalog(t)
+	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
+	run, err := runs.Insert(t.Context(), entity.CatalogRun{State: "active", Step: entity.CatalogIngest, DispatchID: uuid.New(), AttemptNumber: 1})
+	require.NoError(t, err)
+	report := entity.NewCatalogAttempt(run)
+	report.Version, report.Complete, report.Status = 1, true, "completed"
+	report.Steps[0].Status = "completed"
+	report.Steps[0].Outcomes = &entity.CatalogIngestionOutcomes{NewCards: 3, MetadataTakeovers: 2, PendingReview: 5}
+	require.NoError(t, runs.SaveAttempt(t.Context(), report))
+	saved := catalogView(t, api, c.bearerHeader, run.ID).Selected.Attempt
+	require.NotNil(t, saved)
+	assert.Nil(t, saved.Summary.NewCards)
+	assert.Nil(t, saved.Summary.UpdatedCards)
+	assert.Nil(t, saved.Summary.PendingReview)
+	assert.Nil(t, saved.Summary.ImageRepairs)
+	assert.Equal(t, 3, saved.Steps[0].Outcomes.NewCards)
+	assert.Equal(t, 5, saved.Steps[0].Outcomes.PendingReview)
 }

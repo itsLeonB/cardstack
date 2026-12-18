@@ -210,7 +210,7 @@ func (s *catalogRunService) View(ctx context.Context, req dto.CatalogRunLookup) 
 			snapshot.Attempt = mapper.ToCatalogAttempt(attempt)
 		}
 		out.Selected = &snapshot
-		attempts, historyErr := s.runs.ListAttempts(ctx, selected.ID)
+		attempts, historyErr := s.runs.ListAttempts(ctx, dto.CatalogAttemptHistory{RunID: selected.ID, Before: attempt.Number})
 		if historyErr != nil {
 			logger.Errorf("catalog run %s: attempt history read failed: %v", selected.ID, historyErr)
 			out.ReportError = "Could not read saved reports. The current checkpoint is available."

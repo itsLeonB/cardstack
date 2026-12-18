@@ -10,6 +10,12 @@ export function CatalogAttemptOverview({
     <>
       <section aria-label="Attempt summary" className="flex flex-col gap-2">
         <h3>Attempt summary</h3>
+        {attempt.version < 2 && (
+          <p>
+            This report version did not record distinct Card totals or review
+            queue snapshots.
+          </p>
+        )}
         <p>
           New Cards (distinct, attempt changes): {summary.newCards ?? "Unknown"}
         </p>

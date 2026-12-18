@@ -859,7 +859,7 @@ func (_c *MockCatalogRunRepository_InsertMany_Call) RunAndReturn(run func(contex
 }
 
 // ListAttempts provides a mock function with given fields: _a0, _a1
-func (_m *MockCatalogRunRepository) ListAttempts(_a0 context.Context, _a1 uuid.UUID) ([]entity.CatalogAttempt, error) {
+func (_m *MockCatalogRunRepository) ListAttempts(_a0 context.Context, _a1 dto.CatalogAttemptHistory) ([]entity.CatalogAttempt, error) {
 	ret := _m.Called(_a0, _a1)
 
 	if len(ret) == 0 {
@@ -868,10 +868,10 @@ func (_m *MockCatalogRunRepository) ListAttempts(_a0 context.Context, _a1 uuid.U
 
 	var r0 []entity.CatalogAttempt
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, dto.CatalogAttemptHistory) ([]entity.CatalogAttempt, error)); ok {
 		return rf(_a0, _a1)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID) []entity.CatalogAttempt); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, dto.CatalogAttemptHistory) []entity.CatalogAttempt); ok {
 		r0 = rf(_a0, _a1)
 	} else {
 		if ret.Get(0) != nil {
@@ -879,7 +879,7 @@ func (_m *MockCatalogRunRepository) ListAttempts(_a0 context.Context, _a1 uuid.U
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, dto.CatalogAttemptHistory) error); ok {
 		r1 = rf(_a0, _a1)
 	} else {
 		r1 = ret.Error(1)
@@ -895,14 +895,14 @@ type MockCatalogRunRepository_ListAttempts_Call struct {
 
 // ListAttempts is a helper method to define mock.On call
 //   - _a0 context.Context
-//   - _a1 uuid.UUID
+//   - _a1 dto.CatalogAttemptHistory
 func (_e *MockCatalogRunRepository_Expecter) ListAttempts(_a0 interface{}, _a1 interface{}) *MockCatalogRunRepository_ListAttempts_Call {
 	return &MockCatalogRunRepository_ListAttempts_Call{Call: _e.mock.On("ListAttempts", _a0, _a1)}
 }
 
-func (_c *MockCatalogRunRepository_ListAttempts_Call) Run(run func(_a0 context.Context, _a1 uuid.UUID)) *MockCatalogRunRepository_ListAttempts_Call {
+func (_c *MockCatalogRunRepository_ListAttempts_Call) Run(run func(_a0 context.Context, _a1 dto.CatalogAttemptHistory)) *MockCatalogRunRepository_ListAttempts_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(uuid.UUID))
+		run(args[0].(context.Context), args[1].(dto.CatalogAttemptHistory))
 	})
 	return _c
 }
@@ -912,7 +912,7 @@ func (_c *MockCatalogRunRepository_ListAttempts_Call) Return(_a0 []entity.Catalo
 	return _c
 }
 
-func (_c *MockCatalogRunRepository_ListAttempts_Call) RunAndReturn(run func(context.Context, uuid.UUID) ([]entity.CatalogAttempt, error)) *MockCatalogRunRepository_ListAttempts_Call {
+func (_c *MockCatalogRunRepository_ListAttempts_Call) RunAndReturn(run func(context.Context, dto.CatalogAttemptHistory) ([]entity.CatalogAttempt, error)) *MockCatalogRunRepository_ListAttempts_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -17,12 +17,12 @@ func ToCatalogAttempt(attempt entity.CatalogAttempt) *dto.CatalogAttempt {
 	if attempt.IsZero() {
 		return nil
 	}
-	return &dto.CatalogAttempt{Summary: catalogAttemptTotals(attempt.Steps), HeartbeatAt: attempt.HeartbeatAt, ID: attempt.ID, Number: attempt.Number, Version: attempt.Version, Complete: attempt.Complete, Status: attempt.Status, StartedAt: attempt.StartedAt, UpdatedAt: attempt.UpdatedAt, FinishedAt: attempt.FinishedAt, Steps: attempt.Steps}
+	return &dto.CatalogAttempt{Summary: catalogAttemptTotals(attempt), HeartbeatAt: attempt.HeartbeatAt, ID: attempt.ID, Number: attempt.Number, Version: attempt.Version, Complete: attempt.Complete, Status: attempt.Status, StartedAt: attempt.StartedAt, UpdatedAt: attempt.UpdatedAt, FinishedAt: attempt.FinishedAt, Steps: attempt.Steps}
 }
 
-func catalogAttemptTotals(steps []entity.CatalogStepReport) dto.CatalogAttemptTotals {
+func catalogAttemptTotals(attempt entity.CatalogAttempt) dto.CatalogAttemptTotals {
 	totals := dto.CatalogAttemptTotals{StepStatuses: map[string]int{}}
-	for _, step := range steps {
+	for _, step := range attempt.Steps {
 		totals.StepStatuses[step.Status]++
 		for _, failure := range step.Failures {
 			if failure.Severity == "warning" {
@@ -30,6 +30,10 @@ func catalogAttemptTotals(steps []entity.CatalogStepReport) dto.CatalogAttemptTo
 			} else {
 				totals.FailureGroups++
 			}
+		}
+		totals.WarningGroups += CatalogMediaWarningGroups(step.Evidence)
+		if attempt.Version < 2 {
+			continue
 		}
 		if out := step.Outcomes; step.Name == entity.CatalogIngest && out != nil {
 			totals.NewCards = &out.NewCards
