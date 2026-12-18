@@ -44,6 +44,16 @@ test.describe("Admin Catalog recovery", { tag: SIGNED_IN_TAG }, () => {
     await expect(identifier).toBeVisible()
     const failedID = (await identifier.innerText()).split(": ")[1]
     await page.getByRole("button", { name: "Restart", exact: true }).click()
+    await expect(async () => {
+      const retry = page.getByRole("button", {
+        name: "Retry preview",
+        exact: true,
+      })
+      if (await retry.isVisible()) await retry.click()
+      await expect(
+        page.getByRole("button", { name: "Start new attempt" })
+      ).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 15000 })
     await page.getByRole("button", { name: "Start new attempt" }).click()
     await expect(page.getByRole("heading", { name: "Attempt 2" })).toBeVisible()
     await expect(page.getByText("Confirmed recoveries: 1")).toBeVisible({

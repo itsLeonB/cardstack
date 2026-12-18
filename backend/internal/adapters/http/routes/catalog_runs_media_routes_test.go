@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestCatalogAttemptSavesImageCoverageAndTransfers(t *testing.T) {
@@ -226,4 +227,49 @@ func TestCatalogUnavailableAssetsAreWarnings(t *testing.T) {
 	assert.Equal(t, "completed-with-warnings", selected.Attempt.Status)
 	assert.Equal(t, "completed-with-warnings", selected.Attempt.Steps[2].Status)
 	assert.Positive(t, selected.Attempt.Summary.WarningGroups, "missing asset categories must appear in the summary")
+}
+
+func TestCatalogImageRepairCountExcludesFailedWritesAndKeepsFallbackSuccess(t *testing.T) {
+	const secret = "repair-write-failure"
+	var handler http.Handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	defer server.Close()
+	api := catalogTestAPI(t, config.CatalogWorker{URL: server.URL, Token: secret})
+	c := api.seedAdminCatalog(t)
+	seedCatalogCard(t, api, c, "001", "")
+	fallback := seedCatalogCard(t, api, c, "002", "")
+	failed := seedCatalogCard(t, api, c, "003", "")
+	records := []entity.CardSourceRecord{}
+	for _, source := range []string{entity.SourcePokemonAsia, entity.SourceTCGCollector} {
+		records = append(records, entity.CardSourceRecord{Source: source, UpstreamID: source, Number: "002", ExpansionSetID: c.set.ID, CardID: &fallback.ID, AcceptedNumber: "002", AcceptedExpansionSetID: &c.set.ID, ImageURL: "https://fixture/" + source})
+	}
+	require.NoError(t, api.db.Create(&records).Error)
+	body := readinessPNG(t, 90)
+	host := mocks.NewMockCardImageHost(t)
+	host.EXPECT().FetchCardImage(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, card entity.Card) (dto.SourceCardImage, error) {
+		if card.SourceImageURL == "https://fixture/"+entity.SourcePokemonAsia {
+			return dto.SourceCardImage{}, assert.AnError
+		}
+		source := entity.SourcePokemonAsia
+		if card.ID == fallback.ID {
+			source = entity.SourceTCGCollector
+		}
+		return dto.SourceCardImage{Source: source, Key: "cards/" + card.ID.String() + "/new", Version: "new-version", Body: body}, nil
+	})
+	host.EXPECT().StoreCardImage(mock.Anything, mock.Anything).Return(nil).Times(3)
+	require.NoError(t, api.db.Callback().Update().Before("gorm:update").Register("fail-final-image-write", func(db *gorm.DB) {
+		if card, ok := db.Statement.Dest.(*entity.Card); ok && card.ID == failed.ID && card.ImageVersion == "new-version" {
+			db.Error = assert.AnError
+		}
+	}))
+	defer func() { require.NoError(t, api.db.Callback().Update().Remove("fail-final-image-write")) }()
+	images := service.NewCatalogImageService(crud.NewTransactor(api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), host, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)))
+	worker := catalogrunner.NewWorker(t.Context(), repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db)), []catalogrunner.Step{{Name: entity.CatalogIngest, Run: func(context.Context) error { return nil }}, {Name: entity.CatalogHostImages, Run: images.Refresh}}, secret)
+	handler = worker.Handler()
+	admitted := startCatalogRun(t, api, c.bearerHeader, "/admin/catalog-runs")
+	worker.Wait()
+	saved := catalogView(t, api, c.bearerHeader, admitted.Run.ID).Selected.Attempt
+	require.NotNil(t, saved)
+	assert.Equal(t, "failed", saved.Status)
+	assert.Equal(t, new(int64(2)), saved.Summary.ImageRepairs, "keep the earlier repair and successful fallback, not the failed final write")
 }

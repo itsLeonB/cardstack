@@ -7,25 +7,16 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 )
 
-// RecordCatalogRechecks keeps only fetches that can answer a previous failure.
-func RecordCatalogRechecks(sources []entity.CatalogSourceReport, history []entity.CatalogAttempt) {
+// RecordCatalogRechecks saves successful retry fetches even when history is unavailable.
+func RecordCatalogRechecks(sources []entity.CatalogSourceReport) {
 	for i := range sources {
 		source := &sources[i]
-		for _, prior := range history {
-			for _, step := range prior.Steps {
-				for _, failure := range step.Failures {
-					if failure.Source != source.Source || failure.Operation != "fetch-source-detail" {
-						continue
-					}
-					for _, id := range failure.Identifiers {
-						if source.FetchedDetails[id] {
-							source.RecheckedDetails = append(source.RecheckedDetails, id)
-							delete(source.FetchedDetails, id)
-						}
-					}
-				}
+		for id, fetched := range source.FetchedDetails {
+			if fetched {
+				source.RecheckedDetails = append(source.RecheckedDetails, id)
 			}
 		}
+		slices.Sort(source.RecheckedDetails)
 	}
 }
 

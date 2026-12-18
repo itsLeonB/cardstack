@@ -42,8 +42,14 @@ cp -R src/expected/. src/generated/
 BUN
 cat > "$scratch/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$TRACE"
+printf '%s|%s\n' "${COMPOSE_PROJECT_NAME:-worktree}" "$*" >> "$TRACE"
 if [ "${FAIL_CHECK:-}" = 1 ] && [[ "$*" == *check-generated.sh* ]]; then exit 7; fi
+if [[ "$*" == *'bunx playwright test'* ]]; then
+  case "${FAIL_E2E:-}" in
+    fail) exit 7 ;;
+    signal) kill -TERM "$PPID"; exit 143 ;;
+  esac
+fi
 DOCKER
 cat > "$scratch/bin/git" <<'GIT'
 #!/usr/bin/env bash
@@ -119,6 +125,22 @@ for pkg in frontend admin; do
   fail env FAIL_CHECK=1 bash "$fixture/scripts/verification/frontend.sh" --package "$pkg" codegen
 done
 echo 'PASS: full verification and explicit codegen steps enforce generated contracts'
+
+for outcome in pass fail signal; do
+  : > "$TRACE"
+  if [ "$outcome" = pass ]; then
+    pass env COMPOSE_PROJECT_NAME=worktree-case bash "$fixture/scripts/verification/frontend.sh" e2e e2e/catalog.spec.ts
+  else
+    fail env COMPOSE_PROJECT_NAME=worktree-case FAIL_E2E="$outcome" bash "$fixture/scripts/verification/frontend.sh" e2e
+  fi
+  if grep -v '^e2e-worktree-case|' "$TRACE" >/dev/null; then
+    echo 'FAIL: e2e changed the ordinary worktree stack' >&2
+    exit 1
+  fi
+  test "$(grep -c ' down$' "$TRACE")" -eq 2
+  test "$(tail -n 1 "$TRACE")" = "e2e-worktree-case|compose --project-directory $fixture down"
+done
+echo 'PASS: e2e starts fresh and removes its isolated Admin grant on success, failure and TERM'
 
 for staged in backend/example.go backend/openapi.json frontend/src/example.ts admin/src/example.ts; do
   : > "$TRACE"

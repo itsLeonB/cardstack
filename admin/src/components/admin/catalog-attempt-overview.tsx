@@ -17,23 +17,24 @@ export function CatalogAttemptOverview({
           </p>
         )}
         <p>
-          New Cards (distinct, attempt changes): {summary.newCards ?? "Unknown"}
+          New Cards (distinct, attempt changes):{" "}
+          {summary?.newCards ?? "Unknown"}
         </p>
         <p>
           Updated Cards (distinct, attempt changes):{" "}
-          {summary.updatedCards ?? "Unknown"}
+          {summary?.updatedCards ?? "Unknown"}
         </p>
         <p>
-          Image repairs (attempt changes): {summary.imageRepairs ?? "Unknown"}
+          Image repairs (attempt changes): {summary?.imageRepairs ?? "Unknown"}
         </p>
         <p>
           Pending reviews (attempt snapshot):{" "}
-          {summary.pendingReview ?? "Unknown"}
+          {summary?.pendingReview ?? "Unknown"}
         </p>
-        <p>Warning groups: {summary.warningGroups}</p>
-        <p>Failure groups: {summary.failureGroups}</p>
+        <p>Warning groups: {summary?.warningGroups ?? "Unknown"}</p>
+        <p>Failure groups: {summary?.failureGroups ?? "Unknown"}</p>
         <p>Step totals by status (each step counts once):</p>
-        {Object.entries(summary.stepStatuses).map(([status, total]) => (
+        {Object.entries(summary?.stepStatuses ?? {}).map(([status, total]) => (
           <p key={status}>
             {status.replaceAll("-", " ")}: {total}
           </p>

@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+
+	"gorm.io/gorm"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/adapters/job/catalogrunner"
@@ -28,6 +31,13 @@ func TestCatalogRecoveryNeedsTheSameRecheck(t *testing.T) {
 	c := api.seedAdminCatalog(t)
 	runs := repository.NewCatalogRunRepository(crud.NewRepository[entity.CatalogRun](api.db))
 	var execution int
+	var historyUnavailable atomic.Bool
+	require.NoError(t, api.db.Callback().Query().Before("gorm:query").Register("history-read-outage", func(db *gorm.DB) {
+		if db.Statement.Table == "catalog_attempts" && db.Statement.Clauses["FOR"].Expression == nil && historyUnavailable.Load() {
+			db.Error = errors.New("simulated history read outage")
+		}
+	}))
+	defer func() { require.NoError(t, api.db.Callback().Query().Remove("history-read-outage")) }()
 	entered, finish := make(chan struct{}), make(chan struct{})
 	ctx, cancel := context.WithCancel(t.Context())
 	worker := catalogrunner.NewWorker(ctx, runs, []catalogrunner.Step{
@@ -45,6 +55,7 @@ func TestCatalogRecoveryNeedsTheSameRecheck(t *testing.T) {
 			case 2:
 				asia.Failures = []entity.CatalogSourceFailure{{Operation: "fetch-source-detail", RecordID: "102"}, {Operation: "fetch-source-detail", RecordID: "103"}}
 			case 3:
+				historyUnavailable.Store(true)
 				asia.Status = "completed"
 				asia.Unchanged = 2
 				asia.FetchedDetails = map[string]bool{"102": true}
@@ -86,6 +97,7 @@ func TestCatalogRecoveryNeedsTheSameRecheck(t *testing.T) {
 	assert.Equal(t, []string{"103"}, comparison.New[0].Identifiers)
 	require.True(t, startCatalogRun(t, api, c.bearerHeader, retry).Admitted)
 	<-entered
+	historyUnavailable.Store(false)
 	live := catalogView(t, api, c.bearerHeader, first.Run.ID).Selected.Attempt
 	assert.False(t, live.Complete)
 	assert.Empty(t, live.Recovery.Recovered)

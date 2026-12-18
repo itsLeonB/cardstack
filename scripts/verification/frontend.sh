@@ -34,7 +34,8 @@ step_build() {
     run bun run build
 }
 
-step_e2e() {
+step_e2e() (
+  export COMPOSE_PROJECT_NAME="e2e-$(printf '%s' "${COMPOSE_PROJECT_NAME:-$(basename "$root")}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
   # The user app's key, so the built app and the suite agree on the Clerk
   # instance. CI sets it; a local run reads it from the app's env file.
   if [ -z "${VITE_CLERK_PUBLISHABLE_KEY:-}" ] && [ -f "$root/frontend/.env" ]; then
@@ -57,6 +58,11 @@ step_e2e() {
     export E2E_CLERK_USER_EMAIL
   fi
   export COMPOSE_FILE="$root/compose.yaml:$root/compose.e2e.yaml"
+  trap 'status=$?; compose down || exit $?; exit "$status"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # A fresh, isolated stack limits the Admin grant and recompiles the fixture.
+  compose down
   up api-ready web admin frontend-tools catalog-fixture
   pkg=frontend install
   compose run --rm seed
@@ -64,7 +70,7 @@ step_e2e() {
     RUN_ENV="VITE_CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_ISSUER E2E_CLERK_USER_EMAIL E2E_CLERK_USER_PASSWORD E2E_REQUIRE_SIGN_IN CI" \
     run env PLAYWRIGHT_BASE_URL=http://web:3000 PLAYWRIGHT_ADMIN_BASE_URL=http://admin:3001 \
       bunx playwright test "${@:2}"
-}
+)
 
 steps=(codegen lint format typecheck test build)
 step=${1:-all}

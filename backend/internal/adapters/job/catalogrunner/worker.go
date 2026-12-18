@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
-	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
@@ -182,12 +181,7 @@ func (w *Worker) execute(ctx context.Context, run entity.CatalogRun, start int) 
 				run.Outcomes, err = step.Ingest(stepCtx)
 				outcomes := run.Outcomes
 				if attempt.Number > 1 {
-					history, readErr := w.runs.ListAttempts(ctx, dto.CatalogAttemptHistory{RunID: run.ID, Before: attempt.Number})
-					if readErr != nil {
-						logger.Errorf("catalog run %s: cannot confirm detail rechecks: %v", run.ID, readErr)
-					} else {
-						mapper.RecordCatalogRechecks(outcomes.Sources, history)
-					}
+					mapper.RecordCatalogRechecks(outcomes.Sources)
 				}
 				outcomes.ImageRepairs = 0
 				report.Outcomes = &outcomes

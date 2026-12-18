@@ -155,6 +155,26 @@ function renderHistory(
   return { router, reads }
 }
 
+it.each([1, 2])(
+  "keeps attempt %s and Restart usable when an older API omits the summary",
+  async (number) => {
+    const attempt = { ...earlier, number }
+    Reflect.deleteProperty(attempt, "summary")
+    renderHistory(undefined, { ...saved, state: "failed", attempt })
+    expect(
+      await screen.findByRole("heading", { name: "Attempt " + number })
+    ).toBeTruthy()
+    expect(screen.getByText("Pending reviews: 7")).toBeTruthy()
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Restart" })
+        .disabled
+    ).toBe(false)
+    expect(
+      screen.getByText("New Cards (distinct, attempt changes): Unknown")
+    ).toBeTruthy()
+  }
+)
+
 it("summarizes only the selected attempt and separates confirmed recovery from unresolved rechecks", async () => {
   const failure = {
     step: "ingest-asia",
