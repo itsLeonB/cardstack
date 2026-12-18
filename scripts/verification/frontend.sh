@@ -57,8 +57,6 @@ step_e2e() {
     export E2E_CLERK_USER_EMAIL
   fi
   export COMPOSE_FILE="$root/compose.yaml:$root/compose.e2e.yaml"
-  # CI prebuilds only the API, web and frontend tools.
-  if [ -n "${SKIP_BUILD:-}" ]; then compose build admin catalog-fixture; fi
   up api-ready web admin frontend-tools catalog-fixture
   pkg=frontend install
   compose run --rm seed
