@@ -9,12 +9,16 @@ import (
 	"slices"
 	"time"
 
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/ungerr"
 )
 
 // CatalogFailureCode classifies evidence by type, never by parsing an exception that may contain secrets.
 func CatalogFailureCode(err error) string {
+	if _, ok := errors.AsType[*apperr.CatalogSourceBlockedError](err); ok {
+		return "source-blocked"
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"
 	}
@@ -59,6 +63,8 @@ func ToCatalogFailureReports(step entity.CatalogStepReport, err error) []entity.
 	add := func(source, operation, code, id string, count *int, unit, impact string) {
 		failure := entity.CatalogFailureReport{Source: source, Operation: operation, RecordedAt: recordedAt, AffectedCount: count, Unit: unit, Impact: impact, Severity: "retryable-error", Reason: "Operation failed.", Action: "Check worker status and the service, then use manual Restart. Completed writes are kept; Restart reselects unfinished work."}
 		switch code {
+		case "source-blocked":
+			failure.Severity, failure.Reason, failure.Action = "intervention", "A Source challenge blocked access.", "Check Source access and the worker browser before manual Restart. Repeated retries will not resolve a Source challenge."
 		case "timeout":
 			failure.Reason = "The operation timed out."
 			failure.Action = "Check worker status and service availability before manual Restart. A timeout does not prove the remote operation stopped."

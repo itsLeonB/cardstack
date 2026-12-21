@@ -3,13 +3,16 @@ package tcgcollector
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
+	"github.com/itsLeonB/cardstack/backend/internal/core/logger"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
+	ezzerolog "github.com/itsLeonB/ezutil/v2/zerolog"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -402,6 +405,30 @@ func TestIngester_Apply_BasicEnergyWhoseNumberIsHeldIsSkippedNotHeld(t *testing.
 		"Basic Fire Energy: basic energy in a set that exists",
 		"Victory Symbol: the set already has a card with ID SM-P",
 	}, cards.Skipped)
+}
+
+func TestIngester_Apply_LogsCardListFailuresAndContinues(t *testing.T) {
+	db := testDB(t)
+	game := seedCardGame(t, db)
+	var logs bytes.Buffer
+	previousLogger := logger.Global
+	logger.Global = ezzerolog.NewZerologAdapter(&logs)
+	t.Cleanup(func() { logger.Global = previousLogger })
+
+	pages := mocks.NewMockPageSource(t)
+	pages.EXPECT().Fetch(mock.Anything, setsPageURL).Return(setsPage(pageSet{code: "SM-P"}, pageSet{code: "PGO"}), nil)
+	pages.EXPECT().Fetch(mock.Anything, cardListURL).Return(nil, errors.New("chrome navigation failed"))
+	pages.EXPECT().Fetch(mock.Anything, "https://www.tcgcollector.com/sets/2/seeded").Return(nil, &BlockedSourceError{})
+
+	in := NewIngester(db, nil, pages)
+	in.gameSlug = game.Slug
+	report, err := in.Run(context.Background(), Options{Apply: true})
+	require.NoError(t, err)
+	require.Len(t, report.Cards, 2)
+	assert.Len(t, report.Cards[0].Failed, 1)
+	assert.Len(t, report.Cards[1].Failed, 1)
+	assert.Contains(t, logs.String(), "set SM-P card list failed: chrome navigation failed")
+	assert.Contains(t, logs.String(), "set PGO card list failed: Collector source challenge blocks capture")
 }
 
 // A byte that is not UTF-8 is one Postgres refuses in text, so Victory Symbol's
