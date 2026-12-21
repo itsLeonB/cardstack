@@ -413,6 +413,7 @@ func (in *Ingester) setCards(
 		listed, err = parseCardList(page)
 	}
 	if err != nil {
+		logger.Errorf("set %s card list failed: %v", listing.Code, err)
 		result.Failed = append(result.Failed, fmt.Sprintf("card list: %v", err))
 		service.ReportCardDiscovery(in.identity, dto.CardDiscoveryEvent{Source: entity.SourceTCGCollector, Operation: "list-source-records", Failed: true, Cause: err})
 	}

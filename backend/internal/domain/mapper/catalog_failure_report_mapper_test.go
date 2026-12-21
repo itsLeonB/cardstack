@@ -3,10 +3,12 @@ package mapper_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/itsLeonB/cardstack/backend/internal/adapters/ingestion/tcgcollector"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
@@ -89,6 +91,22 @@ func TestCatalogSubmissionFailureUsesAcceptanceEvidence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCatalogSourceChallengeReport(t *testing.T) {
+	cause := fmt.Errorf("private diagnostic detail: %w", &tcgcollector.BlockedSourceError{})
+	sourceFailure := mapper.ToCatalogSourceFailure("list-source-records", "Source listing failed.", "", cause)
+	assert.Equal(t, "source-blocked", sourceFailure.Code)
+	failures := mapper.ToCatalogFailureReports(entity.CatalogStepReport{
+		Name: "ingest-asia",
+		Outcomes: &entity.CatalogIngestionOutcomes{Sources: []entity.CatalogSourceReport{{
+			Source: "tcgcollector", Failures: []entity.CatalogSourceFailure{sourceFailure},
+		}}},
+	}, nil)
+	require.Len(t, failures, 1)
+	assert.Equal(t, "intervention", failures[0].Severity)
+	assert.Equal(t, "A Source challenge blocked access.", failures[0].Reason)
+	assert.Equal(t, "Check Source access and the worker browser before manual Restart. Repeated retries will not resolve a Source challenge.", failures[0].Action)
 }
 
 func TestCatalogSourceFailuresKeepDistinctOperations(t *testing.T) {

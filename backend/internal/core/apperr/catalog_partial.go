@@ -1,5 +1,9 @@
 package apperr
 
+type CatalogSourceBlockedError struct{}
+
+func (*CatalogSourceBlockedError) Error() string { return "Collector source challenge blocks capture" }
+
 // CatalogPartialError permits independent work after a source or storage failure.
 // Persistence, configuration and admission errors must not use this type.
 type CatalogPartialError struct{ Err error }
