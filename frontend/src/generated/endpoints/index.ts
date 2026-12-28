@@ -7,6 +7,7 @@ export type { HTTPStatusCodes } from './binder/binder.ts';
 export * from './binder/binder.ts';
 export * from './catalog/catalog.ts';
 export * from './collections/collections.ts';
+export * from './decks/decks.ts';
 export * from './health/health.ts';
 export * from './inventory/inventory.ts';
 export * from './profile/profile.ts';

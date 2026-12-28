@@ -19,9 +19,10 @@ import (
 )
 
 // ServiceSet is the wire provider set for the top-level Services.
-var ServiceSet = wire.NewSet(ProvideImageHost, ProvideUserService, ProvideAdoptByEmail, ProvideCatalogService, ProvideCollectionService, ProvideSharedCollectionService, ProvideSharedWishlistService, ProvideSharedInventoryService, ProvideInventoryService, ProvideBinderService, ProvideBinderSlotService, ProvideImageEmbedder, ProvideMatchSettings, ProvideMatchService, ProvideAdminSetService, ProvideObjectStore, ProvideCardAdminService, ProvideCardMergeService, ProvideScanPhotoStore, ProvideScanPhotoService, ProvideScanFeedbackService, ProvideScanReviewService, ProvideWishlistService, ProvideTradeService, ProvideCatalogWorkerSettings, ProvideCatalogRunService, ProvideCardIngestionService, ProvideServices)
+var ServiceSet = wire.NewSet(ProvideImageHost, ProvideUserService, ProvideAdoptByEmail, ProvideCatalogService, ProvideDeckService, ProvideCollectionService, ProvideSharedCollectionService, ProvideSharedWishlistService, ProvideSharedInventoryService, ProvideInventoryService, ProvideBinderService, ProvideBinderSlotService, ProvideImageEmbedder, ProvideMatchSettings, ProvideMatchService, ProvideAdminSetService, ProvideObjectStore, ProvideCardAdminService, ProvideCardMergeService, ProvideScanPhotoStore, ProvideScanPhotoService, ProvideScanFeedbackService, ProvideScanReviewService, ProvideWishlistService, ProvideTradeService, ProvideCatalogWorkerSettings, ProvideCatalogRunService, ProvideCardIngestionService, ProvideServices)
 
 type Services struct {
+	Deck             service.DeckService
 	Health           service.HealthService
 	Verifier         auth.TokenVerifier
 	Users            service.UserService
@@ -75,6 +76,10 @@ func ProvideImageHost() mapper.ImageHost {
 // comment).
 func ProvideCatalogService(ds *DataSources, images mapper.ImageHost) service.CatalogService {
 	return service.NewCatalogService(catalogrepository.NewCatalogRepository(crud.NewRepository[entity.Card](ds.Gorm)), images)
+}
+
+func ProvideDeckService(ds *DataSources, images mapper.ImageHost) service.DeckService {
+	return service.NewDeckService(crud.NewTransactor(ds.Gorm), catalogrepository.NewDeckRepository(crud.NewRepository[entity.Deck](ds.Gorm)), images)
 }
 
 // ProvideCollectionService builds the collection service over ds's DB, for
@@ -249,9 +254,10 @@ func (missingKeyEmbedder) Embed(context.Context, string, []byte) ([]float32, err
 // DB they're ultimately backed by) so cmd/genspec can keep calling this with
 // throwaway, DB-free values of its own construction — see cmd/genspec/main.go
 // — without this function needing to know or care where they came from.
-func ProvideServices(verifier auth.TokenVerifier, users service.UserService, catalog service.CatalogService, collection service.CollectionService, sharedCollection service.SharedCollectionService, sharedWishlist service.SharedWishlistService, sharedInventory service.SharedInventoryService, inventory service.InventoryService, binder service.BinderService, binderSlot service.BinderSlotService, match service.MatchService, adminSets service.AdminSetService, cardAdmin service.CardAdminService, cardMerge service.CardMergeService, scanPhoto service.ScanPhotoService, scanFeedback service.ScanFeedbackService, scanReview service.ScanReviewService, wishlist service.WishlistService, trades service.TradeService, catalogRuns service.CatalogRunService, cardIngestion service.CardIngestionService) *Services {
+func ProvideServices(verifier auth.TokenVerifier, users service.UserService, catalog service.CatalogService, collection service.CollectionService, sharedCollection service.SharedCollectionService, sharedWishlist service.SharedWishlistService, sharedInventory service.SharedInventoryService, inventory service.InventoryService, binder service.BinderService, binderSlot service.BinderSlotService, match service.MatchService, adminSets service.AdminSetService, cardAdmin service.CardAdminService, cardMerge service.CardMergeService, scanPhoto service.ScanPhotoService, scanFeedback service.ScanFeedbackService, scanReview service.ScanReviewService, wishlist service.WishlistService, trades service.TradeService, catalogRuns service.CatalogRunService, cardIngestion service.CardIngestionService, decks service.DeckService) *Services {
 	return &Services{
 		Health:           coreservice.NewHealthService(),
+		Deck:             decks,
 		Verifier:         verifier,
 		Users:            users,
 		Catalog:          catalog,

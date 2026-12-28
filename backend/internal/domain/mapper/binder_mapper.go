@@ -41,7 +41,7 @@ func ToBinderSlots(host ImageHost, layout entity.CollectionLayout, slots []entit
 			out := dto.BinderSlot{Row: row, Column: column, State: dto.BinderSlotEmpty}
 			if slot, ok := byPosition[[2]int{row, column}]; ok {
 				if slot.CardID != nil {
-					card := ToBinderCardSummary(host, slot.Card)
+					card := ToEntityCardSummary(host, slot.Card)
 					out.State = dto.BinderSlotCard
 					out.Card = &card
 				} else {
@@ -55,9 +55,9 @@ func ToBinderSlots(host ImageHost, layout entity.CollectionLayout, slots []entit
 	return grid
 }
 
-// ToBinderCardSummary converts a Card preloaded with its Rarity and Expansion
+// ToEntityCardSummary converts a Card preloaded with its Rarity and Expansion
 // Set into the same summary the match endpoint returns.
-func ToBinderCardSummary(host ImageHost, card entity.Card) dto.CardSummary {
+func ToEntityCardSummary(host ImageHost, card entity.Card) dto.CardSummary {
 	return dto.CardSummary{
 		ID:           card.ID,
 		ExpansionSet: ToExpansionSetSummary(host, card.ExpansionSet),

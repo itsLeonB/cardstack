@@ -51,7 +51,8 @@ func InitializeProviders() (*Providers, func(), error) {
 	catalogWorker := ProvideCatalogWorkerSettings()
 	catalogRunService := ProvideCatalogRunService(dataSources, catalogWorker, matchSettings)
 	cardIngestionService := ProvideCardIngestionService(dataSources, objectStore, imageHost)
-	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, sharedInventoryService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService)
+	deckService := ProvideDeckService(dataSources, imageHost)
+	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, sharedInventoryService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService, deckService)
 	providers := &Providers{
 		DataSources: dataSources,
 		Services:    services,

@@ -75,6 +75,9 @@ function buildRouter(path: string) {
       "/collections",
       "/collections/$collectionId/scan",
       "/inventory",
+      "/decks",
+      "/decks/$deckId/edit",
+      "/decksmith",
       "/trades",
       "/wishlist",
       "/auth/login",
@@ -132,6 +135,7 @@ describe("SiteHeader", () => {
       "Collections",
       "Wishlist",
       "Trades",
+      "Decks",
       "Master Inventory",
     ])
     expect(
@@ -214,6 +218,19 @@ describe("SiteHeader", () => {
       "Trades",
     ])
     expect(within(nav).getByRole("button", { name: "More" })).toBeTruthy()
+  })
+
+  it.each([
+    ["/decks", "page"],
+    ["/decks/deck-1/edit", "page"],
+    ["/decksmith", null],
+  ])("marks More only within its route at %s", async (path, expected) => {
+    mockSession("signed-in")
+    await renderShell(path)
+    const more = within(
+      screen.getByRole("navigation", { name: "Bottom navigation" })
+    ).getByRole("button", { name: "More" })
+    expect(more.getAttribute("aria-current")).toBe(expected)
   })
 
   it("keeps bottom navigation out of the scan route", async () => {
