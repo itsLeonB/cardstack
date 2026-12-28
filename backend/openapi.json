@@ -3284,6 +3284,18 @@
         ],
         "type": "object"
       },
+      "EnvelopePlayedMatchSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlayedMatchSummary"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "EnvelopeProfileSummary": {
         "additionalProperties": false,
         "properties": {
@@ -3536,6 +3548,28 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/InventoryItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "EnvelopeWithMetaListPlayedMatchSummaryPaginationMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PlayedMatchSummary"
             },
             "type": [
               "array",
@@ -3817,6 +3851,28 @@
           "code",
           "name",
           "imageUrl"
+        ],
+        "type": "object"
+      },
+      "FinishPlayedMatchInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "description": "Omitted keeps the saved notes; an empty string clears them.",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
         ],
         "type": "object"
       },
@@ -4113,6 +4169,154 @@
         "required": [
           "cardId",
           "quantity"
+        ],
+        "type": "object"
+      },
+      "PlayedMatchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "deckId": {
+            "type": "string"
+          },
+          "eventName": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "description": "Exact full printed names from the Deck Key Pokémon catalog; empty means unknown.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "description": "Optional opponent Deck name, not a person's name.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "playedDate": {
+            "description": "Played date, YYYY-MM-DD; omitted defaults to today (UTC).",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deckId"
+        ],
+        "type": "object"
+      },
+      "PlayedMatchDeck": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "keyPokemon": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "nameOverride": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nameOverride",
+          "displayName",
+          "keyPokemon"
+        ],
+        "type": "object"
+      },
+      "PlayedMatchSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "deck": {
+            "$ref": "#/components/schemas/PlayedMatchDeck"
+          },
+          "eventName": {
+            "type": "string"
+          },
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "opponentDisplayName": {
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "type": "string"
+          },
+          "playedDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "result": {
+            "description": "Empty while in progress; win, loss or double_loss after explicit Finish.",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "in_progress",
+              "finished"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "playedDate",
+          "eventName",
+          "firstPlayer",
+          "notes",
+          "status",
+          "result",
+          "deck",
+          "opponentNameOverride",
+          "opponentKeyPokemon",
+          "opponentDisplayName"
         ],
         "type": "object"
       },
@@ -10479,6 +10683,317 @@
         "summary": "Share the current user's whole Master Inventory; keep the current link if already shared",
         "tags": [
           "inventory"
+        ]
+      }
+    },
+    "/matches": {
+      "get": {
+        "operationId": "list-played-matches",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 24,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeWithMetaListPlayedMatchSummaryPaginationMeta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List owned Matches by newest played date",
+        "tags": [
+          "matches"
+        ]
+      },
+      "post": {
+        "operationId": "create-played-match",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayedMatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopePlayedMatchSummary"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create a private played Match",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/matches/{id}": {
+      "get": {
+        "operationId": "get-played-match",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopePlayedMatchSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get an owned played Match",
+        "tags": [
+          "matches"
+        ]
+      },
+      "put": {
+        "operationId": "update-played-match",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayedMatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopePlayedMatchSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Replace an owned in-progress Match",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/matches/{id}/finish": {
+      "post": {
+        "operationId": "finish-played-match",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishPlayedMatchInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopePlayedMatchSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Finish an owned Match with an explicitly selected result",
+        "tags": [
+          "matches"
         ]
       }
     },
