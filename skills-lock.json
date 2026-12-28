@@ -35,13 +35,6 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
-    "frontend-design": {
-      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
-      "skillPath": "skills/frontend-design/SKILL.md",
-      "source": "anthropics/skills",
-      "sourceType": "github"
-    },
     "golang-concurrency": {
       "commit": "d68d80aec298e1b74b37c2a472c002b5217248b3",
       "computedHash": "c6c1829be72bba6eb7b2346561bb895605c65eacf35a2535bfca9828006a69e0",
@@ -154,13 +147,6 @@
       "source": "shadcn-ui/ui",
       "sourceType": "github"
     },
-    "tailwind-v4-shadcn": {
-      "commit": "88378361314f558fb719aec0af9fd898ab36f0b2",
-      "computedHash": "c7432deb64737b2c3294c771fccff92bc0b7849247a6132581ade27ef4800445",
-      "skillPath": "plugins/tailwind-v4-shadcn/skills/tailwind-v4-shadcn/SKILL.md",
-      "source": "secondsky/claude-skills",
-      "sourceType": "github"
-    },
     "tanstack-query": {
       "commit": "6f5521ecbdfbfa3d54d335eba6c8b4df0b804c03",
       "computedHash": "b27696896a18acff7cb9099d753effb74bdf4b4339881f941fea4cca56abb1fa",
@@ -217,13 +203,6 @@
       "source": "wshobson/agents",
       "sourceType": "github"
     },
-    "ui-ux-pro-max": {
-      "commit": "8dcc92c1970fa40d204dcdcce42bda9862371501",
-      "computedHash": "aebf31005304471faf17d97d04255fb141340110b5316f29f622eb4cb61ec76d",
-      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
-      "sourceType": "github"
-    },
     "vercel-react-best-practices": {
       "commit": "1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62",
       "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
@@ -236,13 +215,6 @@
       "computedHash": "bd82983c105881f6cb0c15e5d029c0d5fca756939b69eebe94e49003069a276f",
       "skillPath": "skills/engineering/wayfinder/SKILL.md",
       "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
-    "web-design-guidelines": {
-      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
-      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
-      "skillPath": "skills/web-design-guidelines/SKILL.md",
-      "source": "vercel-labs/agent-skills",
       "sourceType": "github"
     },
     "wizard": {
