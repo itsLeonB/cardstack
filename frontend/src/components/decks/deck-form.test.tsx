@@ -55,10 +55,12 @@ it("stores saved detail data and invalidates the real Deck list key before retur
     defaultOptions: { queries: { retry: false } },
   })
   const version = clerkAuth.currentSessionVersion()
-  const listKey = ["decks", version]
+  const listKey = ["decks", version, "list", 1]
+  const secondPageKey = ["decks", version, "list", 2]
   const detailKey = ["decks", version, deck.id]
   const initial = { status: 200, data: { data: deck }, headers: new Headers() }
   client.setQueryData(listKey, { ...initial, data: { data: [deck] } })
+  client.setQueryData(secondPageKey, { ...initial, data: { data: [deck] } })
   client.setQueryData(detailKey, initial)
   const root = createRootRoute({ component: () => <Outlet /> })
   const edit = createRoute({
@@ -89,6 +91,7 @@ it("stores saved detail data and invalidates the real Deck list key before retur
   await user.click(screen.getByRole("button", { name: "Save changes" }))
   await screen.findByText("Saved Decks")
   expect(client.getQueryState(listKey)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(secondPageKey)?.isInvalidated).toBe(true)
   await waitFor(() =>
     expect(client.getQueryData(detailKey)).toMatchObject({
       status: 200,

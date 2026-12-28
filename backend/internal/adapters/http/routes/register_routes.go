@@ -143,11 +143,11 @@ func markBinderNullable(api huma.API) error {
 func markDeckNullable(api huma.API) error {
 	schema, ok := api.OpenAPI().Components.Schemas.Map()["DeckKeyPokemon"]
 	if !ok {
-		return ungerr.Unknown("Deck schema is not registered")
+		return ungerr.Unknown("deck schema is not registered")
 	}
 	field, ok := schema.Properties["card"]
 	if !ok {
-		return ungerr.Unknown("Deck card schema is not registered")
+		return ungerr.Unknown("deck card schema is not registered")
 	}
 	schema.Properties["card"] = &huma.Schema{OneOf: []*huma.Schema{{Ref: field.Ref}, {Type: "null"}}, Description: field.Description}
 	return nil

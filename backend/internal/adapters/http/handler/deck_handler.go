@@ -27,7 +27,10 @@ type updateDeckInput struct {
 type deckIDInput struct {
 	ID uuid.UUID `path:"id"`
 }
-type listDecksInput struct{}
+type listDecksInput struct {
+	Page  int `query:"page" default:"1" minimum:"1"`
+	Limit int `query:"limit" default:"24" minimum:"1" maximum:"100"`
+}
 type searchDeckPokemonInput struct {
 	Search string `query:"search" maxLength:"64"`
 	Page   int    `query:"page" default:"1" minimum:"1"`
@@ -58,12 +61,12 @@ func (h *DeckHandler) get(ctx context.Context, in deckIDInput) (dto.DeckSummary,
 	return h.decks.Get(ctx, dto.DeckLookup{ProfileID: profileID, ID: in.ID})
 }
 
-func (h *DeckHandler) list(ctx context.Context, _ listDecksInput) ([]dto.DeckSummary, error) {
+func (h *DeckHandler) list(ctx context.Context, in listDecksInput) ([]dto.DeckSummary, dto.PaginationMeta, error) {
 	profileID, err := requireProfileID(ctx)
 	if err != nil {
-		return nil, err
+		return nil, dto.PaginationMeta{}, err
 	}
-	return h.decks.List(ctx, dto.DeckLookup{ProfileID: profileID})
+	return h.decks.List(ctx, dto.DeckListRequest{ProfileID: profileID, Page: in.Page, Limit: in.Limit})
 }
 
 func (h *DeckHandler) searchPokemon(ctx context.Context, in searchDeckPokemonInput) ([]dto.CardSummary, dto.PaginationMeta, error) {
@@ -73,7 +76,7 @@ func (h *DeckHandler) searchPokemon(ctx context.Context, in searchDeckPokemonInp
 func (h *DeckHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
 		endpoint.New(endpoint.Endpoint[createDeckInput, dto.DeckSummary]{OperationID: "create-deck", Method: http.MethodPost, Path: "/decks", Summary: "Create a private personal Deck", Tags: []string{"decks"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.create}),
-		endpoint.NewList(endpoint.ListEndpoint[listDecksInput, dto.DeckSummary]{OperationID: "list-decks", Method: http.MethodGet, Path: "/decks", Summary: "List the current user's personal Decks", Tags: []string{"decks"}, Secured: true, HandlerFunc: h.list}),
+		endpoint.NewWithMeta(endpoint.EndpointWithMeta[listDecksInput, []dto.DeckSummary, dto.PaginationMeta]{OperationID: "list-decks", Method: http.MethodGet, Path: "/decks", Summary: "List the current user's personal Decks", Tags: []string{"decks"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.list}),
 		endpoint.NewWithMeta(endpoint.EndpointWithMeta[searchDeckPokemonInput, []dto.CardSummary, dto.PaginationMeta]{OperationID: "search-deck-key-pokemon", Method: http.MethodGet, Path: "/decks/key-pokemon", Summary: "Search published Pokémon, grouped by exact full printed name before pagination", Tags: []string{"decks"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.searchPokemon}),
 		endpoint.New(endpoint.Endpoint[deckIDInput, dto.DeckSummary]{OperationID: "get-deck", Method: http.MethodGet, Path: "/decks/{id}", Summary: "Get one of the current user's personal Decks", Tags: []string{"decks"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.get}),
 		endpoint.New(endpoint.Endpoint[updateDeckInput, dto.DeckSummary]{OperationID: "update-deck", Method: http.MethodPut, Path: "/decks/{id}", Summary: "Replace one of the current user's personal Decks", Tags: []string{"decks"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.update}),

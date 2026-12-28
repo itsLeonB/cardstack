@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { RiStackLine } from "@remixicon/react"
 import { PageContainer } from "@/components/layout/page-container"
@@ -14,7 +15,15 @@ export const Route = createFileRoute("/_authenticated/decks/")({
 })
 
 function DecksPage() {
-  const query = useDecks()
+  const [page, setPage] = useState(1)
+  const query = useDecks(page)
+  const meta = query.data?.status === 200 ? query.data.data.meta : undefined
+  const lastPage = meta
+    ? Math.max(1, Math.ceil(meta.total / meta.limit))
+    : undefined
+  useEffect(() => {
+    if (lastPage !== undefined && page > lastPage) setPage(lastPage)
+  }, [lastPage, page])
   const decks = query.data?.status === 200 ? (query.data.data.data ?? []) : []
   const error = errorDetail(query.data, "Could not load your Decks.")
 
@@ -102,6 +111,35 @@ function DecksPage() {
             ))}
           </ul>
         ))}
+      {(page > 1 || (meta && meta.total > meta.limit)) && (
+        <nav
+          aria-label="Deck pages"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            disabled={page === 1 || query.isFetching}
+            onClick={() => setPage((current) => current - 1)}
+          >
+            Previous
+          </Button>
+          <p className="text-sm" role="status">
+            Page {page}
+            {lastPage !== undefined && ` of ${lastPage}`}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              lastPage === undefined || page >= lastPage || query.isFetching
+            }
+            onClick={() => setPage((current) => current + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
     </PageContainer>
   )
 }

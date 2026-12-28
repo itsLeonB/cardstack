@@ -18,13 +18,13 @@ export function useDeckSessionVersion() {
   )
 }
 
-export function useDecks() {
+export function useDecks(page = 1) {
   const version = useDeckSessionVersion()
   return useQuery({
-    queryKey: ["decks", version],
+    queryKey: ["decks", version, "list", page],
     queryFn: ({ signal }) =>
       readInSession(version, clerkAuth.currentSessionVersion, () =>
-        listDecks({ signal })
+        listDecks({ page, limit: 24 }, { signal })
       ),
   })
 }

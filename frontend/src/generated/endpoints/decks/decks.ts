@@ -27,9 +27,10 @@ import type {
 import type {
   DeckBody,
   EnvelopeDeckSummary,
-  EnvelopeListDeckSummary,
   EnvelopeWithMetaListCardSummaryPaginationMeta,
+  EnvelopeWithMetaListDeckSummaryPaginationMeta,
   ErrorModel,
+  ListDecksParams,
   SearchDeckKeyPokemonParams
 } from '../../models';
 
@@ -63,7 +64,7 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
 };
 
 export type listDecksResponse200 = {
-  data: EnvelopeListDeckSummary
+  data: EnvelopeWithMetaListDeckSummaryPaginationMeta
   status: 200
 }
 
@@ -86,20 +87,27 @@ export type listDecksResponseError = (listDecksResponse503 | listDecksResponseDe
 
 export type listDecksResponse = (listDecksResponseSuccess | listDecksResponseError)
 
-export const getListDecksUrl = () => {
+export const getListDecksUrl = (params?: ListDecksParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks`
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks`
 }
 
 /**
  * @summary List the current user's personal Decks
  */
-export const listDecks = async ( options?: Parameters<typeof customFetch>[1]): Promise<listDecksResponse> => {
+export const listDecks = async (params?: ListDecksParams, options?: Parameters<typeof customFetch>[1]): Promise<listDecksResponse> => {
 
-  return customFetch<listDecksResponse>(getListDecksUrl(),
+  return customFetch<listDecksResponse>(getListDecksUrl(params),
   {
     ...options,
     method: 'GET'
@@ -112,23 +120,23 @@ export const listDecks = async ( options?: Parameters<typeof customFetch>[1]): P
 
 
 
-export const getListDecksQueryKey = () => {
+export const getListDecksQueryKey = (params?: ListDecksParams,) => {
     return [
-    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks`
+    `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListDecksQueryOptions = <TData = Awaited<ReturnType<typeof listDecks>>, TError = ErrorModel>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getListDecksQueryOptions = <TData = Awaited<ReturnType<typeof listDecks>>, TError = ErrorModel>(params?: ListDecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListDecksQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListDecksQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDecks>>> = ({ signal }) => listDecks({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDecks>>> = ({ signal }) => listDecks(params, { signal, ...requestOptions });
 
 
 
@@ -142,7 +150,7 @@ export type ListDecksQueryError = ErrorModel
 
 
 export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TError = ErrorModel>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>> & Pick<
+ params: undefined |  ListDecksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listDecks>>,
           TError,
@@ -152,7 +160,7 @@ export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TError = ErrorModel>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>> & Pick<
+ params?: ListDecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listDecks>>,
           TError,
@@ -162,7 +170,7 @@ export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TError = ErrorModel>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: ListDecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -170,11 +178,11 @@ export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TErr
  */
 
 export function useListDecks<TData = Awaited<ReturnType<typeof listDecks>>, TError = ErrorModel>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: ListDecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDecks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListDecksQueryOptions(options)
+  const queryOptions = getListDecksQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

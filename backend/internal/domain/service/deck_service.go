@@ -18,7 +18,7 @@ type DeckService interface {
 	Create(context.Context, dto.DeckRequest) (dto.DeckSummary, error)
 	Update(context.Context, dto.DeckRequest) (dto.DeckSummary, error)
 	Get(context.Context, dto.DeckLookup) (dto.DeckSummary, error)
-	List(context.Context, dto.DeckLookup) ([]dto.DeckSummary, error)
+	List(context.Context, dto.DeckListRequest) ([]dto.DeckSummary, dto.PaginationMeta, error)
 	SearchPokemon(context.Context, dto.DeckPokemonSearch) ([]dto.CardSummary, dto.PaginationMeta, error)
 }
 
@@ -69,7 +69,7 @@ func (s *deckService) save(ctx context.Context, req dto.DeckRequest, update bool
 		seen := make(map[string]bool, len(cards))
 		for _, id := range req.KeyPokemonCardIDs {
 			name, ok := byID[id]
-			if !ok {
+			if !ok || name == "" {
 				return ungerr.BadRequestError("Key Pokémon must be published Pokémon catalog cards")
 			}
 			if !seen[name] {
@@ -78,7 +78,6 @@ func (s *deckService) save(ctx context.Context, req dto.DeckRequest, update bool
 			}
 		}
 		deck.NameOverride = strings.TrimSpace(req.NameOverride)
-		deck.KeyPokemonNames = names
 		var saved entity.Deck
 		if update {
 			saved, err = s.repo.Update(ctx, deck)
@@ -86,6 +85,12 @@ func (s *deckService) save(ctx context.Context, req dto.DeckRequest, update bool
 			saved, err = s.repo.Insert(ctx, deck)
 		}
 		if err != nil {
+			return err
+		}
+		for position, name := range names {
+			saved.KeyPokemon = append(saved.KeyPokemon, entity.DeckKeyPokemon{DeckID: saved.ID, Name: name, Position: position})
+		}
+		if err := s.repo.ReplaceKeyPokemon(ctx, saved.ID, saved.KeyPokemon); err != nil {
 			return err
 		}
 		summary, err = s.summarize(ctx, saved)
@@ -105,36 +110,41 @@ func (s *deckService) Get(ctx context.Context, req dto.DeckLookup) (dto.DeckSumm
 	return s.summarize(ctx, deck)
 }
 
-func (s *deckService) List(ctx context.Context, req dto.DeckLookup) ([]dto.DeckSummary, error) {
+func (s *deckService) List(ctx context.Context, req dto.DeckListRequest) ([]dto.DeckSummary, dto.PaginationMeta, error) {
+	page, limit := normalizePagination(req.Page, req.Limit)
+	meta := dto.PaginationMeta{Page: page, Limit: limit}
 	if req.ProfileID == uuid.Nil {
-		return []dto.DeckSummary{}, nil
+		return []dto.DeckSummary{}, meta, nil
 	}
-	decks, err := s.repo.FindAll(ctx, crud.Specification[entity.Deck]{Model: entity.Deck{ProfileID: req.ProfileID}})
+	decks, total, err := s.repo.FindPage(ctx, req.ProfileID, page, limit)
 	if err != nil {
-		return nil, err
+		return nil, meta, err
 	}
-	names := make([]string, 0)
-	for _, deck := range decks {
-		names = append(names, deck.KeyPokemonNames...)
+	meta.Total = total
+	if len(decks) == 0 {
+		return []dto.DeckSummary{}, meta, nil
 	}
-	cards, err := s.repo.FindRepresentatives(ctx, names)
+	ids := ezutil.MapSlice(decks, func(deck entity.Deck) uuid.UUID { return deck.ID })
+	cards, err := s.repo.FindRepresentatives(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, meta, err
 	}
+	byName := mapper.ToDeckRepresentatives(s.images, cards)
 	return ezutil.MapSlice(decks, func(deck entity.Deck) dto.DeckSummary {
-		return mapper.ToDeckSummary(s.images, deck, cards)
-	}), nil
+		return mapper.ToDeckSummary(deck, byName)
+	}), meta, nil
 }
 
 func (s *deckService) summarize(ctx context.Context, deck entity.Deck) (dto.DeckSummary, error) {
-	cards, err := s.repo.FindRepresentatives(ctx, deck.KeyPokemonNames)
+	cards, err := s.repo.FindRepresentatives(ctx, []uuid.UUID{deck.ID})
 	if err != nil {
 		return dto.DeckSummary{}, err
 	}
-	return mapper.ToDeckSummary(s.images, deck, cards), nil
+	return mapper.ToDeckSummary(deck, mapper.ToDeckRepresentatives(s.images, cards)), nil
 }
 
 func (s *deckService) SearchPokemon(ctx context.Context, req dto.DeckPokemonSearch) ([]dto.CardSummary, dto.PaginationMeta, error) {
+	req.Page, req.Limit = normalizePagination(req.Page, req.Limit)
 	cards, total, err := s.repo.SearchPokemon(ctx, req.Search, req.Page, req.Limit)
 	if err != nil {
 		return nil, dto.PaginationMeta{}, err

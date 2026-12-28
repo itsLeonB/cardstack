@@ -92,7 +92,9 @@ export function MobileNavigation() {
     return () => media.removeEventListener("change", syncViewport)
   }, [])
 
-  const moreIsCurrent = moreLinks.some((link) => pathname.startsWith(link.to))
+  const moreIsCurrent = moreLinks.some(
+    (link) => pathname === link.to || pathname.startsWith(`${link.to}/`)
+  )
 
   return (
     <nav

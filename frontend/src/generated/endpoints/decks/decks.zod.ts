@@ -11,6 +11,18 @@ import * as zod from 'zod';
 /**
  * @summary List the current user's personal Decks
  */
+export const listDecksQueryPageDefault = 1;
+
+export const listDecksQueryLimitDefault = 24;
+export const listDecksQueryLimitMax = 100;
+
+
+
+export const ListDecksQueryParams = zod.object({
+  "page": zod.int().min(1).default(listDecksQueryPageDefault),
+  "limit": zod.int().min(1).max(listDecksQueryLimitMax).default(listDecksQueryLimitDefault)
+})
+
 export const ListDecksResponse = zod.object({
   "data": zod.array(zod.object({
   "displayName": zod.string(),
@@ -40,7 +52,12 @@ export const ListDecksResponse = zod.object({
   "name": zod.string()
 })).nullable(),
   "nameOverride": zod.string()
-})).nullable()
+})).nullable(),
+  "meta": zod.object({
+  "limit": zod.int(),
+  "page": zod.int(),
+  "total": zod.int()
+})
 })
 
 /**

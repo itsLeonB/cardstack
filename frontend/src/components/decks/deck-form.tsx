@@ -67,8 +67,7 @@ export function DeckForm({ deck }: { deck?: DeckSummary }) {
         status: 200,
       })
       void queryClient.invalidateQueries({
-        queryKey: ["decks", version],
-        exact: true,
+        queryKey: ["decks", version, "list"],
       })
       void navigate({ to: "/decks" })
     },

@@ -14,6 +14,12 @@ type DeckSummary struct {
 	KeyPokemon   []DeckKeyPokemon `json:"keyPokemon"`
 }
 
+type DeckListRequest struct {
+	ProfileID uuid.UUID
+	Page      int
+	Limit     int
+}
+
 type DeckLookup struct {
 	ProfileID uuid.UUID
 	ID        uuid.UUID

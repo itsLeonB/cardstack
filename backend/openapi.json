@@ -3200,24 +3200,6 @@
         ],
         "type": "object"
       },
-      "EnvelopeListDeckSummary": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/DeckSummary"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
       "EnvelopeListInventoryChangeResult": {
         "additionalProperties": false,
         "properties": {
@@ -3510,6 +3492,28 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/CardSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "EnvelopeWithMetaListDeckSummaryPaginationMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DeckSummary"
             },
             "type": [
               "array",
@@ -9612,24 +9616,41 @@
     "/decks": {
       "get": {
         "operationId": "list-decks",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 24,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvelopeListDeckSummary"
+                  "$ref": "#/components/schemas/EnvelopeWithMetaListDeckSummaryPaginationMeta"
                 }
               }
             },
-            "description": "OK",
-            "headers": {
-              "X-Total-Count": {
-                "schema": {
-                  "format": "int64",
-                  "type": "integer"
-                }
-              }
-            }
+            "description": "OK"
           },
           "503": {
             "content": {

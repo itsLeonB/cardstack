@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"testing"
 
@@ -18,12 +19,12 @@ func deckCards(t *testing.T, api testAPI, names ...string) []uuid.UUID {
 	t.Helper()
 	ids := newTestCards(t, len(names))
 	game := entity.Game{Slug: "pokemon-tcg", Name: "Pokémon TCG"}
-	require.NoError(t, api.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&game).Error)
-	require.NoError(t, api.db.Where("slug = ?", "pokemon-tcg").First(&game).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Clauses(clause.OnConflict{DoNothing: true}).Create(&game).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Where("slug = ?", "pokemon-tcg").First(&game).Error)
 	for i, id := range ids {
-		require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", id).Update("name", names[i]).Error)
+		require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.Card{}).Where("id = ?", id).Update("name", names[i]).Error)
 	}
-	require.NoError(t, api.db.Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id IN ?)", ids).Updates(map[string]any{"published": true, "game_id": game.ID}).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id IN ?)", ids).Updates(map[string]any{"published": true, "game_id": game.ID}).Error)
 	return ids
 }
 
@@ -55,7 +56,7 @@ func TestDecksPersistPersonalBuilds(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &duplicate))
 	assert.NotEqual(t, created.Data.ID, duplicate.Data.ID)
-	resp = api.Put(path, bearer(owner), map[string]any{"nameOverride": "My build", "keyPokemonCardIds": cards[1:]})
+	resp = api.Put(path, bearer(owner), map[string]any{"nameOverride": "My build", "keyPokemonCardIds": []uuid.UUID{cards[2], cards[1], cards[2]}})
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	resp = api.Get(path, bearer(owner))
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
@@ -63,7 +64,8 @@ func TestDecksPersistPersonalBuilds(t *testing.T) {
 	assert.Equal(t, "My build", loaded.Data.DisplayName)
 	assert.Equal(t, "My build", loaded.Data.NameOverride)
 	require.Len(t, loaded.Data.KeyPokemon, 2)
-	assert.Equal(t, "Dusknoir", loaded.Data.KeyPokemon[0].Name)
+	assert.Equal(t, "Budew", loaded.Data.KeyPokemon[0].Name)
+	assert.Equal(t, "Dusknoir", loaded.Data.KeyPokemon[1].Name)
 	resp = api.Get("/decks", bearer(owner))
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	var list struct {
@@ -71,6 +73,70 @@ func TestDecksPersistPersonalBuilds(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
 	assert.Len(t, list.Data, 2)
+	other := api.newUserToken(t)
+	require.Equal(t, http.StatusCreated, api.Post("/decks", bearer(other), body).Code)
+	for _, tc := range []struct {
+		page int
+		want []dto.DeckSummary
+	}{
+		{1, []dto.DeckSummary{duplicate.Data}},
+		{2, []dto.DeckSummary{loaded.Data}},
+		{3, []dto.DeckSummary{}},
+	} {
+		resp := api.Get(fmt.Sprintf("/decks?limit=1&page=%d", tc.page), bearer(owner))
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+		var page struct {
+			Data []dto.DeckSummary
+			Meta dto.PaginationMeta
+		}
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &page))
+		assert.Equal(t, dto.PaginationMeta{Total: 2, Page: tc.page, Limit: 1}, page.Meta)
+		assert.Equal(t, tc.want, page.Data)
+	}
+}
+
+func TestDeckListBoundsRepeatedBuilds(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	cards := deckCards(t, api, "Dragapult ex", "Dusknoir", "Budew", "Drakloak")
+	resp := api.Post("/decks", bearer(owner), map[string]any{"keyPokemonCardIds": cards})
+	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
+	var original struct{ Data dto.DeckSummary }
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &original))
+
+	// Copies share a timestamp and exceed PostgreSQL's 65,535 bind parameters if read together by name.
+	const copies = 16384
+	require.NoError(t, api.db.WithContext(t.Context()).Exec(`WITH copies AS (
+		INSERT INTO decks (profile_id)
+		SELECT profile_id FROM decks CROSS JOIN generate_series(1, ?) WHERE id = ? RETURNING id
+	)
+	INSERT INTO deck_key_pokemon (deck_id, name, position)
+	SELECT copies.id, k.name, k.position FROM copies CROSS JOIN deck_key_pokemon k WHERE k.deck_id = ?`,
+		copies, original.Data.ID, original.Data.ID).Error)
+
+	var previous string
+	for _, page := range []int{1, 2, math.MaxInt/24 + 2} {
+		resp := api.Get(fmt.Sprintf("/decks?page=%d", page), bearer(owner))
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+		var list struct {
+			Data []dto.DeckSummary
+			Meta dto.PaginationMeta
+		}
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+		require.Equal(t, dto.PaginationMeta{Total: copies + 1, Page: page, Limit: 24}, list.Meta)
+		if page > 2 {
+			require.Empty(t, list.Data)
+			continue
+		}
+		require.Len(t, list.Data, 24)
+		for _, deck := range list.Data {
+			if previous != "" {
+				require.Less(t, deck.ID.String(), previous)
+			}
+			previous = deck.ID.String()
+			require.Equal(t, original.Data.KeyPokemon, deck.KeyPokemon)
+		}
+	}
 }
 
 func TestDeckPokemonGroupsExactPrintedNamesBeforePaging(t *testing.T) {
@@ -85,7 +151,7 @@ func TestDeckPokemonGroupsExactPrintedNamesBeforePaging(t *testing.T) {
 	art.ID = uuid.Nil
 	art.LocalID = "alternate"
 	art.ImageKey = "alternate-art"
-	require.NoError(t, api.db.Create(&art).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Create(&art).Error)
 	var got []string
 	for page := 1; page <= 3; page++ {
 		resp := api.Get("/decks/key-pokemon?search="+prefix[:len(prefix)-1]+"&limit=2&page="+fmt.Sprint(page), bearer(owner))
@@ -102,6 +168,16 @@ func TestDeckPokemonGroupsExactPrintedNamesBeforePaging(t *testing.T) {
 		}
 	}
 	assert.ElementsMatch(t, names, got)
+	page := math.MaxInt/60 + 2
+	oversized := api.Get(fmt.Sprintf("/decks/key-pokemon?search=%s&limit=60&page=%d", prefix[:len(prefix)-1], page), bearer(owner))
+	require.Equal(t, http.StatusOK, oversized.Code, oversized.Body.String())
+	var empty struct {
+		Data []dto.CardSummary
+		Meta dto.PaginationMeta
+	}
+	require.NoError(t, json.Unmarshal(oversized.Body.Bytes(), &empty))
+	assert.Equal(t, dto.PaginationMeta{Total: 6, Page: page, Limit: 60}, empty.Meta)
+	assert.Empty(t, empty.Data)
 	resp := api.Post("/decks", bearer(owner), map[string]any{"keyPokemonCardIds": []uuid.UUID{cards[0], second, art.ID, cards[1]}})
 	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
 	var deck struct{ Data dto.DeckSummary }
@@ -115,13 +191,13 @@ func TestDecksRejectPrivateAccessAndInvalidSelections(t *testing.T) {
 	owner, other := api.newUserToken(t), api.newUserToken(t)
 	prefix := "Private-" + uuid.NewString()
 	cards := deckCards(t, api, prefix+" Valid", prefix+" Trainer", prefix+" Energy", prefix+" Valid two")
-	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", cards[1]).Update("category", "Trainer").Error)
-	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", cards[2]).Update("category", "Energi").Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.Card{}).Where("id = ?", cards[1]).Update("category", "Trainer").Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.Card{}).Where("id = ?", cards[2]).Update("category", "Energi").Error)
 	wrongGame := newTestCards(t, 1)[0]
-	require.NoError(t, api.db.Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", wrongGame).Update("published", true).Error)
-	require.NoError(t, api.db.Model(&entity.Card{}).Where("id = ?", wrongGame).Update("name", prefix+" Wrong game").Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", wrongGame).Update("published", true).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.Card{}).Where("id = ?", wrongGame).Update("name", prefix+" Wrong game").Error)
 	hidden := deckCards(t, api, prefix+" Hidden")[0]
-	require.NoError(t, api.db.Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", hidden).Update("published", false).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", hidden).Update("published", false).Error)
 	body := map[string]any{"keyPokemonCardIds": cards[:1]}
 	resp := api.Post("/decks", bearer(owner), body)
 	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
@@ -212,7 +288,7 @@ func TestDeckEditsNeverChangeInventoryAndClearOverride(t *testing.T) {
 	require.Equal(t, http.StatusOK, after.Code, after.Body.String())
 	assert.JSONEq(t, before.Body.String(), after.Body.String())
 	// Saved names survive loss of their published representative without leaking that Card.
-	require.NoError(t, api.db.Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", cards[1]).Update("published", false).Error)
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", cards[1]).Update("published", false).Error)
 	resp = api.Get(path, bearer(owner))
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &deck))
