@@ -11,6 +11,7 @@ import (
 )
 
 type DeckRepository interface {
+	WithReadSnapshot(context.Context, func(context.Context) error) error
 	crud.Repository[entity.Deck]
 	GetOwnedDeck(context.Context, uuid.UUID, uuid.UUID, bool) (entity.Deck, error)
 	FindPokemon(context.Context, []uuid.UUID) ([]entity.Card, error)
@@ -24,6 +25,23 @@ type deckRepository struct{ crud.Repository[entity.Deck] }
 
 func NewDeckRepository(base crud.Repository[entity.Deck]) DeckRepository {
 	return &deckRepository{Repository: base}
+}
+
+func (r *deckRepository) WithReadSnapshot(ctx context.Context, read func(context.Context) error) error {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return err
+	}
+	return crud.NewTransactor(db).WithinTransaction(ctx, func(ctx context.Context) error {
+		tx, err := r.GetGormInstance(ctx)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").Error; err != nil {
+			return ungerr.Wrap(err, "starting deck read snapshot")
+		}
+		return read(ctx)
+	})
 }
 
 func (r *deckRepository) GetOwnedDeck(ctx context.Context, profileID, id uuid.UUID, lock bool) (entity.Deck, error) {

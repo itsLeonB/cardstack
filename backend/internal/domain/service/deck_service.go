@@ -103,36 +103,46 @@ func (s *deckService) save(ctx context.Context, req dto.DeckRequest, update bool
 }
 
 func (s *deckService) Get(ctx context.Context, req dto.DeckLookup) (dto.DeckSummary, error) {
-	deck, err := s.repo.GetOwnedDeck(ctx, req.ProfileID, req.ID, false)
-	if err != nil {
-		return dto.DeckSummary{}, err
-	}
-	return s.summarize(ctx, deck)
+	var summary dto.DeckSummary
+	err := s.repo.WithReadSnapshot(ctx, func(ctx context.Context) error {
+		deck, err := s.repo.GetOwnedDeck(ctx, req.ProfileID, req.ID, false)
+		if err != nil {
+			return err
+		}
+		summary, err = s.summarize(ctx, deck)
+		return err
+	})
+	return summary, err
 }
 
 func (s *deckService) List(ctx context.Context, req dto.DeckListRequest) ([]dto.DeckSummary, dto.PaginationMeta, error) {
 	page, limit := normalizePagination(req.Page, req.Limit)
 	meta := dto.PaginationMeta{Page: page, Limit: limit}
+	summaries := []dto.DeckSummary{}
 	if req.ProfileID == uuid.Nil {
-		return []dto.DeckSummary{}, meta, nil
+		return summaries, meta, nil
 	}
-	decks, total, err := s.repo.FindPage(ctx, req.ProfileID, page, limit)
-	if err != nil {
-		return nil, meta, err
-	}
-	meta.Total = total
-	if len(decks) == 0 {
-		return []dto.DeckSummary{}, meta, nil
-	}
-	ids := ezutil.MapSlice(decks, func(deck entity.Deck) uuid.UUID { return deck.ID })
-	cards, err := s.repo.FindRepresentatives(ctx, ids)
-	if err != nil {
-		return nil, meta, err
-	}
-	byName := mapper.ToDeckRepresentatives(s.images, cards)
-	return ezutil.MapSlice(decks, func(deck entity.Deck) dto.DeckSummary {
-		return mapper.ToDeckSummary(deck, byName)
-	}), meta, nil
+	err := s.repo.WithReadSnapshot(ctx, func(ctx context.Context) error {
+		decks, total, err := s.repo.FindPage(ctx, req.ProfileID, page, limit)
+		if err != nil {
+			return err
+		}
+		meta.Total = total
+		if len(decks) == 0 {
+			return nil
+		}
+		ids := ezutil.MapSlice(decks, func(deck entity.Deck) uuid.UUID { return deck.ID })
+		cards, err := s.repo.FindRepresentatives(ctx, ids)
+		if err != nil {
+			return err
+		}
+		byName := mapper.ToDeckRepresentatives(s.images, cards)
+		summaries = ezutil.MapSlice(decks, func(deck entity.Deck) dto.DeckSummary {
+			return mapper.ToDeckSummary(deck, byName)
+		})
+		return nil
+	})
+	return summaries, meta, err
 }
 
 func (s *deckService) summarize(ctx context.Context, deck entity.Deck) (dto.DeckSummary, error) {

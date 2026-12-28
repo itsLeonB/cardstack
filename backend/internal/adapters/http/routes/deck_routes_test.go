@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -136,6 +138,65 @@ func TestDeckListBoundsRepeatedBuilds(t *testing.T) {
 			previous = deck.ID.String()
 			require.Equal(t, original.Data.KeyPokemon, deck.KeyPokemon)
 		}
+	}
+}
+
+func TestDeckReadsKeepOneSavedVersion(t *testing.T) {
+	for _, list := range []bool{false, true} {
+		t.Run(fmt.Sprint(list), func(t *testing.T) {
+			api := newTestAPI(t)
+			owner := api.newUserToken(t)
+			cards := deckCards(t, api, "Dragapult ex", "Dusknoir")
+			response := api.Post("/decks", bearer(owner), map[string]any{"nameOverride": "Before", "keyPokemonCardIds": cards[:1]})
+			require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+			var before struct{ Data dto.DeckSummary }
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &before))
+			path := "/decks/" + before.Data.ID.String()
+			var edited atomic.Bool
+			const callback = "edit-deck-between-parent-and-children"
+			require.NoError(t, api.db.Callback().Query().After("gorm:query").Before("gorm:preload").Register(callback, func(tx *gorm.DB) {
+				if tx.Statement.Table != "decks" {
+					return
+				}
+				switch tx.Statement.Dest.(type) {
+				case *entity.Deck, *[]entity.Deck:
+				default:
+					return
+				}
+				if !edited.CompareAndSwap(false, true) {
+					return
+				}
+				update := api.Put(path, bearer(owner), map[string]any{"nameOverride": "After", "keyPokemonCardIds": cards[1:]})
+				require.Equal(t, http.StatusOK, update.Code, update.Body.String())
+			}))
+			t.Cleanup(func() { require.NoError(t, api.db.Callback().Query().Remove(callback)) })
+			target := path
+			if list {
+				target = "/decks"
+			}
+			response = api.Get(target, bearer(owner))
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.True(t, edited.Load())
+			var got dto.DeckSummary
+			if list {
+				var envelope struct{ Data []dto.DeckSummary }
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+				require.Len(t, envelope.Data, 1)
+				got = envelope.Data[0]
+			} else {
+				var envelope struct{ Data dto.DeckSummary }
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+				got = envelope.Data
+			}
+			assert.Equal(t, before.Data, got)
+			response = api.Get(path, bearer(owner))
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			var after struct{ Data dto.DeckSummary }
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &after))
+			assert.Equal(t, "After", after.Data.NameOverride)
+			require.Len(t, after.Data.KeyPokemon, 1)
+			assert.Equal(t, "Dusknoir", after.Data.KeyPokemon[0].Name)
+		})
 	}
 }
 
