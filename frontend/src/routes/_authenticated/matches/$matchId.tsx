@@ -20,7 +20,9 @@ function MatchPage() {
     if (query.isSuccess && query.isFetchedAfterMount) setLoadedId(matchId)
   }, [matchId, query.isSuccess, query.isFetchedAfterMount])
   const error = errorDetail(query.data, "Could not load this Match.")
-  if (query.isPending || (loadedId !== matchId && query.isFetching))
+  if (loadedId !== matchId && query.fetchStatus === "paused")
+    return <p role="status">Reconnect to load this Match before editing.</p>
+  if (query.isPending || (loadedId !== matchId && !query.isError && !error))
     return <Skeleton className="h-72" aria-label="Loading Match" />
   if (query.isError || error || query.data?.status !== 200)
     return (
