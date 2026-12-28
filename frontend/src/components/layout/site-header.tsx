@@ -66,6 +66,7 @@ const mobileIcons = {
   "/auth/login": <RiLoginBoxLine aria-hidden="true" className="size-5" />,
   "/auth/register": <RiUserAddLine aria-hidden="true" className="size-5" />,
   "/inventory": <RiStackLine aria-hidden="true" className="size-5" />,
+  "/decks": <RiStackLine aria-hidden="true" className="size-5" />,
   "/account": <RiUserLine aria-hidden="true" className="size-5" />,
 } satisfies Record<NavLink["to"], ReactNode>
 
@@ -91,8 +92,7 @@ export function MobileNavigation() {
     return () => media.removeEventListener("change", syncViewport)
   }, [])
 
-  const moreIsCurrent =
-    pathname === "/account" || pathname.startsWith("/inventory")
+  const moreIsCurrent = moreLinks.some((link) => pathname.startsWith(link.to))
 
   return (
     <nav

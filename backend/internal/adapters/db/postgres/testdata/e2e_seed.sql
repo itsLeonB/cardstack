@@ -99,3 +99,25 @@ JOIN games g ON g.id = es.game_id
 JOIN rarities r ON r.game_id = g.id AND r.code = 'C'
 WHERE g.slug = 'e2e-test-game' AND es.code = 'TSU'
 ON CONFLICT (id) DO NOTHING;
+
+-- Personal Deck fixtures use the Pokémon catalog, not the generic browse fixture.
+INSERT INTO games (slug, name) VALUES ('pokemon-tcg', 'Pokémon TCG') ON CONFLICT (slug) DO NOTHING;
+INSERT INTO rarities (game_id, code, name)
+SELECT id, 'e2e-deck', 'E2E Deck Rarity' FROM games WHERE slug = 'pokemon-tcg'
+ON CONFLICT (game_id, code) DO NOTHING;
+INSERT INTO expansion_sets (game_id, code, name, locale_id, published, created_by, updated_by)
+SELECT g.id, 'E2E-DECK', 'E2E Deck Set', l.id, true, 'pokemon-asia', 'pokemon-asia'
+FROM games g JOIN locales l ON l.code = 'e2e' WHERE g.slug = 'pokemon-tcg'
+ON CONFLICT (game_id, code) DO NOTHING;
+INSERT INTO cards (id, expansion_set_id, local_id, name, category, rarity_id, created_by, updated_by)
+SELECT fixture.id::uuid, es.id, fixture.number, fixture.name, 'Pokémon', r.id, 'pokemon-asia', 'pokemon-asia'
+FROM (VALUES
+ ('00000000-0000-4000-8000-00000000e251', '001', 'E2E Dragapult ex'),
+ ('00000000-0000-4000-8000-00000000e252', '002', 'E2E Dusknoir'),
+ ('00000000-0000-4000-8000-00000000e253', '003', 'E2E Budew'),
+ ('00000000-0000-4000-8000-00000000e254', '004', 'E2E Dragapult ex')
+) AS fixture(id, number, name)
+JOIN expansion_sets es ON es.code = 'E2E-DECK'
+JOIN games g ON g.id = es.game_id AND g.slug = 'pokemon-tcg'
+JOIN rarities r ON r.game_id = g.id AND r.code = 'e2e-deck'
+ON CONFLICT (id) DO NOTHING;

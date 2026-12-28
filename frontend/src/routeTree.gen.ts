@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AuthRouteRouteImport } from './routes/auth/route'
 import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
+import { Route as AuthenticatedDecksRouteImport } from './routes/_authenticated/decks'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedTradesRouteImport } from './routes/_authenticated/trades'
 import { Route as AuthenticatedWishlistRouteImport } from './routes/_authenticated/wishlist'
@@ -22,6 +23,8 @@ import { Route as CatalogSearchRouteImport } from './routes/catalog/search'
 import { Route as TradesSlugRouteImport } from './routes/trades/$slug'
 import { Route as AuthenticatedCollectionsIndexRouteImport } from './routes/_authenticated/collections/index'
 import { Route as AuthenticatedCollectionsNewRouteImport } from './routes/_authenticated/collections/new'
+import { Route as AuthenticatedDecksIndexRouteImport } from './routes/_authenticated/decks/index'
+import { Route as AuthenticatedDecksNewRouteImport } from './routes/_authenticated/decks/new'
 import { Route as AuthenticatedTradeInboxesCollectionIdRouteImport } from './routes/_authenticated/trade-inboxes/$collectionId'
 import { Route as AuthLoginIndexRouteImport } from './routes/auth/login/index'
 import { Route as AuthLoginSplatRouteImport } from './routes/auth/login/$'
@@ -35,6 +38,7 @@ import { Route as TradesSlugAddItemRouteImport } from './routes/trades_.$slug.ad
 import { Route as AuthenticatedCollectionsCollectionIdIndexRouteImport } from './routes/_authenticated/collections/$collectionId/index'
 import { Route as AuthenticatedCollectionsCollectionIdEditRouteImport } from './routes/_authenticated/collections/$collectionId/edit'
 import { Route as AuthenticatedCollectionsCollectionIdScanRouteImport } from './routes/_authenticated/collections/$collectionId/scan'
+import { Route as AuthenticatedDecksDeckIdEditRouteImport } from './routes/_authenticated/decks/$deckId/edit'
 import { Route as SProfileSlugInventoryInventorySlugRouteImport } from './routes/s/$profileSlug/inventory/$inventorySlug'
 
 const IndexRoute = IndexRouteImport.update({
@@ -54,6 +58,11 @@ const AuthRouteRoute = AuthRouteRouteImport.update({
 const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedDecksRoute = AuthenticatedDecksRouteImport.update({
+  id: '/decks',
+  path: '/decks',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
@@ -103,6 +112,16 @@ const AuthenticatedCollectionsNewRoute =
     path: '/collections/new',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedDecksIndexRoute = AuthenticatedDecksIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedDecksRoute,
+} as any)
+const AuthenticatedDecksNewRoute = AuthenticatedDecksNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AuthenticatedDecksRoute,
+} as any)
 const AuthenticatedTradeInboxesCollectionIdRoute =
   AuthenticatedTradeInboxesCollectionIdRouteImport.update({
     id: '/trade-inboxes/$collectionId',
@@ -174,6 +193,12 @@ const AuthenticatedCollectionsCollectionIdScanRoute =
     path: '/collections/$collectionId/scan',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedDecksDeckIdEditRoute =
+  AuthenticatedDecksDeckIdEditRouteImport.update({
+    id: '/$deckId/edit',
+    path: '/$deckId/edit',
+    getParentRoute: () => AuthenticatedDecksRoute,
+  } as any)
 const SProfileSlugInventoryInventorySlugRoute =
   SProfileSlugInventoryInventorySlugRouteImport.update({
     id: '/s/$profileSlug/inventory/$inventorySlug',
@@ -185,6 +210,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteRouteWithChildren
   '/account': typeof AuthenticatedAccountRoute
+  '/decks': typeof AuthenticatedDecksRouteWithChildren
   '/inventory': typeof AuthenticatedInventoryRoute
   '/trades': typeof AuthenticatedTradesRoute
   '/wishlist': typeof AuthenticatedWishlistRoute
@@ -193,6 +219,7 @@ export interface FileRoutesByFullPath {
   '/auth/': typeof AuthIndexRoute
   '/catalog/': typeof CatalogIndexRoute
   '/collections/new': typeof AuthenticatedCollectionsNewRoute
+  '/decks/new': typeof AuthenticatedDecksNewRoute
   '/trade-inboxes/$collectionId': typeof AuthenticatedTradeInboxesCollectionIdRoute
   '/auth/login/$': typeof AuthLoginSplatRoute
   '/auth/register/$': typeof AuthRegisterSplatRoute
@@ -202,10 +229,12 @@ export interface FileRoutesByFullPath {
   '/s/$profileSlug/wishlist': typeof SProfileSlugWishlistRoute
   '/trades/$slug/add-item': typeof TradesSlugAddItemRoute
   '/collections/': typeof AuthenticatedCollectionsIndexRoute
+  '/decks/': typeof AuthenticatedDecksIndexRoute
   '/auth/login/': typeof AuthLoginIndexRoute
   '/auth/register/': typeof AuthRegisterIndexRoute
   '/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
+  '/decks/$deckId/edit': typeof AuthenticatedDecksDeckIdEditRoute
   '/s/$profileSlug/inventory/$inventorySlug': typeof SProfileSlugInventoryInventorySlugRoute
   '/collections/$collectionId/': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
@@ -220,6 +249,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthIndexRoute
   '/catalog': typeof CatalogIndexRoute
   '/collections/new': typeof AuthenticatedCollectionsNewRoute
+  '/decks/new': typeof AuthenticatedDecksNewRoute
   '/trade-inboxes/$collectionId': typeof AuthenticatedTradeInboxesCollectionIdRoute
   '/auth/login/$': typeof AuthLoginSplatRoute
   '/auth/register/$': typeof AuthRegisterSplatRoute
@@ -229,10 +259,12 @@ export interface FileRoutesByTo {
   '/s/$profileSlug/wishlist': typeof SProfileSlugWishlistRoute
   '/trades/$slug/add-item': typeof TradesSlugAddItemRoute
   '/collections': typeof AuthenticatedCollectionsIndexRoute
+  '/decks': typeof AuthenticatedDecksIndexRoute
   '/auth/login': typeof AuthLoginIndexRoute
   '/auth/register': typeof AuthRegisterIndexRoute
   '/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
+  '/decks/$deckId/edit': typeof AuthenticatedDecksDeckIdEditRoute
   '/s/$profileSlug/inventory/$inventorySlug': typeof SProfileSlugInventoryInventorySlugRoute
   '/collections/$collectionId': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
@@ -242,6 +274,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRouteRouteWithChildren
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/_authenticated/account': typeof AuthenticatedAccountRoute
+  '/_authenticated/decks': typeof AuthenticatedDecksRouteWithChildren
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/trades': typeof AuthenticatedTradesRoute
   '/_authenticated/wishlist': typeof AuthenticatedWishlistRoute
@@ -250,6 +283,7 @@ export interface FileRoutesById {
   '/auth/': typeof AuthIndexRoute
   '/catalog/': typeof CatalogIndexRoute
   '/_authenticated/collections/new': typeof AuthenticatedCollectionsNewRoute
+  '/_authenticated/decks/new': typeof AuthenticatedDecksNewRoute
   '/_authenticated/trade-inboxes/$collectionId': typeof AuthenticatedTradeInboxesCollectionIdRoute
   '/auth/login/$': typeof AuthLoginSplatRoute
   '/auth/register/$': typeof AuthRegisterSplatRoute
@@ -259,10 +293,12 @@ export interface FileRoutesById {
   '/s/$profileSlug/wishlist': typeof SProfileSlugWishlistRoute
   '/trades_/$slug/add-item': typeof TradesSlugAddItemRoute
   '/_authenticated/collections/': typeof AuthenticatedCollectionsIndexRoute
+  '/_authenticated/decks/': typeof AuthenticatedDecksIndexRoute
   '/auth/login/': typeof AuthLoginIndexRoute
   '/auth/register/': typeof AuthRegisterIndexRoute
   '/_authenticated/collections/$collectionId/edit': typeof AuthenticatedCollectionsCollectionIdEditRoute
   '/_authenticated/collections/$collectionId/scan': typeof AuthenticatedCollectionsCollectionIdScanRoute
+  '/_authenticated/decks/$deckId/edit': typeof AuthenticatedDecksDeckIdEditRoute
   '/s/$profileSlug/inventory/$inventorySlug': typeof SProfileSlugInventoryInventorySlugRoute
   '/_authenticated/collections/$collectionId/': typeof AuthenticatedCollectionsCollectionIdIndexRoute
 }
@@ -272,6 +308,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/account'
+    | '/decks'
     | '/inventory'
     | '/trades'
     | '/wishlist'
@@ -280,6 +317,7 @@ export interface FileRouteTypes {
     | '/auth/'
     | '/catalog/'
     | '/collections/new'
+    | '/decks/new'
     | '/trade-inboxes/$collectionId'
     | '/auth/login/$'
     | '/auth/register/$'
@@ -289,10 +327,12 @@ export interface FileRouteTypes {
     | '/s/$profileSlug/wishlist'
     | '/trades/$slug/add-item'
     | '/collections/'
+    | '/decks/'
     | '/auth/login/'
     | '/auth/register/'
     | '/collections/$collectionId/edit'
     | '/collections/$collectionId/scan'
+    | '/decks/$deckId/edit'
     | '/s/$profileSlug/inventory/$inventorySlug'
     | '/collections/$collectionId/'
   fileRoutesByTo: FileRoutesByTo
@@ -307,6 +347,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/catalog'
     | '/collections/new'
+    | '/decks/new'
     | '/trade-inboxes/$collectionId'
     | '/auth/login/$'
     | '/auth/register/$'
@@ -316,10 +357,12 @@ export interface FileRouteTypes {
     | '/s/$profileSlug/wishlist'
     | '/trades/$slug/add-item'
     | '/collections'
+    | '/decks'
     | '/auth/login'
     | '/auth/register'
     | '/collections/$collectionId/edit'
     | '/collections/$collectionId/scan'
+    | '/decks/$deckId/edit'
     | '/s/$profileSlug/inventory/$inventorySlug'
     | '/collections/$collectionId'
   id:
@@ -328,6 +371,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated'
     | '/_authenticated/account'
+    | '/_authenticated/decks'
     | '/_authenticated/inventory'
     | '/_authenticated/trades'
     | '/_authenticated/wishlist'
@@ -336,6 +380,7 @@ export interface FileRouteTypes {
     | '/auth/'
     | '/catalog/'
     | '/_authenticated/collections/new'
+    | '/_authenticated/decks/new'
     | '/_authenticated/trade-inboxes/$collectionId'
     | '/auth/login/$'
     | '/auth/register/$'
@@ -345,10 +390,12 @@ export interface FileRouteTypes {
     | '/s/$profileSlug/wishlist'
     | '/trades_/$slug/add-item'
     | '/_authenticated/collections/'
+    | '/_authenticated/decks/'
     | '/auth/login/'
     | '/auth/register/'
     | '/_authenticated/collections/$collectionId/edit'
     | '/_authenticated/collections/$collectionId/scan'
+    | '/_authenticated/decks/$deckId/edit'
     | '/s/$profileSlug/inventory/$inventorySlug'
     | '/_authenticated/collections/$collectionId/'
   fileRoutesById: FileRoutesById
@@ -396,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AuthenticatedAccountRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/decks': {
+      id: '/_authenticated/decks'
+      path: '/decks'
+      fullPath: '/decks'
+      preLoaderRoute: typeof AuthenticatedDecksRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/inventory': {
@@ -460,6 +514,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/collections/new'
       preLoaderRoute: typeof AuthenticatedCollectionsNewRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/decks/': {
+      id: '/_authenticated/decks/'
+      path: '/'
+      fullPath: '/decks/'
+      preLoaderRoute: typeof AuthenticatedDecksIndexRouteImport
+      parentRoute: typeof AuthenticatedDecksRoute
+    }
+    '/_authenticated/decks/new': {
+      id: '/_authenticated/decks/new'
+      path: '/new'
+      fullPath: '/decks/new'
+      preLoaderRoute: typeof AuthenticatedDecksNewRouteImport
+      parentRoute: typeof AuthenticatedDecksRoute
     }
     '/_authenticated/trade-inboxes/$collectionId': {
       id: '/_authenticated/trade-inboxes/$collectionId'
@@ -552,6 +620,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCollectionsCollectionIdScanRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/decks/$deckId/edit': {
+      id: '/_authenticated/decks/$deckId/edit'
+      path: '/$deckId/edit'
+      fullPath: '/decks/$deckId/edit'
+      preLoaderRoute: typeof AuthenticatedDecksDeckIdEditRouteImport
+      parentRoute: typeof AuthenticatedDecksRoute
+    }
     '/s/$profileSlug/inventory/$inventorySlug': {
       id: '/s/$profileSlug/inventory/$inventorySlug'
       path: '/s/$profileSlug/inventory/$inventorySlug'
@@ -582,8 +657,24 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
   AuthRouteRouteChildren,
 )
 
+interface AuthenticatedDecksRouteChildren {
+  AuthenticatedDecksNewRoute: typeof AuthenticatedDecksNewRoute
+  AuthenticatedDecksIndexRoute: typeof AuthenticatedDecksIndexRoute
+  AuthenticatedDecksDeckIdEditRoute: typeof AuthenticatedDecksDeckIdEditRoute
+}
+
+const AuthenticatedDecksRouteChildren: AuthenticatedDecksRouteChildren = {
+  AuthenticatedDecksNewRoute: AuthenticatedDecksNewRoute,
+  AuthenticatedDecksIndexRoute: AuthenticatedDecksIndexRoute,
+  AuthenticatedDecksDeckIdEditRoute: AuthenticatedDecksDeckIdEditRoute,
+}
+
+const AuthenticatedDecksRouteWithChildren =
+  AuthenticatedDecksRoute._addFileChildren(AuthenticatedDecksRouteChildren)
+
 interface AuthenticatedRouteChildren {
   AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
+  AuthenticatedDecksRoute: typeof AuthenticatedDecksRouteWithChildren
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedTradesRoute: typeof AuthenticatedTradesRoute
   AuthenticatedWishlistRoute: typeof AuthenticatedWishlistRoute
@@ -597,6 +688,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAccountRoute: AuthenticatedAccountRoute,
+  AuthenticatedDecksRoute: AuthenticatedDecksRouteWithChildren,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedTradesRoute: AuthenticatedTradesRoute,
   AuthenticatedWishlistRoute: AuthenticatedWishlistRoute,

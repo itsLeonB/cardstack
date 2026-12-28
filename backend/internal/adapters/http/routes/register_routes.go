@@ -45,6 +45,7 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	// get their own tighter buckets.
 	perUser := ratelimit.PerUser(api, limits, map[string]*ratelimit.Limiter{
 		handler.OpSearchCatalogCards:        limits.Search,
+		"search-deck-key-pokemon":           limits.Search,
 		handler.OpListCollectionEntries:     limits.Search,
 		handler.OpCountCollectionEntries:    limits.Search,
 		handler.OpListMasterInventory:       limits.Search,
@@ -61,6 +62,7 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	endpoint.RegisterAll(api, catalogHandler.Routes(), guestsAllowed, perUser, authpkg.AdminFlag(adminEmails))
 	endpoint.RegisterAll(api, profileHandler.Routes(), private, perUser)
 	endpoint.RegisterAll(api, collectionHandler.Routes(), private, perUser)
+	endpoint.RegisterAll(api, handler.NewDeckHandler(services.Deck).Routes(), private, perUser)
 	// A shared page is read by Guests too, so it is guest-allowed and limited per
 	// client address instead of per user (docs/adr/0025).
 	// Wishlist routes must be registered before Collection routes to avoid a path
@@ -83,6 +85,9 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	endpoint.RegisterAll(api, scanPhotoHandler.Routes(), private, perUser)
 	// No perUser: only the upload addresses count against the limit (docs/adr/0022).
 	endpoint.RegisterAll(api, scanFeedbackHandler.Routes(), private)
+	if err := markDeckNullable(api); err != nil {
+		return err
+	}
 	if err := markBinderNullable(api); err != nil {
 		return err
 	}
@@ -132,6 +137,19 @@ func markBinderNullable(api huma.API) error {
 		Description: binder.Description,
 	}
 
+	return nil
+}
+
+func markDeckNullable(api huma.API) error {
+	schema, ok := api.OpenAPI().Components.Schemas.Map()["DeckKeyPokemon"]
+	if !ok {
+		return ungerr.Unknown("Deck schema is not registered")
+	}
+	field, ok := schema.Properties["card"]
+	if !ok {
+		return ungerr.Unknown("Deck card schema is not registered")
+	}
+	schema.Properties["card"] = &huma.Schema{OneOf: []*huma.Schema{{Ref: field.Ref}, {Type: "null"}}, Description: field.Description}
 	return nil
 }
 

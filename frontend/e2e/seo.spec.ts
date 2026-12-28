@@ -107,7 +107,7 @@ test.describe("Titles and indexing", () => {
   test("robots.txt disallows the authenticated paths", async ({ request }) => {
     const body = await (await request.get("/robots.txt")).text()
 
-    for (const path of ["/collections", "/inventory", "/account"]) {
+    for (const path of ["/collections", "/decks", "/inventory", "/account"]) {
       expect(body).toContain(`Disallow: ${path}`)
     }
     expect(body).not.toContain("Disallow: /auth")
