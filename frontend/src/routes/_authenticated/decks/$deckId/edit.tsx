@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { DeckForm } from "@/components/decks/deck-form"
 import { Breadcrumbs } from "@/components/layout/breadcrumbs"
@@ -17,7 +18,13 @@ export const Route = createFileRoute("/_authenticated/decks/$deckId/edit")({
 function EditDeckPage() {
   const { deckId } = Route.useParams()
   const query = useDeck(deckId)
-  const deck = query.data?.status === 200 ? query.data.data.data : undefined
+  const [loadedId, setLoadedId] = useState<string | null>(null)
+  useEffect(() => {
+    if (query.isSuccess && query.isFetchedAfterMount) setLoadedId(deckId)
+  }, [deckId, query.isSuccess, query.isFetchedAfterMount])
+  const ready = loadedId === deckId
+  const deck =
+    ready && query.data?.status === 200 ? query.data.data.data : undefined
   const error = errorDetail(query.data, "Could not load this Deck.")
 
   return (
@@ -32,7 +39,7 @@ function EditDeckPage() {
         title="Edit Deck"
         description="Update the name or choose different Key Pokémon."
       />
-      {query.isPending && (
+      {(query.isPending || (!ready && query.isFetching)) && (
         <Skeleton className="h-64" aria-label="Loading Deck" />
       )}
       {(query.isError || error) && (

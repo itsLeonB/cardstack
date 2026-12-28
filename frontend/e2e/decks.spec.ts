@@ -62,5 +62,26 @@ test.describe("Personal Decks", { tag: SIGNED_IN_TAG }, () => {
     await expect(deck).not.toContainText("E2E Budew")
     await deck.getByRole("link", { name, exact: true }).click()
     await expect(page.getByLabel("Deck name (optional)")).toHaveValue(name)
+
+    const editUrl = page.url()
+    await page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "Decks", exact: true })
+      .click()
+    const secondTab = await page.context().newPage()
+    await secondTab.goto(editUrl)
+    const revisedName = `${name} revised`
+    await secondTab.getByLabel("Deck name (optional)").fill(revisedName)
+    await secondTab
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await expect(secondTab).toHaveURL(/\/decks$/)
+    await secondTab.close()
+    await page.getByRole("link", { name: "New Deck", exact: true }).click()
+    await page.getByRole("link", { name: "Cancel", exact: true }).click()
+    await page.getByRole("link", { name: revisedName, exact: true }).click()
+    await expect(page.getByLabel("Deck name (optional)")).toHaveValue(
+      revisedName
+    )
   })
 })
