@@ -106,7 +106,7 @@ func TestPlayedMatchCreateRejectsInvalidCreationKeys(t *testing.T) {
 		name string
 		key  any
 	}{
-		{"absent", nil}, {"null", nil}, {"empty", ""}, {"too long", strings.Repeat("x", 101)}, {"number", 1}, {"object", map[string]any{}},
+		{"absent", nil}, {"null", nil}, {"empty", ""}, {"NUL byte", "\x00"}, {"embedded NUL", "before\x00after"}, {"too long", strings.Repeat("x", 101)}, {"number", 1}, {"object", map[string]any{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := map[string]any{"deckId": deck.ID}

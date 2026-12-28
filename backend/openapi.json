@@ -2768,6 +2768,7 @@
             "description": "Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes.",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[^\\x00]+$",
             "type": "string"
           },
           "deckId": {

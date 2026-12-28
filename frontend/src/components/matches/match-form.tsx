@@ -184,7 +184,6 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         (response.status !== 200 && response.status !== 201) ||
         !("data" in response.data)
       ) {
-        setCreationUncertain(false)
         setError(
           savedBeforeFinish.current
             ? `Details saved, but Finish was not confirmed. ${errorDetail(response, "Reload this Match before trying again.") ?? "Reload this Match before trying again."}`

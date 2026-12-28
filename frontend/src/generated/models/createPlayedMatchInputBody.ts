@@ -12,6 +12,7 @@ export interface CreatePlayedMatchInputBody {
      * Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes.
      * @minLength 1
      * @maxLength 100
+     * @pattern ^[^\x00]+$
      */
   creationKey: string;
   deckId: string;

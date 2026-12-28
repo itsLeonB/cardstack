@@ -161,80 +161,96 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
   }
 )
 
-it("retries an unconfirmed first save with the same creation key", async () => {
-  const requests: Parameters<typeof createPlayedMatch>[0][] = []
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof fetch>(async (_url, init) => {
-      if (init?.method === "POST") {
-        requests.push(JSON.parse(String(init.body)))
-        if (requests.length === 1)
-          throw new TypeError("response lost after commit")
-        return Response.json(
-          { data: { id: "saved-match", version: 1 } },
-          { status: 201 }
-        )
-      }
-      return Response.json({
-        data: [
-          {
-            id: "deck-1",
-            displayName: "Dragapult ex",
-            nameOverride: "",
-            keyPokemon: [],
-          },
-        ],
-        meta: { page: 1, limit: 100, total: 1 },
+it.each([429, 503])(
+  "keeps an unconfirmed creation locked through a %s retry",
+  async (retryStatus) => {
+    const requests: Parameters<typeof createPlayedMatch>[0][] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_url, init) => {
+        if (init?.method === "POST") {
+          requests.push(JSON.parse(String(init.body)))
+          if (requests.length === 1)
+            throw new TypeError("response lost after commit")
+          if (requests.length === 2)
+            return Response.json(
+              { detail: "Try later" },
+              { status: retryStatus }
+            )
+          return Response.json(
+            { data: { id: "saved-match", version: 1 } },
+            { status: 201 }
+          )
+        }
+        return Response.json({
+          data: [
+            {
+              id: "deck-1",
+              displayName: "Dragapult ex",
+              nameOverride: "",
+              keyPokemon: [],
+            },
+          ],
+          meta: { page: 1, limit: 100, total: 1 },
+        })
       })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
     })
-  )
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  const root = createRootRoute({ component: Outlet })
-  const editor = createRoute({
-    getParentRoute: () => root,
-    path: "/matches/new",
-    component: () => <MatchForm />,
-  })
-  const saved = createRoute({
-    getParentRoute: () => root,
-    path: "/matches/$matchId",
-    component: () => <p>Saved Match</p>,
-  })
-  const list = createRoute({
-    getParentRoute: () => root,
-    path: "/matches",
-    component: () => <p>History</p>,
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([editor, saved, list]),
-    history: createMemoryHistory({ initialEntries: ["/matches/new"] }),
-  })
-  await router.load()
-  render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  )
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole("combobox", { name: "Your Deck" }))
-  await user.click(await screen.findByRole("option", { name: "Dragapult ex" }))
-  await user.type(
-    screen.getByLabelText("Notes (optional)"),
-    "Do not duplicate this game"
-  )
-  await user.click(screen.getByRole("button", { name: "Save Match" }))
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "Save was not confirmed"
-  )
-  const notes = screen.getByLabelText<HTMLTextAreaElement>("Notes (optional)")
-  expect(notes.closest("fieldset")?.disabled).toBe(true)
-  await user.click(screen.getByRole("button", { name: "Retry save" }))
-  await screen.findByText("Saved Match")
-  expect(requests).toHaveLength(2)
-  expect(requests[0].creationKey).toEqual(expect.any(String))
-  expect(String(requests[0].creationKey).length).toBeGreaterThan(0)
-  expect(requests[1]).toEqual(requests[0])
-  client.clear()
-})
+    const root = createRootRoute({ component: Outlet })
+    const editor = createRoute({
+      getParentRoute: () => root,
+      path: "/matches/new",
+      component: () => <MatchForm />,
+    })
+    const saved = createRoute({
+      getParentRoute: () => root,
+      path: "/matches/$matchId",
+      component: () => <p>Saved Match</p>,
+    })
+    const list = createRoute({
+      getParentRoute: () => root,
+      path: "/matches",
+      component: () => <p>History</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([editor, saved, list]),
+      history: createMemoryHistory({ initialEntries: ["/matches/new"] }),
+    })
+    await router.load()
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("combobox", { name: "Your Deck" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Dragapult ex" })
+    )
+    await user.type(
+      screen.getByLabelText("Notes (optional)"),
+      "Do not duplicate this game"
+    )
+    await user.click(screen.getByRole("button", { name: "Save Match" }))
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Save was not confirmed"
+    )
+    const notes = screen.getByLabelText<HTMLTextAreaElement>("Notes (optional)")
+    expect(notes.closest("fieldset")?.disabled).toBe(true)
+    await user.click(screen.getByRole("button", { name: "Retry save" }))
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Try later")
+    )
+    expect(notes.closest("fieldset")?.disabled).toBe(true)
+    await user.click(screen.getByRole("button", { name: "Retry save" }))
+    await screen.findByText("Saved Match")
+    expect(requests).toHaveLength(3)
+    expect(requests[0].creationKey).toEqual(expect.any(String))
+    expect(String(requests[0].creationKey).length).toBeGreaterThan(0)
+    expect(requests[1]).toEqual(requests[0])
+    expect(requests[2]).toEqual(requests[0])
+    client.clear()
+  }
+)

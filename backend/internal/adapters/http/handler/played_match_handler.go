@@ -33,7 +33,7 @@ func (b PlayedMatchBody) toRequest(lookup dto.PlayedMatchLookup) dto.PlayedMatch
 type createPlayedMatchInput struct {
 	Body struct {
 		PlayedMatchBody
-		CreationKey string `json:"creationKey" required:"true" minLength:"1" maxLength:"100" doc:"Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes."`
+		CreationKey string `json:"creationKey" required:"true" minLength:"1" maxLength:"100" pattern:"^[^\\x00]+$" doc:"Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes."`
 	}
 }
 type playedMatchIDInput struct {
