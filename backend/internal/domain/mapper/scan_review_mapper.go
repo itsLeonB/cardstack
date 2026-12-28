@@ -38,7 +38,7 @@ func ToReviewItem(host ImageHost, row entity.ScanFeedback) (dto.ReviewItem, erro
 		Kind:      row.Kind,
 		Source:    row.Source,
 		CreatedAt: row.CreatedAt,
-		Card:      ToBinderCardSummary(host, *row.Card),
+		Card:      ToEntityCardSummary(host, *row.Card),
 		Scores:    toReviewScores(row.ID, row.Detection),
 	}
 

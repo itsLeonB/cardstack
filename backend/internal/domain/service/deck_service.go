@@ -41,7 +41,7 @@ func (s *deckService) Update(ctx context.Context, req dto.DeckRequest) (dto.Deck
 }
 
 func (s *deckService) save(ctx context.Context, req dto.DeckRequest, update bool) (dto.DeckSummary, error) {
-	var saved entity.Deck
+	var summary dto.DeckSummary
 	err := s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
 		if req.ProfileID == uuid.Nil {
 			return ungerr.NotFoundError("deck not found")
@@ -79,17 +79,22 @@ func (s *deckService) save(ctx context.Context, req dto.DeckRequest, update bool
 		}
 		deck.NameOverride = strings.TrimSpace(req.NameOverride)
 		deck.KeyPokemonNames = names
+		var saved entity.Deck
 		if update {
 			saved, err = s.repo.Update(ctx, deck)
 		} else {
 			saved, err = s.repo.Insert(ctx, deck)
 		}
+		if err != nil {
+			return err
+		}
+		summary, err = s.summarize(ctx, saved)
 		return err
 	})
 	if err != nil {
 		return dto.DeckSummary{}, err
 	}
-	return s.summarize(ctx, saved)
+	return summary, nil
 }
 
 func (s *deckService) Get(ctx context.Context, req dto.DeckLookup) (dto.DeckSummary, error) {
@@ -108,7 +113,17 @@ func (s *deckService) List(ctx context.Context, req dto.DeckLookup) ([]dto.DeckS
 	if err != nil {
 		return nil, err
 	}
-	return ezutil.MapSliceWithError(decks, func(deck entity.Deck) (dto.DeckSummary, error) { return s.summarize(ctx, deck) })
+	names := make([]string, 0)
+	for _, deck := range decks {
+		names = append(names, deck.KeyPokemonNames...)
+	}
+	cards, err := s.repo.FindRepresentatives(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	return ezutil.MapSlice(decks, func(deck entity.Deck) dto.DeckSummary {
+		return mapper.ToDeckSummary(s.images, deck, cards)
+	}), nil
 }
 
 func (s *deckService) summarize(ctx context.Context, deck entity.Deck) (dto.DeckSummary, error) {
@@ -124,5 +139,5 @@ func (s *deckService) SearchPokemon(ctx context.Context, req dto.DeckPokemonSear
 	if err != nil {
 		return nil, dto.PaginationMeta{}, err
 	}
-	return ezutil.MapSlice(cards, func(card entity.Card) dto.CardSummary { return mapper.ToDeckCard(s.images, card) }), dto.PaginationMeta{Total: total, Page: req.Page, Limit: req.Limit}, nil
+	return ezutil.MapSlice(cards, func(card entity.Card) dto.CardSummary { return mapper.ToEntityCardSummary(s.images, card) }), dto.PaginationMeta{Total: total, Page: req.Page, Limit: req.Limit}, nil
 }

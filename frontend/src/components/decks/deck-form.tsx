@@ -52,14 +52,24 @@ export function DeckForm({ deck }: { deck?: DeckSummary }) {
     },
     onSuccess: (response) => {
       if (clerkAuth.currentSessionVersion() !== version) return
-      if (response.status !== 200 && response.status !== 201) {
+      if (
+        (response.status !== 200 && response.status !== 201) ||
+        !("data" in response.data)
+      ) {
         setError(
           errorDetail(response, "Could not save this Deck.") ??
             "Could not save this Deck."
         )
         return
       }
-      void queryClient.invalidateQueries({ queryKey: ["decks"] })
+      queryClient.setQueryData(["decks", version, response.data.data.id], {
+        ...response,
+        status: 200,
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ["decks", version],
+        exact: true,
+      })
       void navigate({ to: "/decks" })
     },
     onError: () => setError("Could not reach the backend. Try saving again."),
@@ -156,7 +166,7 @@ export function DeckForm({ deck }: { deck?: DeckSummary }) {
           </div>
         </fieldset>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm font-medium text-foreground">
             {error}
           </p>
         )}
@@ -213,7 +223,7 @@ export function DeckForm({ deck }: { deck?: DeckSummary }) {
                 type="button"
                 variant={isSelected ? "secondary" : "outline"}
                 aria-pressed={isSelected}
-                aria-label={`${isSelected ? "Deselect" : "Select"} ${card.name}`}
+                aria-label={`${isSelected ? "Selected" : "Select"} ${card.name}`}
                 disabled={mutation.isPending}
                 onClick={() => {
                   setSelected((current) =>

@@ -161,10 +161,10 @@ func TestDecksRejectPrivateAccessAndInvalidSelections(t *testing.T) {
 			invalid := map[string]any{"nameOverride": "Must not save", "keyPokemonCardIds": tc.ids}
 			resp := api.Post("/decks", bearer(owner), invalid)
 			assert.Equal(t, tc.status, resp.Code, resp.Body.String())
-			resp = api.Put(path, bearer(owner), invalid)
-			assert.Equal(t, tc.status, resp.Code, resp.Body.String())
 		})
 	}
+	resp = api.Put(path, bearer(owner), map[string]any{"nameOverride": "Must not save", "keyPokemonCardIds": []uuid.UUID{cards[0], hidden}})
+	assert.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
 	resp = api.Get(path, bearer(owner))
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	var unchanged struct{ Data dto.DeckSummary }

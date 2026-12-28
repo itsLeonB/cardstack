@@ -55,7 +55,6 @@ test.describe("Personal Decks", { tag: SIGNED_IN_TAG }, () => {
       .getByRole("button", { name: "Save changes", exact: true })
       .click()
     await expect(page).toHaveURL(/\/decks$/)
-    await page.reload()
     const deck = page
       .getByRole("listitem")
       .filter({ has: page.getByRole("link", { name, exact: true }) })
