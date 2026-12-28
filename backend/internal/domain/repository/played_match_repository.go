@@ -58,17 +58,30 @@ func (r *playedMatchRepository) FindPage(ctx context.Context, profileID uuid.UUI
 	if err != nil {
 		return nil, 0, err
 	}
-	query := db.Model(&entity.PlayedMatch{}).Where("profile_id = ?", profileID)
 	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, ungerr.Wrap(err, "counting played matches")
-	}
-	if pastLastPage(total, page, limit) {
-		return []entity.PlayedMatch{}, int(total), nil
-	}
-	var matches []entity.PlayedMatch
-	if err := query.Order("played_date DESC, id DESC").Offset((page - 1) * limit).Limit(limit).Find(&matches).Error; err != nil {
-		return nil, 0, ungerr.Wrap(err, "listing played matches")
+	matches := []entity.PlayedMatch{}
+	err = crud.NewTransactor(db).WithinTransaction(ctx, func(ctx context.Context) error {
+		tx, err := r.GetGormInstance(ctx)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").Error; err != nil {
+			return ungerr.Wrap(err, "starting played match read snapshot")
+		}
+		query := tx.Model(&entity.PlayedMatch{}).Where("profile_id = ?", profileID)
+		if err := query.Count(&total).Error; err != nil {
+			return ungerr.Wrap(err, "counting played matches")
+		}
+		if pastLastPage(total, page, limit) {
+			return nil
+		}
+		if err := query.Order("played_date DESC, id DESC").Offset((page - 1) * limit).Limit(limit).Find(&matches).Error; err != nil {
+			return ungerr.Wrap(err, "listing played matches")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
 	}
 	return matches, int(total), nil
 }

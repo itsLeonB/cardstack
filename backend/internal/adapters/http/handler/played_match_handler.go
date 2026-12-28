@@ -30,7 +30,12 @@ func (b PlayedMatchBody) toRequest(lookup dto.PlayedMatchLookup) dto.PlayedMatch
 	return dto.PlayedMatchRequest{PlayedMatchLookup: lookup, DeckID: b.DeckID, PlayedDate: b.PlayedDate, EventName: b.EventName, FirstPlayer: b.FirstPlayer, Notes: b.Notes, OpponentNameOverride: b.OpponentNameOverride, OpponentKeyPokemon: b.OpponentKeyPokemon}
 }
 
-type createPlayedMatchInput struct{ Body PlayedMatchBody }
+type createPlayedMatchInput struct {
+	Body struct {
+		PlayedMatchBody
+		CreationKey string `json:"creationKey" required:"true" minLength:"1" maxLength:"100" doc:"Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes."`
+	}
+}
 type playedMatchIDInput struct {
 	ID uuid.UUID `path:"id"`
 }
@@ -40,7 +45,7 @@ func (h *PlayedMatchHandler) create(ctx context.Context, in createPlayedMatchInp
 	if err != nil {
 		return dto.PlayedMatchSummary{}, err
 	}
-	return h.matches.Create(ctx, in.Body.toRequest(dto.PlayedMatchLookup{ProfileID: profileID}))
+	return h.matches.Create(ctx, dto.PlayedMatchCreateRequest{PlayedMatchRequest: in.Body.toRequest(dto.PlayedMatchLookup{ProfileID: profileID}), CreationKey: in.Body.CreationKey})
 }
 
 func (h *PlayedMatchHandler) get(ctx context.Context, in playedMatchIDInput) (dto.PlayedMatchSummary, error) {

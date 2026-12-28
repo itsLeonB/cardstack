@@ -84,7 +84,7 @@ func ProvideDeckService(ds *DataSources, images mapper.ImageHost) service.DeckSe
 }
 
 func ProvidePlayedMatchService(ds *DataSources) service.PlayedMatchService {
-	return service.NewPlayedMatchService(crud.NewTransactor(ds.Gorm), catalogrepository.NewPlayedMatchRepository(crud.NewRepository[entity.PlayedMatch](ds.Gorm)), catalogrepository.NewDeckRepository(crud.NewRepository[entity.Deck](ds.Gorm)))
+	return service.NewPlayedMatchService(crud.NewTransactor(ds.Gorm), catalogrepository.NewPlayedMatchRepository(crud.NewRepository[entity.PlayedMatch](ds.Gorm)), catalogrepository.NewDeckRepository(crud.NewRepository[entity.Deck](ds.Gorm)), crud.NewRepository[entity.UserProfile](ds.Gorm))
 }
 
 // ProvideCollectionService builds the collection service over ds's DB, for

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,137 @@ func TestPlayedMatchPersistsPrivateGame(t *testing.T) {
 	second := createPlayedMatch(t, api, owner, map[string]any{"deckId": deck.ID})
 	assert.NotEqual(t, saved.ID, second.ID)
 	assert.Equal(t, "in_progress", second.Status)
+}
+
+func TestPlayedMatchCreateRetriesReturnOriginal(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	name := "Historical Pokémon " + uuid.NewString()
+	cards := deckCards(t, api, "Budew", name)
+	deck := createPlayedMatchDeck(t, api, owner, cards[:1], "Saved build")
+	body := map[string]any{"creationKey": uuid.NewString(), "deckId": deck.ID, "notes": "Original notes", "opponentKeyPokemon": []string{name}}
+	saved := createPlayedMatch(t, api, owner, body)
+	assert.Equal(t, saved, createPlayedMatch(t, api, owner, body))
+	resp := api.Put("/decks/"+deck.ID.String(), bearer(owner), map[string]any{"keyPokemonCardIds": cards[:1], "nameOverride": "Later build"})
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", cards[1]).Update("published", false).Error)
+	assert.Equal(t, saved, createPlayedMatch(t, api, owner, body))
+	body["deckId"] = uuid.New()
+	body["notes"] = "Replay must not overwrite"
+	assert.Equal(t, saved, createPlayedMatch(t, api, owner, body))
+	assert.Equal(t, saved, getPlayedMatch(t, api, owner, saved.ID))
+	resp = api.Get("/matches", bearer(owner))
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	var list struct {
+		Data []dto.PlayedMatchSummary
+		Meta dto.PaginationMeta
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+	assert.Equal(t, []dto.PlayedMatchSummary{saved}, list.Data)
+	assert.Equal(t, 1, list.Meta.Total)
+}
+
+func TestPlayedMatchCreationKeysStayPrivateToOwner(t *testing.T) {
+	api := newTestAPI(t)
+	owner, other := api.newUserToken(t), api.newUserToken(t)
+	cards := deckCards(t, api, "Budew")
+	deck := createPlayedMatchDeck(t, api, owner, cards, "Owner build")
+	otherDeck := createPlayedMatchDeck(t, api, other, cards, "Other build")
+	key := uuid.NewString()
+	saved := createPlayedMatch(t, api, owner, map[string]any{"creationKey": key, "deckId": deck.ID, "notes": "Owner private notes"})
+	otherSaved := createPlayedMatch(t, api, other, map[string]any{"creationKey": key, "deckId": otherDeck.ID, "notes": "Other private notes"})
+	assert.NotEqual(t, saved.ID, otherSaved.ID)
+	assert.Equal(t, "Other private notes", otherSaved.Notes)
+	assert.Equal(t, otherDeck.ID, otherSaved.Deck.ID)
+	for _, tc := range []struct {
+		name, token  string
+		own, foreign dto.PlayedMatchSummary
+	}{
+		{"owner", owner, saved, otherSaved},
+		{"other", other, otherSaved, saved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.own, getPlayedMatch(t, api, tc.token, tc.own.ID))
+			resp := api.Get("/matches/"+tc.foreign.ID.String(), bearer(tc.token))
+			assert.Equal(t, http.StatusNotFound, resp.Code, resp.Body.String())
+			assert.NotContains(t, resp.Body.String(), tc.foreign.Notes)
+			resp = api.Get("/matches", bearer(tc.token))
+			require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+			var list struct{ Data []dto.PlayedMatchSummary }
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+			assert.Equal(t, []dto.PlayedMatchSummary{tc.own}, list.Data)
+		})
+	}
+}
+
+func TestPlayedMatchCreateRejectsInvalidCreationKeys(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	cards := deckCards(t, api, "Budew")
+	deck := createPlayedMatchDeck(t, api, owner, cards, "")
+	for _, tc := range []struct {
+		name string
+		key  any
+	}{
+		{"absent", nil}, {"null", nil}, {"empty", ""}, {"too long", strings.Repeat("x", 101)}, {"number", 1}, {"object", map[string]any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{"deckId": deck.ID}
+			if tc.name != "absent" {
+				body["creationKey"] = tc.key
+			}
+			resp := api.Post("/matches", bearer(owner), body)
+			assert.Equal(t, http.StatusUnprocessableEntity, resp.Code, resp.Body.String())
+		})
+	}
+	resp := api.Get("/matches", bearer(owner))
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	var list struct {
+		Data []dto.PlayedMatchSummary
+		Meta dto.PaginationMeta
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+	assert.Empty(t, list.Data)
+	assert.Zero(t, list.Meta.Total)
+	createPlayedMatch(t, api, owner, map[string]any{"creationKey": strings.Repeat("x", 100), "deckId": deck.ID})
+}
+
+func TestPlayedMatchConcurrentCreateRetriesSaveOneMatch(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	cards := deckCards(t, api, "Budew")
+	deck := createPlayedMatchDeck(t, api, owner, cards, "")
+	body := map[string]any{"creationKey": uuid.NewString(), "deckId": deck.ID, "notes": "Retried submission"}
+	const requests = 8
+	start := make(chan struct{})
+	responses := make(chan *httptest.ResponseRecorder, requests)
+	for range requests {
+		go func() {
+			<-start
+			responses <- api.Post("/matches", bearer(owner), body)
+		}()
+	}
+	close(start)
+	var saved dto.PlayedMatchSummary
+	for range requests {
+		resp := <-responses
+		require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
+		var got struct{ Data dto.PlayedMatchSummary }
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &got))
+		if saved.ID == uuid.Nil {
+			saved = got.Data
+		}
+		assert.Equal(t, saved, got.Data)
+	}
+	resp := api.Get("/matches", bearer(owner))
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	var list struct {
+		Data []dto.PlayedMatchSummary
+		Meta dto.PaginationMeta
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+	assert.Equal(t, []dto.PlayedMatchSummary{saved}, list.Data)
+	assert.Equal(t, 1, list.Meta.Total)
 }
 
 func TestPlayedMatchEditsPreserveOrReplaceDeckSnapshot(t *testing.T) {
@@ -106,7 +238,7 @@ func TestPlayedMatchRejectsStaleSaveAndFinish(t *testing.T) {
 		api.Post(path+"/finish", bearer(owner), map[string]any{"version": 1, "result": "win", "notes": "Stale finish notes"}),
 	} {
 		assert.Equal(t, http.StatusConflict, resp.Code, resp.Body.String())
-		assert.Contains(t, resp.Body.String(), "This Match changed in another tab. Reload it before saving.")
+		assert.Contains(t, resp.Body.String(), "this match changed in another tab; reload it before saving")
 	}
 	assert.Equal(t, saved, getPlayedMatch(t, api, owner, m.ID))
 	resp = api.Put(path, bearer(owner), map[string]any{"version": 2, "deckId": otherDeck.ID, "notes": "Fresh notes"})
@@ -149,7 +281,7 @@ func TestPlayedMatchKeepsSavedOpponentNamesAfterUnpublishing(t *testing.T) {
 	removed := getPlayedMatch(t, api, owner, remove.ID)
 	assert.Empty(t, removed.OpponentKeyPokemon)
 	for _, resp := range []*httptest.ResponseRecorder{
-		api.Post("/matches", bearer(owner), map[string]any{"deckId": deck.ID, "opponentKeyPokemon": []string{name}}),
+		api.Post("/matches", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "deckId": deck.ID, "opponentKeyPokemon": []string{name}}),
 		api.Put("/matches/"+remove.ID.String(), bearer(owner), map[string]any{"version": removed.Version, "deckId": deck.ID, "opponentKeyPokemon": []string{name}}),
 		api.Put("/matches/"+otherMatch.ID.String(), bearer(other), map[string]any{"version": otherMatch.Version, "deckId": otherDeck.ID, "opponentKeyPokemon": []string{name}}),
 	} {
@@ -170,6 +302,9 @@ func createPlayedMatchDeck(t *testing.T, api testAPI, owner string, cards []uuid
 
 func createPlayedMatch(t *testing.T, api testAPI, owner string, body map[string]any) dto.PlayedMatchSummary {
 	t.Helper()
+	if _, ok := body["creationKey"]; !ok {
+		body["creationKey"] = uuid.NewString()
+	}
 	resp := api.Post("/matches", bearer(owner), body)
 	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
 	var saved struct{ Data dto.PlayedMatchSummary }
@@ -216,9 +351,9 @@ func TestPlayedMatchesRejectPrivateAccessAndInvalidSelections(t *testing.T) {
 		}
 	}
 	assert.Equal(t, http.StatusUnauthorized, api.Get("/matches").Code)
-	assert.Equal(t, http.StatusUnauthorized, api.Post("/matches", map[string]any{"deckId": deck.ID}).Code)
+	assert.Equal(t, http.StatusUnauthorized, api.Post("/matches", map[string]any{"creationKey": uuid.NewString(), "deckId": deck.ID}).Code)
 	for _, deckID := range []uuid.UUID{otherDeck.ID, uuid.New(), uuid.Nil} {
-		resp := api.Post("/matches", bearer(owner), map[string]any{"deckId": deckID})
+		resp := api.Post("/matches", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "deckId": deckID})
 		assert.Equal(t, http.StatusNotFound, resp.Code, resp.Body.String())
 		resp = api.Put(path, bearer(owner), map[string]any{"version": m.Version, "deckId": deckID})
 		assert.Equal(t, http.StatusNotFound, resp.Code, resp.Body.String())
@@ -233,9 +368,10 @@ func TestPlayedMatchesRejectPrivateAccessAndInvalidSelections(t *testing.T) {
 	require.NoError(t, api.db.WithContext(t.Context()).Model(&entity.ExpansionSet{}).Where("id IN (SELECT expansion_set_id FROM cards WHERE id = ?)", cards[4]).Update("game_id", otherGame.ID).Error)
 	for _, names := range [][]string{{"Not a catalog Pokémon"}, {""}, {"Private mon"}, {"Trainer mon"}, {"Wrong game mon"}, {"Dragapult EX"}} {
 		for _, update := range []bool{false, true} {
-			body := map[string]any{"deckId": deck.ID, "opponentKeyPokemon": names}
+			body := map[string]any{"creationKey": uuid.NewString(), "deckId": deck.ID, "opponentKeyPokemon": names}
 			var resp *httptest.ResponseRecorder
 			if update {
+				delete(body, "creationKey")
 				body["version"] = m.Version
 				resp = api.Put(path, bearer(owner), body)
 			} else {
@@ -250,6 +386,7 @@ func TestPlayedMatchesRejectPrivateAccessAndInvalidSelections(t *testing.T) {
 		{"deckId": deck.ID, "playedDate": "tomorrow"},
 		{},
 	} {
+		body["creationKey"] = uuid.NewString()
 		resp := api.Post("/matches", bearer(owner), body)
 		assert.Equal(t, http.StatusUnprocessableEntity, resp.Code, resp.Body.String())
 	}

@@ -5,6 +5,8 @@ CREATE TABLE played_matches (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     profile_id UUID NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE,
+    creation_key TEXT NOT NULL CHECK (length(creation_key) BETWEEN 1 AND 100),
+    UNIQUE (profile_id, creation_key),
     played_date DATE NOT NULL DEFAULT CURRENT_DATE,
     event_name TEXT NOT NULL DEFAULT '',
     first_player TEXT NOT NULL DEFAULT 'unknown' CHECK (first_player IN ('owner', 'opponent', 'unknown')),

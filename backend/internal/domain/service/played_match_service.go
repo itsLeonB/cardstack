@@ -15,41 +15,59 @@ import (
 	"github.com/itsLeonB/ungerr"
 )
 
-const stalePlayedMatchMessage = "This Match changed in another tab. Reload it before saving."
+const stalePlayedMatchMessage = "this match changed in another tab; reload it before saving"
 
 type PlayedMatchService interface {
 	List(context.Context, dto.PlayedMatchListRequest) ([]dto.PlayedMatchSummary, dto.PaginationMeta, error)
 	Finish(context.Context, dto.PlayedMatchFinishRequest) (dto.PlayedMatchSummary, error)
 	Update(context.Context, dto.PlayedMatchRequest) (dto.PlayedMatchSummary, error)
-	Create(context.Context, dto.PlayedMatchRequest) (dto.PlayedMatchSummary, error)
+	Create(context.Context, dto.PlayedMatchCreateRequest) (dto.PlayedMatchSummary, error)
 	Get(context.Context, dto.PlayedMatchLookup) (dto.PlayedMatchSummary, error)
 }
 
 type playedMatchService struct {
-	tx    crud.Transactor
-	repo  repository.PlayedMatchRepository
-	decks repository.DeckRepository
+	tx       crud.Transactor
+	repo     repository.PlayedMatchRepository
+	decks    repository.DeckRepository
+	profiles crud.Repository[entity.UserProfile]
 }
 
-func NewPlayedMatchService(tx crud.Transactor, repo repository.PlayedMatchRepository, decks repository.DeckRepository) PlayedMatchService {
-	return &playedMatchService{tx: tx, repo: repo, decks: decks}
+func NewPlayedMatchService(tx crud.Transactor, repo repository.PlayedMatchRepository, decks repository.DeckRepository, profiles crud.Repository[entity.UserProfile]) PlayedMatchService {
+	return &playedMatchService{tx: tx, repo: repo, decks: decks, profiles: profiles}
 }
 
-func (s *playedMatchService) Create(ctx context.Context, req dto.PlayedMatchRequest) (dto.PlayedMatchSummary, error) {
+func (s *playedMatchService) Create(ctx context.Context, req dto.PlayedMatchCreateRequest) (dto.PlayedMatchSummary, error) {
 	return s.save(ctx, req, false)
 }
 
 func (s *playedMatchService) Update(ctx context.Context, req dto.PlayedMatchRequest) (dto.PlayedMatchSummary, error) {
-	return s.save(ctx, req, true)
+	return s.save(ctx, dto.PlayedMatchCreateRequest{PlayedMatchRequest: req}, true)
 }
 
-func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchRequest, update bool) (dto.PlayedMatchSummary, error) {
+func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchCreateRequest, update bool) (dto.PlayedMatchSummary, error) {
 	var saved entity.PlayedMatch
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		if req.ProfileID == uuid.Nil {
 			return ungerr.NotFoundError("match not found")
 		}
-		m := entity.PlayedMatch{ProfileID: req.ProfileID, Version: 1}
+		m := entity.PlayedMatch{ProfileID: req.ProfileID, CreationKey: req.CreationKey, Version: 1}
+		if !update {
+			if req.CreationKey == "" {
+				return ungerr.BadRequestError("creationKey is required")
+			}
+			// Lock the owner before lookup so concurrent retries cannot both insert.
+			profile, err := s.profiles.FindFirst(ctx, crud.Specification[entity.UserProfile]{Model: entity.UserProfile{BaseEntity: crud.BaseEntity{ID: req.ProfileID}}, ForUpdate: true})
+			if err != nil {
+				return err
+			}
+			if profile.IsZero() {
+				return ungerr.NotFoundError("match not found")
+			}
+			saved, err = s.repo.FindFirst(ctx, crud.Specification[entity.PlayedMatch]{Model: entity.PlayedMatch{ProfileID: req.ProfileID, CreationKey: req.CreationKey}})
+			if err != nil || !saved.IsZero() {
+				return err
+			}
+		}
 		if update {
 			var err error
 			m, err = s.repo.GetOwnedMatch(ctx, req.ProfileID, req.ID, true)

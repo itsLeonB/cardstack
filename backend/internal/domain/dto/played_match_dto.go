@@ -33,6 +33,11 @@ type PlayedMatchRequest struct {
 	OpponentKeyPokemon                                              []string
 }
 
+type PlayedMatchCreateRequest struct {
+	PlayedMatchRequest
+	CreationKey string
+}
+
 type PlayedMatchListRequest struct {
 	ProfileID   uuid.UUID
 	Page, Limit int

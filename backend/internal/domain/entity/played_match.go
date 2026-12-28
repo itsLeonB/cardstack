@@ -12,6 +12,7 @@ type PlayedMatch struct {
 	crud.BaseEntity
 	Version              int
 	ProfileID            uuid.UUID
+	CreationKey          string
 	PlayedDate           time.Time `gorm:"type:date"`
 	EventName            string
 	FirstPlayer          string
