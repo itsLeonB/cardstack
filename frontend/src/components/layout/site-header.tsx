@@ -67,6 +67,7 @@ const mobileIcons = {
   "/auth/register": <RiUserAddLine aria-hidden="true" className="size-5" />,
   "/inventory": <RiStackLine aria-hidden="true" className="size-5" />,
   "/decks": <RiStackLine aria-hidden="true" className="size-5" />,
+  "/matches": <RiExchangeLine aria-hidden="true" className="size-5" />,
   "/account": <RiUserLine aria-hidden="true" className="size-5" />,
 } satisfies Record<NavLink["to"], ReactNode>
 

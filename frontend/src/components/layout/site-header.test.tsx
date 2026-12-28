@@ -136,6 +136,7 @@ describe("SiteHeader", () => {
       "Wishlist",
       "Trades",
       "Decks",
+      "Matches",
       "Master Inventory",
     ])
     expect(

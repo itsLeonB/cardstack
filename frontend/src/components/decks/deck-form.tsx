@@ -1,9 +1,8 @@
 import { useRef, useState } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { useDebouncer } from "@tanstack/react-pacer"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { RiCheckLine, RiCloseLine } from "@remixicon/react"
-import { InfiniteCardResults } from "@/components/catalog/infinite-card-results"
+import { RiCloseLine } from "@remixicon/react"
+import { KeyPokemonSearch } from "@/components/decks/key-pokemon-search"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Field,
@@ -15,23 +14,17 @@ import { Input } from "@/components/ui/input"
 import { createDeck, updateDeck } from "@/generated/endpoints/decks/decks"
 import type { DeckKeyPokemon, DeckSummary } from "@/generated/models"
 import { errorDetail } from "@/lib/collections"
-import { useDeckSessionVersion, useKeyPokemon } from "@/lib/decks"
+import { useDeckSessionVersion } from "@/lib/decks"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { readInSession } from "@/lib/session"
-import { useInfiniteCardResultsProps } from "@/lib/infinite-catalog-cards"
 
 export function DeckForm({ deck }: { deck?: DeckSummary }) {
   const [selected, setSelected] = useState<DeckKeyPokemon[]>(
     deck?.keyPokemon ?? []
   )
   const [nameOverride, setNameOverride] = useState(deck?.nameOverride ?? "")
-  const [searchText, setSearchText] = useState("")
-  const [search, setSearch] = useState("")
   const [error, setError] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const debouncer = useDebouncer(setSearch, { wait: 250 })
-  const query = useKeyPokemon(search)
-  const results = useInfiniteCardResultsProps(query)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const defaultName = selected.map((pokemon) => pokemon.name).join(" / ")
@@ -190,67 +183,19 @@ export function DeckForm({ deck }: { deck?: DeckSummary }) {
         <h2 id="pokemon-search-heading" className="text-lg font-medium">
           Choose Key Pokémon
         </h2>
-        <search>
-          <Field>
-            <FieldLabel htmlFor="pokemon-search">Search Key Pokémon</FieldLabel>
-            <Input
-              ref={searchRef}
-              id="pokemon-search"
-              name="search"
-              type="search"
-              value={searchText}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="Search a printed Pokémon name"
-              onChange={(event) => {
-                setSearchText(event.target.value)
-                debouncer.maybeExecute(event.target.value)
-              }}
-            />
-          </Field>
-        </search>
-        <InfiniteCardResults
-          {...results}
-          emptyMessage="No Pokémon found. Try another name."
-          renderControl={(card) => {
-            const isSelected = selected.some(
-              (pokemon) => pokemon.name === card.name
+        <KeyPokemonSearch
+          inputRef={searchRef}
+          selectedNames={selected.map((pokemon) => pokemon.name)}
+          disabled={mutation.isPending}
+          onToggle={(card) => {
+            setSelected((current) =>
+              current.some((pokemon) => pokemon.name === card.name)
+                ? current.filter((pokemon) => pokemon.name !== card.name)
+                : [...current, { name: card.name, card }]
             )
-            return (
-              <Button
-                type="button"
-                variant={isSelected ? "secondary" : "outline"}
-                aria-pressed={isSelected}
-                aria-label={`${isSelected ? "Selected" : "Select"} ${card.name}`}
-                disabled={mutation.isPending}
-                onClick={() => {
-                  setSelected((current) =>
-                    isSelected
-                      ? current.filter((pokemon) => pokemon.name !== card.name)
-                      : [...current, { name: card.name, card }]
-                  )
-                  setError(null)
-                }}
-              >
-                {isSelected && (
-                  <RiCheckLine data-icon="inline-start" aria-hidden="true" />
-                )}
-                {isSelected ? "Selected" : "Select"}
-              </Button>
-            )
+            setError(null)
           }}
         />
-        {query.isError && (
-          <Button
-            type="button"
-            variant="outline"
-            className="self-start"
-            onClick={() => void query.refetch()}
-          >
-            Retry search
-          </Button>
-        )}
       </section>
     </div>
   )

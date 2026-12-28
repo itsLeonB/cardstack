@@ -1,0 +1,141 @@
+import { randomUUID } from "node:crypto"
+import { test, expect } from "playwright/test"
+import {
+  SIGNED_IN_TAG,
+  signInAsTestUser,
+  useSignedInSuite,
+} from "./support/clerk-auth"
+
+test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
+  useSignedInSuite()
+
+  test("records, reloads, resumes and explicitly finishes a private Match", async ({
+    page,
+  }) => {
+    await signInAsTestUser(page)
+    const deckName = `Match Deck ${randomUUID()}`
+    await page.goto("/decks/new")
+    await page
+      .getByRole("searchbox", { name: "Search Key Pokémon" })
+      .fill("E2E Dragapult ex")
+    await page
+      .getByRole("button", { name: "Select E2E Dragapult ex", exact: true })
+      .click()
+    await page.getByLabel("Deck name (optional)").fill(deckName)
+    await page.getByRole("button", { name: "Create Deck", exact: true }).click()
+    await expect(page).toHaveURL(/\/decks$/)
+
+    await page.goto("/matches")
+    await page.getByRole("link", { name: "New Match", exact: true }).click()
+    await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
+    await page.getByRole("option", { name: deckName, exact: true }).click()
+    await page.getByLabel("Played date").fill("2026-12-28")
+    await page.getByLabel("Event name (optional)").fill("Sunday League")
+    await page
+      .getByLabel("Notes (optional)")
+      .fill("Saved before entering opponent details.")
+    await page.getByRole("button", { name: "Save Match", exact: true }).click()
+    await expect(page).toHaveURL(/\/matches\/[0-9a-f-]+$/)
+    const matchUrl = page.url()
+    await expect(
+      page.getByRole("region", { name: "Match history" }).getByRole("link", {
+        name: new RegExp(`${deckName}.*Unknown Key Pokémon`),
+      })
+    ).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Saved before entering opponent details."
+    )
+    await expect(
+      page.getByText("In Progress", { exact: true }).last()
+    ).toBeVisible()
+
+    let failSave = true
+    await page.route("**/matches/*", async (route) => {
+      if (route.request().method() === "PUT" && failSave) {
+        failSave = false
+        await route.fulfill({
+          status: 503,
+          json: { detail: "Could not save this Match." },
+        })
+      } else {
+        await route.continue()
+      }
+    })
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await expect(page.getByRole("alert")).toContainText(
+      "Could not save this Match"
+    )
+    await expect(
+      page.getByRole("combobox", { name: "Result", exact: true })
+    ).toHaveAttribute("aria-invalid", "false")
+
+    await page.getByText("Choose opponent Key Pokémon", { exact: true }).click()
+    await page
+      .getByRole("searchbox", { name: "Search opponent Key Pokémon" })
+      .fill("E2E Dusknoir")
+    await page
+      .getByRole("button", { name: "Select E2E Dusknoir", exact: true })
+      .click()
+    await page
+      .getByLabel("Opponent Deck name (optional)")
+      .fill("Dusknoir build")
+    await page.getByRole("combobox", { name: "Who went first" }).click()
+    await page.getByRole("option", { name: "Opponent", exact: true }).click()
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await expect(
+      page.getByRole("status").filter({ hasText: "Match saved" })
+    ).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel("Opponent Deck name (optional)")).toHaveValue(
+      "Dusknoir build"
+    )
+    await expect(
+      page.getByRole("combobox", { name: "Who went first" })
+    ).toContainText("Opponent")
+
+    await page
+      .getByRole("button", { name: "Finish Match", exact: true })
+      .click()
+    await expect(page.getByRole("alert")).toContainText(
+      "Choose Win, Loss or Double Loss"
+    )
+    await expect(
+      page.getByRole("combobox", { name: "Result", exact: true })
+    ).toBeFocused()
+    await page.getByRole("combobox", { name: "Result", exact: true }).click()
+    await expect(
+      page.getByRole("option", { name: "Draw", exact: true })
+    ).toHaveCount(0)
+    await page.getByRole("option", { name: "Double Loss", exact: true }).click()
+    await page.getByLabel("Notes (optional)").fill("")
+    await page
+      .getByRole("button", { name: "Finish Match", exact: true })
+      .click()
+    await expect(
+      page.getByRole("heading", { name: "Double Loss", exact: true })
+    ).toBeVisible()
+    await page.reload()
+    await expect(
+      page.getByRole("heading", { name: "Double Loss", exact: true })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Save changes", exact: true })
+    ).toHaveCount(0)
+    await expect(
+      page.getByText("Dusknoir build", { exact: true }).last()
+    ).toBeVisible()
+    await expect(
+      page.getByText("E2E Dusknoir", { exact: true }).last()
+    ).toBeVisible()
+    await page.goto("/matches")
+    await page
+      .getByRole("link", { name: new RegExp(`${deckName}.*Dusknoir build`) })
+      .click()
+    await expect(page).toHaveURL(matchUrl)
+  })
+})
