@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Approved spec:** [CARD-24](https://app.plane.so/leonb/projects/4ffee105-1bc8-4425-a040-ff65689c1d9a/issues/513725dc-6b73-4854-9736-f3439e90c8ba). This local ticket remains as revised history; track new work in Plane.
+
 - [ ] Archive a personal Deck and persist its archived state. Exclude it from choices for a new match without removing its existing In Progress or Finished matches or their saved Deck details.
 - [ ] Restore an archived Deck and make it available for new matches again, without changing its identity or existing match references.
 - [ ] Permanently delete only a Deck with no match records, whether the Deck is active or archived. Reject deletion of a Deck referenced by any In Progress or Finished match; archiving is the available alternative.

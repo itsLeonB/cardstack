@@ -103,11 +103,12 @@ A Pokémon chosen from the catalog to describe a Deck's identity, shared by Card
 _Avoid_: calling each Key Pokémon an archetype or treating it as one specific printed Card.
 
 **Match**:
-A contest between the user and an opponent, played with their chosen Decks as best-of-one or best-of-three.
+One played game between the user and an opponent using their chosen Decks, with a finished result of Win, Loss or Double Loss.
+_Avoid_: using Match for a multi-game contest, or Game alone for the record because Game names the trading card game.
 
-**Match Game**:
-One individual game within a Match.
-_Avoid_: Game alone in domain documents — Game already names the trading card game, such as Pokémon TCG.
+**Double Loss**:
+A Match result in which both players lose.
+_Avoid_: Draw or ordinary Loss, which do not express that both players lost.
 
 **Move**:
 Taking the chosen Cards out of one Collection and into another as whole Inventory Entries, every copy of each. A Card the destination already holds adds its quantity to the existing entry. A binder can be the source, which empties the Slots holding those Cards, but never the destination, since a Move chooses no Slot. A Move that would pass the destination's maximum card-count limit is refused whole, and nothing moves.
