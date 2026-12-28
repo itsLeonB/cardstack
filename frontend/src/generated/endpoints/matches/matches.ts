@@ -25,12 +25,12 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CreatePlayedMatchInputBody,
   EnvelopePlayedMatchSummary,
   EnvelopeWithMetaListPlayedMatchSummaryPaginationMeta,
   ErrorModel,
   FinishPlayedMatchInputBody,
   ListPlayedMatchesParams,
-  PlayedMatchBody,
   UpdatePlayedMatchInputBody
 } from '../../models';
 
@@ -229,7 +229,7 @@ export const getCreatePlayedMatchUrl = () => {
 /**
  * @summary Create a private played Match
  */
-export const createPlayedMatch = async (playedMatchBody: PlayedMatchBody, options?: Parameters<typeof customFetch>[1]): Promise<createPlayedMatchResponse> => {
+export const createPlayedMatch = async (createPlayedMatchInputBody: CreatePlayedMatchInputBody, options?: Parameters<typeof customFetch>[1]): Promise<createPlayedMatchResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -250,7 +250,7 @@ return customFetch<createPlayedMatchResponse>(getCreatePlayedMatchUrl(),
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(playedMatchBody)
+    body: JSON.stringify(createPlayedMatchInputBody)
   }
 );}
 
@@ -288,9 +288,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CreatePlayedMatchMutationResult = NonNullable<Awaited<ReturnType<typeof createPlayedMatch>>>
-    export type CreatePlayedMatchMutationBody = PlayedMatchBody
+    export type CreatePlayedMatchMutationBody = CreatePlayedMatchInputBody
     export type CreatePlayedMatchMutationError = ErrorModel
-    export type CreatePlayedMatchMutationVariables = {data: PlayedMatchBody}
+    export type CreatePlayedMatchMutationVariables = {data: CreatePlayedMatchInputBody}
 
     /**
  * @summary Create a private played Match

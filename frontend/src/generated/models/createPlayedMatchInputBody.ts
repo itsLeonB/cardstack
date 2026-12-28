@@ -5,13 +5,19 @@
  * A handler that returns a deadline error before the response starts receives a redacted 503 Service Unavailable response. Deadlines are cooperative: late success stays successful, and a disconnect or socket timeout can prevent delivery.
  * OpenAPI spec version: 1.0
  */
-import type { PlayedMatchBodyFirstPlayer } from './playedMatchBodyFirstPlayer.ts';
+import type { CreatePlayedMatchInputBodyFirstPlayer } from './createPlayedMatchInputBodyFirstPlayer.ts';
 
-export interface PlayedMatchBody {
+export interface CreatePlayedMatchInputBody {
+  /**
+     * Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes.
+     * @minLength 1
+     * @maxLength 100
+     */
+  creationKey: string;
   deckId: string;
   /** @maxLength 200 */
   eventName?: string;
-  firstPlayer?: PlayedMatchBodyFirstPlayer;
+  firstPlayer?: CreatePlayedMatchInputBodyFirstPlayer;
   /** @maxLength 10000 */
   notes?: string;
   /**

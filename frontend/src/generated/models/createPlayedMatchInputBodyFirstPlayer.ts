@@ -6,10 +6,10 @@
  * OpenAPI spec version: 1.0
  */
 
-export type PlayedMatchBodyFirstPlayer = typeof PlayedMatchBodyFirstPlayer[keyof typeof PlayedMatchBodyFirstPlayer];
+export type CreatePlayedMatchInputBodyFirstPlayer = typeof CreatePlayedMatchInputBodyFirstPlayer[keyof typeof CreatePlayedMatchInputBodyFirstPlayer];
 
 
-export const PlayedMatchBodyFirstPlayer = {
+export const CreatePlayedMatchInputBodyFirstPlayer = {
   owner: 'owner',
   opponent: 'opponent',
   unknown: 'unknown',

@@ -56,6 +56,8 @@ export const ListPlayedMatchesResponse = zod.object({
 /**
  * @summary Create a private played Match
  */
+export const createPlayedMatchBodyCreationKeyMax = 100;
+
 export const createPlayedMatchBodyEventNameMax = 200;
 
 export const createPlayedMatchBodyNotesMax = 10000;
@@ -67,6 +69,7 @@ export const createPlayedMatchBodyOpponentNameOverrideMax = 200;
 
 
 export const CreatePlayedMatchBody = zod.object({
+  "creationKey": zod.string().min(1).max(createPlayedMatchBodyCreationKeyMax).describe('Owner-scoped submission key. Reuse on retry to return the saved Match without applying replayed fields, even after the Deck or catalog changes.'),
   "deckId": zod.string(),
   "eventName": zod.string().max(createPlayedMatchBodyEventNameMax).optional(),
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']).optional(),

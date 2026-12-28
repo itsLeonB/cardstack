@@ -50,6 +50,14 @@ const firstPlayers: {
 export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
   const [deckId, setDeckId] = useState(match?.deck.id ?? "")
   const recordVersion = useRef(match?.version ?? 1)
+  const [creationKey] = useState(() =>
+    match
+      ? ""
+      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+          byte.toString(16).padStart(2, "0")
+        ).join("")
+  )
+  const [creationUncertain, setCreationUncertain] = useState(false)
   const savedBeforeFinish = useRef(false)
   const [playedDate, setPlayedDate] = useState(() => {
     if (match) return match.playedDate
@@ -150,7 +158,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                 ...data,
                 version: recordVersion.current,
               })
-            : createPlayedMatch(data)
+            : createPlayedMatch({ ...data, creationKey })
       )
       if (
         (response.status === 200 || response.status === 201) &&
@@ -176,6 +184,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         (response.status !== 200 && response.status !== 201) ||
         !("data" in response.data)
       ) {
+        setCreationUncertain(false)
         setError(
           savedBeforeFinish.current
             ? `Details saved, but Finish was not confirmed. ${errorDetail(response, "Reload this Match before trying again.") ?? "Reload this Match before trying again."}`
@@ -195,14 +204,18 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         })
     },
     onError: () => {
-      if (clerkAuth.currentSessionVersion() === version)
-        setError(
-          savedBeforeFinish.current
+      if (clerkAuth.currentSessionVersion() !== version) return
+      if (!match) setCreationUncertain(true)
+      setError(
+        !match
+          ? "Save was not confirmed. Your details are locked for a safe retry. Retry save to open the saved Match, or save it if it did not commit."
+          : savedBeforeFinish.current
             ? "Details saved, but Finish was not confirmed. Reload this Match before trying again."
             : "Could not reach the backend. Try saving again."
-        )
+      )
     },
   })
+  const fieldsDisabled = mutation.isPending || creationUncertain
 
   return (
     <form
@@ -239,7 +252,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         </h2>
         {match && <span className="text-sm font-medium">In Progress</span>}
       </div>
-      <FieldSet disabled={mutation.isPending}>
+      <FieldSet disabled={fieldsDisabled}>
         <FieldLegend className="sr-only">Game details</FieldLegend>
         <FieldGroup>
           <Field>
@@ -339,7 +352,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         </FieldGroup>
       </FieldSet>
       <Separator />
-      <FieldSet disabled={mutation.isPending}>
+      <FieldSet disabled={fieldsDisabled}>
         <FieldLegend>Opponent Deck</FieldLegend>
         <FieldDescription>
           No opponent account or person name is needed. Leave Key Pokémon empty
@@ -401,7 +414,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
             {searchOpen && (
               <KeyPokemonSearch
                 selectedNames={opponentPokemon}
-                disabled={mutation.isPending}
+                disabled={fieldsDisabled}
                 label="Search opponent Key Pokémon"
                 onToggle={(card) => {
                   setOpponentPokemon((current) =>
@@ -417,7 +430,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         </FieldGroup>
       </FieldSet>
       <Separator />
-      <FieldSet disabled={mutation.isPending}>
+      <FieldSet disabled={fieldsDisabled}>
         <FieldLegend>Play notes</FieldLegend>
         <FieldGroup>
           <Field>
@@ -476,9 +489,11 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending
             ? "Saving…"
-            : match
-              ? "Save changes"
-              : "Save Match"}
+            : creationUncertain
+              ? "Retry save"
+              : match
+                ? "Save changes"
+                : "Save Match"}
         </Button>
         <Link to="/matches" className={buttonVariants({ variant: "outline" })}>
           Back to Matches
@@ -487,7 +502,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       {match && (
         <>
           <Separator />
-          <FieldSet disabled={mutation.isPending}>
+          <FieldSet disabled={fieldsDisabled}>
             <FieldLegend>Finish this Match</FieldLegend>
             <FieldDescription>
               Only finish a game that started. Double Loss means both players

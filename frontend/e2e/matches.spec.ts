@@ -51,8 +51,27 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
     await page
       .getByLabel("Notes (optional)")
       .fill("Saved before entering opponent details.")
+    let interruptedFirstSave = true
+    let firstMatchId: string | undefined
+    await page.route("**/matches", async (route) => {
+      if (route.request().method() === "POST" && interruptedFirstSave) {
+        interruptedFirstSave = false
+        const response = await route.fetch()
+        expect(response.status()).toBe(201)
+        firstMatchId = (await response.json()).data.id
+        await route.abort("failed")
+      } else {
+        await route.continue()
+      }
+    })
     await page.getByRole("button", { name: "Save Match", exact: true }).click()
-    await expect(page).toHaveURL(/\/matches\/[0-9a-f-]+$/)
+    await expect(page.getByRole("alert")).toContainText(
+      "Save was not confirmed"
+    )
+    await expect(page.getByLabel("Notes (optional)")).toBeDisabled()
+    await page.getByRole("button", { name: "Retry save", exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/matches/${firstMatchId}$`))
+    await page.unroute("**/matches")
     const matchUrl = page.url()
     await expect(
       page.getByRole("region", { name: "Match history" }).getByRole("link", {
