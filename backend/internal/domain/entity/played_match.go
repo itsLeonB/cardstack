@@ -10,6 +10,7 @@ import (
 // PlayedMatch stores a gameplay record, separate from photo matching.
 type PlayedMatch struct {
 	crud.BaseEntity
+	Version              int
 	ProfileID            uuid.UUID
 	PlayedDate           time.Time `gorm:"type:date"`
 	EventName            string

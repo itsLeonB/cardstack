@@ -10,6 +10,7 @@ type PlayedMatchDeck struct {
 }
 
 type PlayedMatchSummary struct {
+	Version              int             `json:"version" minimum:"1"`
 	ID                   uuid.UUID       `json:"id"`
 	PlayedDate           string          `json:"playedDate" format:"date"`
 	EventName            string          `json:"eventName"`
@@ -26,6 +27,7 @@ type PlayedMatchSummary struct {
 type PlayedMatchLookup struct{ ProfileID, ID uuid.UUID }
 type PlayedMatchRequest struct {
 	PlayedMatchLookup
+	Version                                                         int
 	DeckID                                                          uuid.UUID
 	PlayedDate, EventName, FirstPlayer, Notes, OpponentNameOverride string
 	OpponentKeyPokemon                                              []string
@@ -38,6 +40,7 @@ type PlayedMatchListRequest struct {
 
 type PlayedMatchFinishRequest struct {
 	PlayedMatchLookup
-	Result string
-	Notes  *string
+	Version int
+	Result  string
+	Notes   *string
 }

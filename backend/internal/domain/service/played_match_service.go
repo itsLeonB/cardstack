@@ -15,6 +15,8 @@ import (
 	"github.com/itsLeonB/ungerr"
 )
 
+const stalePlayedMatchMessage = "This Match changed in another tab. Reload it before saving."
+
 type PlayedMatchService interface {
 	List(context.Context, dto.PlayedMatchListRequest) ([]dto.PlayedMatchSummary, dto.PaginationMeta, error)
 	Finish(context.Context, dto.PlayedMatchFinishRequest) (dto.PlayedMatchSummary, error)
@@ -47,12 +49,15 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchReques
 		if req.ProfileID == uuid.Nil {
 			return ungerr.NotFoundError("match not found")
 		}
-		m := entity.PlayedMatch{ProfileID: req.ProfileID}
+		m := entity.PlayedMatch{ProfileID: req.ProfileID, Version: 1}
 		if update {
 			var err error
 			m, err = s.repo.GetOwnedMatch(ctx, req.ProfileID, req.ID, true)
 			if err != nil {
 				return err
+			}
+			if m.Version != req.Version {
+				return ungerr.ConflictError(stalePlayedMatchMessage)
 			}
 			if m.Result != "" {
 				return ungerr.ConflictError("finished matches are read-only")
@@ -87,11 +92,20 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchReques
 		if first != "unknown" && first != "owner" && first != "opponent" {
 			return ungerr.BadRequestError("invalid first player")
 		}
-		names, err := s.repo.FindPokemonNames(ctx, req.OpponentKeyPokemon)
+		valid := make(map[string]bool, len(req.OpponentKeyPokemon))
+		for _, name := range m.OpponentKeyPokemon {
+			valid[name] = true
+		}
+		newNames := make([]string, 0, len(req.OpponentKeyPokemon))
+		for _, name := range req.OpponentKeyPokemon {
+			if !valid[name] {
+				newNames = append(newNames, name)
+			}
+		}
+		names, err := s.repo.FindPokemonNames(ctx, newNames)
 		if err != nil {
 			return err
 		}
-		valid := make(map[string]bool, len(names))
 		for _, name := range names {
 			valid[name] = true
 		}
@@ -109,6 +123,7 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchReques
 		m.PlayedDate, m.EventName, m.FirstPlayer, m.Notes = date, strings.TrimSpace(req.EventName), first, req.Notes
 		m.OpponentNameOverride, m.OpponentKeyPokemon = strings.TrimSpace(req.OpponentNameOverride), keys
 		if update {
+			m.Version++
 			saved, err = s.repo.Update(ctx, m)
 		} else {
 			saved, err = s.repo.Insert(ctx, m)
@@ -150,12 +165,16 @@ func (s *playedMatchService) Finish(ctx context.Context, req dto.PlayedMatchFini
 		if err != nil {
 			return err
 		}
+		if m.Version != req.Version {
+			return ungerr.ConflictError(stalePlayedMatchMessage)
+		}
 		if m.Result != "" {
 			return ungerr.ConflictError("finished matches are read-only")
 		}
 		if req.Result != "win" && req.Result != "loss" && req.Result != "double_loss" {
 			return ungerr.BadRequestError("select win, loss or double_loss to finish")
 		}
+		m.Version++
 		m.Result = req.Result
 		if req.Notes != nil {
 			m.Notes = *req.Notes

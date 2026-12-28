@@ -3869,9 +3869,15 @@
               "double_loss"
             ],
             "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
+          "version",
           "result"
         ],
         "type": "object"
@@ -4303,9 +4309,15 @@
               "finished"
             ],
             "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
+          "version",
           "id",
           "playedDate",
           "eventName",
@@ -5310,6 +5322,61 @@
           "name",
           "releaseDate",
           "seriesId"
+        ],
+        "type": "object"
+      },
+      "UpdatePlayedMatchInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "deckId": {
+            "type": "string"
+          },
+          "eventName": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "description": "Exact full printed names from the Deck Key Pokémon catalog; empty means unknown.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "description": "Optional opponent Deck name, not a person's name.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "playedDate": {
+            "description": "Played date, YYYY-MM-DD; omitted defaults to today (UTC).",
+            "format": "date",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "deckId"
         ],
         "type": "object"
       },
@@ -10882,7 +10949,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlayedMatchBody"
+                "$ref": "#/components/schemas/UpdatePlayedMatchInputBody"
               }
             }
           },

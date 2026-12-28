@@ -3,6 +3,7 @@ CREATE TABLE played_matches (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     profile_id UUID NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE,
     played_date DATE NOT NULL DEFAULT CURRENT_DATE,
     event_name TEXT NOT NULL DEFAULT '',

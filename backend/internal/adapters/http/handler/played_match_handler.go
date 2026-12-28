@@ -16,7 +16,7 @@ func NewPlayedMatchHandler(matches service.PlayedMatchService) *PlayedMatchHandl
 	return &PlayedMatchHandler{matches: matches}
 }
 
-type playedMatchBody struct {
+type PlayedMatchBody struct {
 	DeckID               uuid.UUID `json:"deckId" required:"true"`
 	PlayedDate           string    `json:"playedDate,omitempty" format:"date" doc:"Played date, YYYY-MM-DD; omitted defaults to today (UTC)."`
 	EventName            string    `json:"eventName,omitempty" maxLength:"200"`
@@ -26,7 +26,11 @@ type playedMatchBody struct {
 	OpponentKeyPokemon   []string  `json:"opponentKeyPokemon,omitempty" maxItems:"100" doc:"Exact full printed names from the Deck Key Pokémon catalog; empty means unknown."`
 }
 
-type createPlayedMatchInput struct{ Body playedMatchBody }
+func (b PlayedMatchBody) toRequest(lookup dto.PlayedMatchLookup) dto.PlayedMatchRequest {
+	return dto.PlayedMatchRequest{PlayedMatchLookup: lookup, DeckID: b.DeckID, PlayedDate: b.PlayedDate, EventName: b.EventName, FirstPlayer: b.FirstPlayer, Notes: b.Notes, OpponentNameOverride: b.OpponentNameOverride, OpponentKeyPokemon: b.OpponentKeyPokemon}
+}
+
+type createPlayedMatchInput struct{ Body PlayedMatchBody }
 type playedMatchIDInput struct {
 	ID uuid.UUID `path:"id"`
 }
@@ -36,7 +40,7 @@ func (h *PlayedMatchHandler) create(ctx context.Context, in createPlayedMatchInp
 	if err != nil {
 		return dto.PlayedMatchSummary{}, err
 	}
-	return h.matches.Create(ctx, dto.PlayedMatchRequest{PlayedMatchLookup: dto.PlayedMatchLookup{ProfileID: profileID}, DeckID: in.Body.DeckID, PlayedDate: in.Body.PlayedDate, EventName: in.Body.EventName, FirstPlayer: in.Body.FirstPlayer, Notes: in.Body.Notes, OpponentNameOverride: in.Body.OpponentNameOverride, OpponentKeyPokemon: in.Body.OpponentKeyPokemon})
+	return h.matches.Create(ctx, in.Body.toRequest(dto.PlayedMatchLookup{ProfileID: profileID}))
 }
 
 func (h *PlayedMatchHandler) get(ctx context.Context, in playedMatchIDInput) (dto.PlayedMatchSummary, error) {
@@ -49,7 +53,10 @@ func (h *PlayedMatchHandler) get(ctx context.Context, in playedMatchIDInput) (dt
 
 type updatePlayedMatchInput struct {
 	ID   uuid.UUID `path:"id"`
-	Body playedMatchBody
+	Body struct {
+		PlayedMatchBody
+		Version int `json:"version" required:"true" minimum:"1"`
+	}
 }
 
 func (h *PlayedMatchHandler) update(ctx context.Context, in updatePlayedMatchInput) (dto.PlayedMatchSummary, error) {
@@ -57,14 +64,17 @@ func (h *PlayedMatchHandler) update(ctx context.Context, in updatePlayedMatchInp
 	if err != nil {
 		return dto.PlayedMatchSummary{}, err
 	}
-	return h.matches.Update(ctx, dto.PlayedMatchRequest{PlayedMatchLookup: dto.PlayedMatchLookup{ProfileID: profileID, ID: in.ID}, DeckID: in.Body.DeckID, PlayedDate: in.Body.PlayedDate, EventName: in.Body.EventName, FirstPlayer: in.Body.FirstPlayer, Notes: in.Body.Notes, OpponentNameOverride: in.Body.OpponentNameOverride, OpponentKeyPokemon: in.Body.OpponentKeyPokemon})
+	req := in.Body.toRequest(dto.PlayedMatchLookup{ProfileID: profileID, ID: in.ID})
+	req.Version = in.Body.Version
+	return h.matches.Update(ctx, req)
 }
 
 type finishPlayedMatchInput struct {
 	ID   uuid.UUID `path:"id"`
 	Body struct {
-		Result string  `json:"result" required:"true" enum:"win,loss,double_loss"`
-		Notes  *string `json:"notes,omitempty" maxLength:"10000" doc:"Omitted keeps the saved notes; an empty string clears them."`
+		Version int     `json:"version" required:"true" minimum:"1"`
+		Result  string  `json:"result" required:"true" enum:"win,loss,double_loss"`
+		Notes   *string `json:"notes,omitempty" maxLength:"10000" doc:"Omitted keeps the saved notes; an empty string clears them."`
 	}
 }
 
@@ -73,7 +83,7 @@ func (h *PlayedMatchHandler) finish(ctx context.Context, in finishPlayedMatchInp
 	if err != nil {
 		return dto.PlayedMatchSummary{}, err
 	}
-	return h.matches.Finish(ctx, dto.PlayedMatchFinishRequest{PlayedMatchLookup: dto.PlayedMatchLookup{ProfileID: profileID, ID: in.ID}, Result: in.Body.Result, Notes: in.Body.Notes})
+	return h.matches.Finish(ctx, dto.PlayedMatchFinishRequest{PlayedMatchLookup: dto.PlayedMatchLookup{ProfileID: profileID, ID: in.ID}, Version: in.Body.Version, Result: in.Body.Result, Notes: in.Body.Notes})
 }
 
 type listPlayedMatchesInput struct {
