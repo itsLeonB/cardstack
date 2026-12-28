@@ -1,5 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { afterEach, expect, it, vi } from "vitest"
 import { clerkAuth } from "@/lib/clerk-auth"
@@ -22,6 +27,8 @@ function publishSession(id: string) {
 
 afterEach(() => {
   clerkAuth.publish(null)
+  focusManager.setFocused(undefined)
+  onlineManager.setOnline(true)
   vi.unstubAllGlobals()
 })
 
@@ -89,3 +96,35 @@ it.each([
     client.clear()
   }
 )
+
+it("does not refresh an open Match draft on focus or reconnect", async () => {
+  const read = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ data: { id: "match-1", notes: "Saved notes" } })
+    )
+    .mockResolvedValue(
+      Response.json({ detail: "Temporary failure" }, { status: 503 })
+    )
+  vi.stubGlobal("fetch", read)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const { result, unmount } = renderHook(() => usePlayedMatch("match-1"), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+  await waitFor(() => expect(result.current.isSuccess).toBe(true))
+  await act(async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(result.current.isSuccess).toBe(true)
+  unmount()
+  client.clear()
+})

@@ -31,7 +31,11 @@ import type { PlayedMatchSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { errorDetail } from "@/lib/collections"
 import { useDeckSessionVersion } from "@/lib/decks"
-import { matchResults, useMatchDeckChoices } from "@/lib/played-matches"
+import {
+  matchResults,
+  playedMatchKeys,
+  useMatchDeckChoices,
+} from "@/lib/played-matches"
 import { readInSession } from "@/lib/session"
 
 const firstPlayers: {
@@ -109,15 +113,19 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
     if (error) errorRef.current?.focus()
   }, [error])
 
-  function cacheMatch(record: PlayedMatchSummary) {
+  async function cacheMatch(record: PlayedMatchSummary) {
+    await queryClient.cancelQueries({
+      queryKey: playedMatchKeys.detail(version, record.id),
+      exact: true,
+    })
     if (clerkAuth.currentSessionVersion() !== version) return
-    queryClient.setQueryData(["played-matches", version, record.id], {
+    queryClient.setQueryData(playedMatchKeys.detail(version, record.id), {
       status: 200,
       data: { data: record },
       headers: new Headers(),
     })
     void queryClient.invalidateQueries({
-      queryKey: ["played-matches", version, "list"],
+      queryKey: playedMatchKeys.history(version),
     })
   }
 
@@ -149,7 +157,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         "data" in response.data
       ) {
         recordVersion.current = response.data.data.version
-        cacheMatch(response.data.data)
+        await cacheMatch(response.data.data)
         savedBeforeFinish.current = finish
       }
       if (finish && match && result && response.status === 200) {
@@ -162,7 +170,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       }
       return response
     },
-    onSuccess: (response, finish) => {
+    onSuccess: async (response, finish) => {
       if (clerkAuth.currentSessionVersion() !== version) return
       if (
         (response.status !== 200 && response.status !== 201) ||
@@ -177,7 +185,8 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         return
       }
       const record = response.data.data
-      if (finish) cacheMatch(record)
+      if (finish) await cacheMatch(record)
+      if (clerkAuth.currentSessionVersion() !== version) return
       setSaved(true)
       if (!match)
         void navigate({

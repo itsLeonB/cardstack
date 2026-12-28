@@ -9,6 +9,14 @@ import { clerkAuth } from "@/lib/clerk-auth"
 import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
 
+export const playedMatchKeys = {
+  history: (version: number) => ["played-matches", version, "list"] as const,
+  page: (version: number, page: number) =>
+    [...playedMatchKeys.history(version), page] as const,
+  detail: (version: number, id: string) =>
+    ["played-matches", version, id] as const,
+}
+
 export const matchResults: {
   value: Parameters<typeof finishPlayedMatch>[1]["result"]
   label: string
@@ -21,7 +29,7 @@ export const matchResults: {
 export function usePlayedMatches(page: number) {
   const version = useDeckSessionVersion()
   return useQuery({
-    queryKey: ["played-matches", version, "list", page],
+    queryKey: playedMatchKeys.page(version, page),
     queryFn: ({ signal }) =>
       readInSession(version, clerkAuth.currentSessionVersion, () =>
         listPlayedMatches({ page, limit: 24 }, { signal })
@@ -32,7 +40,10 @@ export function usePlayedMatches(page: number) {
 export function usePlayedMatch(id: string) {
   const version = useDeckSessionVersion()
   return useQuery({
-    queryKey: ["played-matches", version, id],
+    queryKey: playedMatchKeys.detail(version, id),
+    // Background failures must not replace the editor and discard its draft.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: ({ signal }) =>
       readInSession(version, clerkAuth.currentSessionVersion, () =>
         getPlayedMatch(id, { signal })

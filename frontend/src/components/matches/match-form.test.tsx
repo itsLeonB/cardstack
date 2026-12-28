@@ -1,4 +1,11 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -12,6 +19,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest"
 import type { PlayedMatchSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { playedMatchKeys, usePlayedMatch } from "@/lib/played-matches"
 import { MatchForm } from "./match-form"
 
 afterEach(() => {
@@ -19,7 +27,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each(["save", "finish", "failed finish"])(
+it.each(["save", "finish", "failed finish", "delayed read during finish"])(
   "keeps history and detail caches current after %s",
   async (action) => {
     const match: PlayedMatchSummary = {
@@ -42,6 +50,7 @@ it.each(["save", "finish", "failed finish"])(
       opponentDisplayName: "",
     }
     let saved = match
+    let finishLateRead: ((response: Response) => void) | undefined
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async (url, init) => {
@@ -58,6 +67,13 @@ it.each(["save", "finish", "failed finish"])(
           saved = { ...saved, version: 3, status: "finished", result: "win" }
           return Response.json({ data: saved })
         }
+        if (
+          action === "delayed read during finish" &&
+          String(url).endsWith("/matches/match-1")
+        )
+          return new Promise((resolve) => {
+            finishLateRead = resolve
+          })
         return Response.json({
           data: [],
           meta: { total: 0, page: 1, limit: 100 },
@@ -68,10 +84,10 @@ it.each(["save", "finish", "failed finish"])(
       defaultOptions: { queries: { retry: false } },
     })
     const version = clerkAuth.currentSessionVersion()
-    const firstPage = ["played-matches", version, "list", 1]
-    const secondPage = ["played-matches", version, "list", 2]
-    const otherSession = ["played-matches", version + 1, "list", 1]
-    const detail = ["played-matches", version, match.id]
+    const firstPage = playedMatchKeys.page(version, 1)
+    const secondPage = playedMatchKeys.page(version, 2)
+    const otherSession = playedMatchKeys.page(version + 1, 1)
+    const detail = playedMatchKeys.detail(version, match.id)
     for (const key of [firstPage, secondPage, otherSession])
       client.setQueryData(key, { status: 200, data: { data: [match] } })
     client.setQueryData(detail, { status: 200, data: { data: match } })
@@ -96,6 +112,16 @@ it.each(["save", "finish", "failed finish"])(
         <RouterProvider router={router} />
       </QueryClientProvider>
     )
+    let stopRead = () => {}
+    if (action === "delayed read during finish") {
+      const observer = renderHook(() => usePlayedMatch(match.id), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      })
+      stopRead = observer.unmount
+      await waitFor(() => expect(finishLateRead).toBeTypeOf("function"))
+    }
     const user = userEvent.setup()
     await user.type(
       await screen.findByLabelText("Notes (optional)"),
@@ -118,10 +144,17 @@ it.each(["save", "finish", "failed finish"])(
     expect(client.getQueryState(firstPage)?.isInvalidated).toBe(true)
     expect(client.getQueryState(secondPage)?.isInvalidated).toBe(true)
     expect(client.getQueryState(otherSession)?.isInvalidated).toBe(false)
+    if (finishLateRead) {
+      await act(async () => {
+        finishLateRead?.(Response.json({ data: match }))
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+    }
     expect(client.getQueryData(detail)).toMatchObject({
       status: 200,
       data: { data: saved },
     })
+    stopRead()
     view.unmount()
     client.clear()
   }
