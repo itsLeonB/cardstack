@@ -14,4 +14,6 @@ export interface FinishPlayedMatchInputBody {
      */
   notes?: string;
   result: FinishPlayedMatchInputBodyResult;
+  /** @minimum 1 */
+  version: number;
 }

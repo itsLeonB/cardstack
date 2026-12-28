@@ -12,6 +12,7 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
   test("records, reloads, resumes and explicitly finishes a private Match", async ({
     page,
   }) => {
+    test.setTimeout(60_000)
     await signInAsTestUser(page)
     const deckName = `Match Deck ${randomUUID()}`
     await page.goto("/decks/new")
@@ -25,10 +26,26 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
     await page.getByRole("button", { name: "Create Deck", exact: true }).click()
     await expect(page).toHaveURL(/\/decks$/)
 
+    await page.goto("/decks/new")
+    await page
+      .getByRole("searchbox", { name: "Search Key Pokémon" })
+      .fill("E2E Dragapult ex")
+    await page
+      .getByRole("button", { name: "Select E2E Dragapult ex", exact: true })
+      .click()
+    await page.getByLabel("Deck name (optional)").fill(deckName)
+    await page.getByRole("button", { name: "Create Deck", exact: true }).click()
+    await expect(page).toHaveURL(/\/decks$/)
     await page.goto("/matches")
     await page.getByRole("link", { name: "New Match", exact: true }).click()
     await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
-    await page.getByRole("option", { name: deckName, exact: true }).click()
+    const deckOptions = page.getByRole("option", {
+      name: new RegExp(`^${deckName} · `),
+    })
+    await expect(deckOptions).toHaveCount(2)
+    const labels = await deckOptions.allTextContents()
+    expect(new Set(labels).size).toBe(2)
+    await deckOptions.first().click()
     await page.getByLabel("Played date").fill("2026-12-28")
     await page.getByLabel("Event name (optional)").fill("Sunday League")
     await page
@@ -97,6 +114,41 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       page.getByRole("combobox", { name: "Who went first" })
     ).toContainText("Opponent")
+
+    const secondTab = await page.context().newPage()
+    await secondTab.goto(matchUrl)
+    await secondTab
+      .getByLabel("Notes (optional)")
+      .fill("Newer notes from another tab")
+    await secondTab
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await expect(
+      secondTab.getByRole("status").filter({ hasText: "Match saved" })
+    ).toBeVisible()
+    await page.getByRole("combobox", { name: "Result", exact: true }).click()
+    await page.getByRole("option", { name: "Loss", exact: true }).click()
+    await page
+      .getByRole("button", { name: "Finish Match", exact: true })
+      .click()
+    await expect(page.getByRole("alert")).toContainText(
+      "changed in another tab"
+    )
+    await secondTab.reload()
+    await expect(secondTab.getByLabel("Notes (optional)")).toHaveValue(
+      "Newer notes from another tab"
+    )
+    await secondTab.close()
+    await page
+      .getByRole("link", { name: "Back to Matches", exact: true })
+      .last()
+      .click()
+    await page
+      .getByRole("link", { name: new RegExp(`${deckName}.*Dusknoir build`) })
+      .click()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Newer notes from another tab"
+    )
 
     await page
       .getByRole("button", { name: "Finish Match", exact: true })

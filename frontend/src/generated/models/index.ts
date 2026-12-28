@@ -162,6 +162,8 @@ export * from './tradeSlug.ts';
 export * from './tradeSummary.ts';
 export * from './tradeView.ts';
 export * from './updateEntryInputBody.ts';
+export * from './updatePlayedMatchInputBody.ts';
+export * from './updatePlayedMatchInputBodyFirstPlayer.ts';
 export * from './wishlistClearResult.ts';
 export * from './wishlistItem.ts';
 export * from './wishlistPresetInputBody.ts';

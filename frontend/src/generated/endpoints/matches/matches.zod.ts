@@ -23,6 +23,9 @@ export const ListPlayedMatchesQueryParams = zod.object({
   "limit": zod.int().min(1).max(listPlayedMatchesQueryLimitMax).default(listPlayedMatchesQueryLimitDefault)
 })
 
+
+
+
 export const ListPlayedMatchesResponse = zod.object({
   "data": zod.array(zod.object({
   "deck": zod.object({
@@ -40,7 +43,8 @@ export const ListPlayedMatchesResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "playedDate": zod.iso.date(),
   "result": zod.string().describe('Empty while in progress; win, loss or double_loss after explicit Finish.'),
-  "status": zod.enum(['in_progress', 'finished'])
+  "status": zod.enum(['in_progress', 'finished']),
+  "version": zod.int().min(1)
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),
@@ -72,6 +76,9 @@ export const CreatePlayedMatchBody = zod.object({
   "playedDate": zod.iso.date().optional().describe('Played date, YYYY-MM-DD; omitted defaults to today (UTC).')
 })
 
+
+
+
 export const CreatePlayedMatchResponse = zod.object({
   "data": zod.object({
   "deck": zod.object({
@@ -89,7 +96,8 @@ export const CreatePlayedMatchResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "playedDate": zod.iso.date(),
   "result": zod.string().describe('Empty while in progress; win, loss or double_loss after explicit Finish.'),
-  "status": zod.enum(['in_progress', 'finished'])
+  "status": zod.enum(['in_progress', 'finished']),
+  "version": zod.int().min(1)
 })
 })
 
@@ -99,6 +107,9 @@ export const CreatePlayedMatchResponse = zod.object({
 export const GetPlayedMatchParams = zod.object({
   "id": zod.string()
 })
+
+
+
 
 export const GetPlayedMatchResponse = zod.object({
   "data": zod.object({
@@ -117,7 +128,8 @@ export const GetPlayedMatchResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "playedDate": zod.iso.date(),
   "result": zod.string().describe('Empty while in progress; win, loss or double_loss after explicit Finish.'),
-  "status": zod.enum(['in_progress', 'finished'])
+  "status": zod.enum(['in_progress', 'finished']),
+  "version": zod.int().min(1)
 })
 })
 
@@ -138,6 +150,7 @@ export const updatePlayedMatchBodyOpponentNameOverrideMax = 200;
 
 
 
+
 export const UpdatePlayedMatchBody = zod.object({
   "deckId": zod.string(),
   "eventName": zod.string().max(updatePlayedMatchBodyEventNameMax).optional(),
@@ -145,8 +158,12 @@ export const UpdatePlayedMatchBody = zod.object({
   "notes": zod.string().max(updatePlayedMatchBodyNotesMax).optional(),
   "opponentKeyPokemon": zod.array(zod.string()).max(updatePlayedMatchBodyOpponentKeyPokemonMax).nullish().describe('Exact full printed names from the Deck Key Pokémon catalog; empty means unknown.'),
   "opponentNameOverride": zod.string().max(updatePlayedMatchBodyOpponentNameOverrideMax).optional().describe('Optional opponent Deck name, not a person\'s name.'),
-  "playedDate": zod.iso.date().optional().describe('Played date, YYYY-MM-DD; omitted defaults to today (UTC).')
+  "playedDate": zod.iso.date().optional().describe('Played date, YYYY-MM-DD; omitted defaults to today (UTC).'),
+  "version": zod.int().min(1)
 })
+
+
+
 
 export const UpdatePlayedMatchResponse = zod.object({
   "data": zod.object({
@@ -165,7 +182,8 @@ export const UpdatePlayedMatchResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "playedDate": zod.iso.date(),
   "result": zod.string().describe('Empty while in progress; win, loss or double_loss after explicit Finish.'),
-  "status": zod.enum(['in_progress', 'finished'])
+  "status": zod.enum(['in_progress', 'finished']),
+  "version": zod.int().min(1)
 })
 })
 
@@ -180,10 +198,15 @@ export const finishPlayedMatchBodyNotesMax = 10000;
 
 
 
+
 export const FinishPlayedMatchBody = zod.object({
   "notes": zod.string().max(finishPlayedMatchBodyNotesMax).optional().describe('Omitted keeps the saved notes; an empty string clears them.'),
-  "result": zod.enum(['win', 'loss', 'double_loss'])
+  "result": zod.enum(['win', 'loss', 'double_loss']),
+  "version": zod.int().min(1)
 })
+
+
+
 
 export const FinishPlayedMatchResponse = zod.object({
   "data": zod.object({
@@ -202,7 +225,8 @@ export const FinishPlayedMatchResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "playedDate": zod.iso.date(),
   "result": zod.string().describe('Empty while in progress; win, loss or double_loss after explicit Finish.'),
-  "status": zod.enum(['in_progress', 'finished'])
+  "status": zod.enum(['in_progress', 'finished']),
+  "version": zod.int().min(1)
 })
 })
 

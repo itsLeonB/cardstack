@@ -30,7 +30,8 @@ import type {
   ErrorModel,
   FinishPlayedMatchInputBody,
   ListPlayedMatchesParams,
-  PlayedMatchBody
+  PlayedMatchBody,
+  UpdatePlayedMatchInputBody
 } from '../../models';
 
 import { customFetch } from '../../../lib/http.ts';
@@ -464,7 +465,7 @@ export const getUpdatePlayedMatchUrl = (id: string,) => {
  * @summary Replace an owned in-progress Match
  */
 export const updatePlayedMatch = async (id: string,
-    playedMatchBody: PlayedMatchBody, options?: Parameters<typeof customFetch>[1]): Promise<updatePlayedMatchResponse> => {
+    updatePlayedMatchInputBody: UpdatePlayedMatchInputBody, options?: Parameters<typeof customFetch>[1]): Promise<updatePlayedMatchResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -485,7 +486,7 @@ return customFetch<updatePlayedMatchResponse>(getUpdatePlayedMatchUrl(id),
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(playedMatchBody)
+    body: JSON.stringify(updatePlayedMatchInputBody)
   }
 );}
 
@@ -523,9 +524,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type UpdatePlayedMatchMutationResult = NonNullable<Awaited<ReturnType<typeof updatePlayedMatch>>>
-    export type UpdatePlayedMatchMutationBody = PlayedMatchBody
+    export type UpdatePlayedMatchMutationBody = UpdatePlayedMatchInputBody
     export type UpdatePlayedMatchMutationError = ErrorModel
-    export type UpdatePlayedMatchMutationVariables = {id: string;data: PlayedMatchBody}
+    export type UpdatePlayedMatchMutationVariables = {id: string;data: UpdatePlayedMatchInputBody}
 
     /**
  * @summary Replace an owned in-progress Match

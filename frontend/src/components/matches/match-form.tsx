@@ -45,6 +45,8 @@ const firstPlayers: {
 
 export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
   const [deckId, setDeckId] = useState(match?.deck.id ?? "")
+  const recordVersion = useRef(match?.version ?? 1)
+  const savedBeforeFinish = useRef(false)
   const [playedDate, setPlayedDate] = useState(() => {
     if (match) return match.playedDate
     const now = new Date()
@@ -86,6 +88,19 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
   if (match && !deckOptions.some((deck) => deck.value === match.deck.id)) {
     deckOptions.unshift({ value: match.deck.id, label: match.deck.displayName })
   }
+  const duplicateLabels = new Set(
+    deckOptions
+      .filter(
+        (option, index) =>
+          deckOptions.findIndex((other) => other.label === option.label) !==
+          index
+      )
+      .map((option) => option.label)
+  )
+  for (const option of deckOptions) {
+    if (duplicateLabels.has(option.label))
+      option.label = `${option.label} · ${option.value}`
+  }
   const choicesError =
     choices.isError || choices.data?.pages.some((page) => page.status !== 200)
   const pokemonText = opponentPokemon.join(" / ")
@@ -94,8 +109,21 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
     if (error) errorRef.current?.focus()
   }, [error])
 
+  function cacheMatch(record: PlayedMatchSummary) {
+    if (clerkAuth.currentSessionVersion() !== version) return
+    queryClient.setQueryData(["played-matches", version, record.id], {
+      status: 200,
+      data: { data: record },
+      headers: new Headers(),
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ["played-matches", version, "list"],
+    })
+  }
+
   const mutation = useMutation({
     mutationFn: async (finish: boolean) => {
+      savedBeforeFinish.current = false
       const data = {
         deckId,
         playedDate,
@@ -109,35 +137,47 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         version,
         clerkAuth.currentSessionVersion,
         async () =>
-          match ? updatePlayedMatch(match.id, data) : createPlayedMatch(data)
+          match
+            ? updatePlayedMatch(match.id, {
+                ...data,
+                version: recordVersion.current,
+              })
+            : createPlayedMatch(data)
       )
+      if (
+        (response.status === 200 || response.status === 201) &&
+        "data" in response.data
+      ) {
+        recordVersion.current = response.data.data.version
+        cacheMatch(response.data.data)
+        savedBeforeFinish.current = finish
+      }
       if (finish && match && result && response.status === 200) {
         return readInSession(version, clerkAuth.currentSessionVersion, () =>
-          finishPlayedMatch(match.id, { result, notes })
+          finishPlayedMatch(match.id, {
+            result,
+            version: recordVersion.current,
+          })
         )
       }
       return response
     },
-    onSuccess: (response) => {
+    onSuccess: (response, finish) => {
       if (clerkAuth.currentSessionVersion() !== version) return
       if (
         (response.status !== 200 && response.status !== 201) ||
         !("data" in response.data)
       ) {
         setError(
-          errorDetail(response, "Could not save this Match.") ??
-            "Could not save this Match."
+          savedBeforeFinish.current
+            ? `Details saved, but Finish was not confirmed. ${errorDetail(response, "Reload this Match before trying again.") ?? "Reload this Match before trying again."}`
+            : (errorDetail(response, "Could not save this Match.") ??
+                "Could not save this Match.")
         )
         return
       }
       const record = response.data.data
-      queryClient.setQueryData(["played-matches", version, record.id], {
-        ...response,
-        status: 200,
-      })
-      void queryClient.invalidateQueries({
-        queryKey: ["played-matches", version, "list"],
-      })
+      if (finish) cacheMatch(record)
       setSaved(true)
       if (!match)
         void navigate({
@@ -147,7 +187,11 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
     },
     onError: () => {
       if (clerkAuth.currentSessionVersion() === version)
-        setError("Could not reach the backend. Try saving again.")
+        setError(
+          savedBeforeFinish.current
+            ? "Details saved, but Finish was not confirmed. Reload this Match before trying again."
+            : "Could not reach the backend. Try saving again."
+        )
     },
   })
 
@@ -212,7 +256,9 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                 <SelectGroup>
                   {deckOptions.map((deck) => (
                     <SelectItem key={deck.value} value={deck.value}>
-                      {deck.label}
+                      <span className="min-w-0 break-words whitespace-normal">
+                        {deck.label}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectGroup>

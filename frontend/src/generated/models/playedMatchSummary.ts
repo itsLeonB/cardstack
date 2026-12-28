@@ -23,4 +23,6 @@ export interface PlayedMatchSummary {
   /** Empty while in progress; win, loss or double_loss after explicit Finish. */
   result: string;
   status: PlayedMatchSummaryStatus;
+  /** @minimum 1 */
+  version: number;
 }

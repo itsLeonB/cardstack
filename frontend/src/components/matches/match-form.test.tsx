@@ -1,0 +1,128 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { afterEach, expect, it, vi } from "vitest"
+import type { PlayedMatchSummary } from "@/generated/models"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { MatchForm } from "./match-form"
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it.each(["save", "finish", "failed finish"])(
+  "keeps history and detail caches current after %s",
+  async (action) => {
+    const match: PlayedMatchSummary = {
+      id: "match-1",
+      version: 1,
+      playedDate: "2026-12-28",
+      eventName: "",
+      firstPlayer: "unknown",
+      notes: "",
+      status: "in_progress",
+      result: "",
+      deck: {
+        id: "deck-1",
+        nameOverride: "",
+        displayName: "Dragapult ex",
+        keyPokemon: ["Dragapult ex"],
+      },
+      opponentNameOverride: "",
+      opponentKeyPokemon: [],
+      opponentDisplayName: "",
+    }
+    let saved = match
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (url, init) => {
+        if (init?.method === "PUT") {
+          saved = { ...match, version: 2, notes: "Revised notes" }
+          return Response.json({ data: saved })
+        }
+        if (String(url).endsWith("/finish")) {
+          if (action === "failed finish")
+            return Response.json(
+              { detail: "Finish unavailable. Match remains In Progress." },
+              { status: 503 }
+            )
+          saved = { ...saved, version: 3, status: "finished", result: "win" }
+          return Response.json({ data: saved })
+        }
+        return Response.json({
+          data: [],
+          meta: { total: 0, page: 1, limit: 100 },
+        })
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const version = clerkAuth.currentSessionVersion()
+    const firstPage = ["played-matches", version, "list", 1]
+    const secondPage = ["played-matches", version, "list", 2]
+    const otherSession = ["played-matches", version + 1, "list", 1]
+    const detail = ["played-matches", version, match.id]
+    for (const key of [firstPage, secondPage, otherSession])
+      client.setQueryData(key, { status: 200, data: { data: [match] } })
+    client.setQueryData(detail, { status: 200, data: { data: match } })
+    const root = createRootRoute({ component: () => <Outlet /> })
+    const editor = createRoute({
+      getParentRoute: () => root,
+      path: "/matches/$matchId",
+      component: () => <MatchForm match={match} />,
+    })
+    const list = createRoute({
+      getParentRoute: () => root,
+      path: "/matches",
+      component: () => <p>History</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([editor, list]),
+      history: createMemoryHistory({ initialEntries: ["/matches/match-1"] }),
+    })
+    await router.load()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText("Notes (optional)"),
+      "Revised notes"
+    )
+    if (action !== "save") {
+      await user.click(screen.getByRole("combobox", { name: "Result" }))
+      await user.click(await screen.findByRole("option", { name: "Win" }))
+    }
+    await user.click(
+      screen.getByRole("button", {
+        name: action === "save" ? "Save changes" : "Finish Match",
+      })
+    )
+    if (action === "failed finish") await screen.findByRole("alert")
+    else
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toContain("Match saved")
+      )
+    expect(client.getQueryState(firstPage)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(secondPage)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(otherSession)?.isInvalidated).toBe(false)
+    expect(client.getQueryData(detail)).toMatchObject({
+      status: 200,
+      data: { data: saved },
+    })
+    view.unmount()
+    client.clear()
+  }
+)
