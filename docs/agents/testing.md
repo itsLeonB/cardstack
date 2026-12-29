@@ -41,12 +41,16 @@ For browser save flows with retries or persisted drafts, check these paths in fo
 
 | Script | Steps |
 | --- | --- |
-| `backend.sh` | `codegen`, `build`, `vet`, `format`, `lint`, `test` |
+| `backend.sh` | `codegen`, `build`, `vet`, `format`, `lint`, `test`, `test-shard INDEX TOTAL` |
 | `frontend.sh [--package frontend\|admin]` | `install`, `codegen`, `lint`, `format`, `typecheck`, `test`, `build` for each package, then `e2e` (user app) |
 
 The `codegen` step compares regenerated OpenAPI or client files in a temporary directory and leaves working files unchanged. It reports the regeneration command when it finds drift. The backend test gate bypasses Go's result cache so Postgres tests execute on every full verification run.
 
-Only `test` (the backend) and `e2e` need the database; every other step starts just its tooling container. Lint, typecheck and unit tests run against the bind-mounted source, so they never need a rebuild. `e2e` rebuilds the `web` image, because the app runs from a built image with no hot reload: a source edit reaches a running app only through a rebuild. A worktree needs no database of its own: `scripts/bootstrap-worktree.sh` copies the gitignored env files and starts the tooling containers when the worktree is created. Confirm any database ships the extension before trusting a test failure, with `docker compose exec db psql -U cardstack -d cardstack -tAc "select 1 from pg_available_extensions where name = 'vector'"` printing `1` (without it the migration fails with `extension "vector" is not available`).
+Backend CI runs `test-shard INDEX 4` in four jobs with separate databases. Each shard discovers the current top-level route tests, fuzz targets and examples, sorts their names, and takes every fourth name. Subtests stay with their parent. Shard 1 also tests every other package once.
+
+Local `test` and full verification still run `go test ./...` without sharding. To check CI shards locally, run `(for shard in 1 2 3 4; do scripts/verification/backend.sh test-shard "$shard" 4 || exit; done)`. Never run shards at the same time against one stack: route tests share database state.
+
+Only `test`, `test-shard` (the backend) and `e2e` need the database; every other step starts just its tooling container. Lint, typecheck and unit tests run against the bind-mounted source, so they never need a rebuild. `e2e` rebuilds the `web` image, because the app runs from a built image with no hot reload: a source edit reaches a running app only through a rebuild. A worktree needs no database of its own: `scripts/bootstrap-worktree.sh` copies the gitignored env files and starts the tooling containers when the worktree is created. Confirm any database ships the extension before trusting a test failure, with `docker compose exec db psql -U cardstack -d cardstack -tAc "select 1 from pg_available_extensions where name = 'vector'"` printing `1` (without it the migration fails with `extension "vector" is not available`).
 
 The frontend `test` step is the only step under the host-wide lock in `scripts/verification/lib.sh` (`serialized`): concurrent worktree runs queue and print `waiting for another worktree's run to finish...`, and run unlocked where `flock` is missing (macOS). Queuing three runs cost about 30 s over running them at once (190 s vs 160 s).
 
