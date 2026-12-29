@@ -43,6 +43,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/tests/verification/run.sh
+      - run: bash .github/actions/compose-images/test.sh
 
   generated:
     name: Generated contracts (${{ matrix.component }})
