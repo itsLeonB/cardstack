@@ -192,7 +192,8 @@ services:
     build:
       context: frontend
       dockerfile: tooling.Dockerfile
-    image: cardstack-frontend-tools:local
+      target: ${FRONTEND_TOOLS_TARGET:-browser}
+    image: cardstack-frontend-tools:${FRONTEND_TOOLS_TARGET:-local}
     working_dir: /workspace
     # Chromium needs the host's shared memory.
     ipc: host

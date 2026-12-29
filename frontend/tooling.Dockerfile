@@ -8,7 +8,21 @@ ARG BUN_VERSION=1.4.2
 
 FROM oven/bun:${BUN_VERSION} AS bun-stage
 
-FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
+FROM node:22.20.0-bookworm-slim AS lean
+
+COPY --from=bun-stage /usr/local/bin/bun /usr/local/bin/bunx /usr/local/bin/
+
+ENV HOME=/tmp \
+    BUN_INSTALL_CACHE_DIR=/cache/bun
+
+RUN mkdir -p /cache/bun && chmod -R a+rwX /cache
+
+WORKDIR /workspace
+
+CMD ["sleep", "infinity"]
+
+# Last stage stays the default for local checks and E2E.
+FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble AS browser
 
 COPY --from=bun-stage /usr/local/bin/bun /usr/local/bin/bunx /usr/local/bin/
 
