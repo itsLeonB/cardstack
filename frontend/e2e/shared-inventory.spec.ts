@@ -204,7 +204,19 @@ for (const failedPage of [1, 2]) {
       name: failedPage === 1 ? "Retry" : "Load more",
       exact: true,
     })
-    if (failedPage === 2) await retry.click()
+    if (failedPage === 2) {
+      const failedResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.pathname === `/shared/${PROFILE}/inventory/first-link/entries` &&
+          url.searchParams.get("page") === "2" &&
+          response.status() === 503
+        )
+      })
+      // Scrolling starts the fetch; a click can retry it before the error check.
+      await retry.scrollIntoViewIfNeeded()
+      await failedResponse
+    }
     await expect(page.getByRole("alert")).toHaveText(
       "Temporarily unavailable",
       { timeout: 15_000 }
