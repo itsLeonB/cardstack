@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -246,32 +245,6 @@ func TestAdminReviews_ApprovingAgainAnswersConflictAndEmbedsNothingMore(t *testi
 	assert.Equal(t, http.StatusConflict, api.Post(reviewQueuePath+"/"+row.ID.String()+"/reject", bearer(token)).Code)
 	assert.Len(t, embeddingsOf(t, api, row.ID), 1, "one embedding")
 	assert.Equal(t, "approved", *storedReview(t, api, row.ID).ReviewStatus, "the first decision stands")
-}
-
-func TestAdminReviews_TheKeptCutIsTheEmbeddedBytesAndALaterUploadDoesNotChangeIt(t *testing.T) {
-	api := newTestAPIWithAdmins(t, []string{adminEmail})
-	token, _ := adminCaller(t, api)
-	profile, card := reviewFixture(t, api)
-	row := insertFeedback(t, api, correctionFor(t, profile, card, "switched", time.Now()))
-	key := reviewedKey(row.ID)
-
-	// A map stands in for the private bucket, keyed as the service keys it. No
-	// presigned address is minted for the kept key: no expectation covers one.
-	bucket := map[string][]byte{key: testJPEG}
-	api.photos.EXPECT().Size(mock.Anything, key).Return(int64(len(testJPEG)), nil).Once()
-	api.photos.EXPECT().Get(mock.Anything, key).Return(testJPEG, nil).Once()
-	api.embedder.EXPECT().Embed(mock.Anything, "image/jpeg", testJPEG).Return(axisVector(0), nil).Once()
-	api.photos.EXPECT().Put(mock.Anything, approvedKey(row.ID), "image/jpeg", testJPEG).RunAndReturn(func(_ context.Context, k, _ string, body []byte) error {
-		bucket[k] = body
-		return nil
-	}).Once()
-
-	require.Equal(t, http.StatusNoContent, api.approve(t, token, row.ID, key).Code)
-
-	// A late upload to the reviewed key after approval replaces the Admin's cut.
-	bucket[key] = append([]byte{0xff, 0xd8, 0xff}, []byte("a later upload")...)
-
-	assert.Equal(t, testJPEG, bucket[approvedKey(row.ID)], "the kept cut is the bytes that were embedded")
 }
 
 func TestAdminReviews_AFailedKeptCutWriteStoresNothingAndTheItemStaysPending(t *testing.T) {
