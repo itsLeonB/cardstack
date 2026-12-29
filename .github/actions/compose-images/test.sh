@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 awk '
-  /^    - name: Give each image its own layer cache scope$/ { scope = 1; next }
+  /^      id: scopes$/ { scope = 1; next }
   scope && /^      run: \|$/ { run = 1; next }
   run && /^      env:/ { exit }
   run { sub(/^        /, ""); print }
