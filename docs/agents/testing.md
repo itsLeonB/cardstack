@@ -19,9 +19,21 @@ Each worktree gets its own stack (the built images carry fixed tags such as `car
 
 The pre-commit hook and `docs/git.md` define the fast commit checks. Run affected tests and report failures. A checkpoint commit or push records work; it does not mean the work is complete. Never bypass the pre-commit hook.
 
+Finish focused regressions and any independent review required for the task before the final full verification run. Fix review findings and rerun affected tests first, then run the full gates on the unchanged final source.
+
 Before declaring code or configuration work complete or ready to merge, run the full verification script for each affected component on the final source, including required authenticated end-to-end tests. Fast checks or a focused package test alone do not meet this gate. If a check fails, skips required coverage or cannot run, report the work as incomplete with the command, cause or missing prerequisite, and log location. A failed or blocked full gate does not prohibit a checkpoint commit when the fast checks pass.
 
 When a broad check fails outside the changed flow, keep the result red until you establish its cause. Inspect the first failure and run a focused reproduction. If you suspect an existing failure, compare with the unchanged base in a separate prepared checkout. Do not loop over the full suite hoping for a green result, weaken assertions or disable required checks. Report whether the cause is confirmed, unresolved, or tied to the change.
+
+## Save recovery
+
+For browser save flows with retries or persisted drafts, check these paths in focused tests and review before the full verification run:
+
+- A request commits but its response is lost: retries, navigation and reload preserve the original payload and submission key.
+- A confirmed rejection permits correction without silently accepting an older saved payload as success.
+- Late replies preserve newer drafts, stay within their session and do not navigate an unmounted form.
+- Storage read, write and cleanup failures leave a safe recovery path; cleanup errors do not hide a confirmed save.
+- A conflict preserves corrections and offers an explicit exit. Only the user's discard action removes the conflicting draft; a new save flow gets a fresh submission key.
 
 ## Run the checks
 
