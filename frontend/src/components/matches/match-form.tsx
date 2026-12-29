@@ -27,7 +27,10 @@ import {
   finishPlayedMatch,
   updatePlayedMatch,
 } from "@/generated/endpoints/matches/matches"
-import type { PlayedMatchSummary } from "@/generated/models"
+import type {
+  CreatePlayedMatchInputBody,
+  PlayedMatchSummary,
+} from "@/generated/models"
 import { CreatePlayedMatchBody } from "@/generated/endpoints/matches/matches.zod"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { errorDetail } from "@/lib/collections"
@@ -50,6 +53,22 @@ const firstPlayers: {
 
 const unconfirmedCreateMessage =
   "Save was not confirmed. Your details are locked for a safe retry. Retry save to open the saved Match, or save it if it did not commit."
+
+function sameCreationDetails(
+  record: PlayedMatchSummary,
+  input: Omit<CreatePlayedMatchInputBody, "creationKey">
+) {
+  return (
+    record.deck.id === input.deckId &&
+    record.playedDate === input.playedDate &&
+    record.eventName === (input.eventName ?? "") &&
+    record.firstPlayer === (input.firstPlayer ?? "unknown") &&
+    record.notes === (input.notes ?? "") &&
+    record.opponentNameOverride === (input.opponentNameOverride ?? "") &&
+    JSON.stringify(record.opponentKeyPokemon ?? []) ===
+      JSON.stringify(input.opponentKeyPokemon ?? [])
+  )
+}
 
 export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
   const sessionId = clerkAuth.currentSessionId()
@@ -124,6 +143,9 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         : null
   )
   const [saved, setSaved] = useState(false)
+  const [conflictingMatchId, setConflictingMatchId] = useState<string | null>(
+    null
+  )
   const errorRef = useRef<HTMLParagraphElement>(null)
   const resultRef = useRef<HTMLButtonElement>(null)
   const version = useDeckSessionVersion()
@@ -164,11 +186,15 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
   }, [error])
 
   function clearPendingCreation() {
-    if (
-      storageKey &&
-      sessionStorage.getItem(storageKey) === submittedCreation.current
-    ) {
-      sessionStorage.removeItem(storageKey)
+    try {
+      if (
+        storageKey &&
+        sessionStorage.getItem(storageKey) === submittedCreation.current
+      ) {
+        sessionStorage.removeItem(storageKey)
+      }
+    } catch {
+      // A retained draft can replay safely; cleanup must not hide a confirmed save.
     }
   }
 
@@ -215,7 +241,8 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         (response.status === 200 || response.status === 201) &&
         "data" in response.data
       ) {
-        if (!match) clearPendingCreation()
+        if (!match && sameCreationDetails(response.data.data, data))
+          clearPendingCreation()
         recordVersion.current = response.data.data.version
         await cacheMatch(response.data.data)
         savedBeforeFinish.current = finish
@@ -255,6 +282,13 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         return
       }
       const record = response.data.data
+      if (!match && !sameCreationDetails(record, data)) {
+        setConflictingMatchId(record.id)
+        setError(
+          "This Match was already saved with different details. Your draft is still here. Open the saved Match to review it before changing it."
+        )
+        return
+      }
       if (finish) await cacheMatch(record)
       if (!mounted.current || clerkAuth.currentSessionVersion() !== version)
         return
@@ -569,6 +603,43 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         >
           {error}
         </p>
+      )}
+      {conflictingMatchId && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to="/matches/$matchId"
+            params={{ matchId: conflictingMatchId }}
+            className="text-foreground underline underline-offset-4"
+          >
+            Open saved Match
+          </Link>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              try {
+                if (
+                  !storageKey ||
+                  sessionStorage.getItem(storageKey) !==
+                    submittedCreation.current
+                ) {
+                  setError(
+                    "The pending Match changed. Reload before discarding it."
+                  )
+                  return
+                }
+                sessionStorage.removeItem(storageKey)
+                void navigate({ to: "/matches" })
+              } catch {
+                setError(
+                  "Could not discard this draft. Check browser storage and try again."
+                )
+              }
+            }}
+          >
+            Discard corrected draft
+          </Button>
+        </div>
       )}
       <p role="status" className="text-sm">
         {saved

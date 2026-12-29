@@ -24,6 +24,31 @@ import { clerkAuth } from "@/lib/clerk-auth"
 import { playedMatchKeys, usePlayedMatch } from "@/lib/played-matches"
 import { MatchForm } from "./match-form"
 
+function createdMatch(
+  input: Parameters<typeof createPlayedMatch>[0],
+  id = "saved-match"
+): PlayedMatchSummary {
+  return {
+    id,
+    version: 1,
+    status: "in_progress",
+    result: "",
+    playedDate: input.playedDate ?? "2026-12-28",
+    eventName: input.eventName ?? "",
+    firstPlayer: input.firstPlayer ?? "unknown",
+    notes: input.notes ?? "",
+    opponentNameOverride: input.opponentNameOverride ?? "",
+    opponentKeyPokemon: input.opponentKeyPokemon ?? [],
+    opponentDisplayName: "Opponent Deck",
+    deck: {
+      id: input.deckId,
+      nameOverride: "",
+      displayName: "Dragapult ex",
+      keyPokemon: ["Dragapult ex"],
+    },
+  }
+}
+
 beforeEach(() => {
   vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("match-session")
 })
@@ -169,15 +194,78 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
 )
 
 it.each([
-  { retryStatus: 429, rejected: false, lateStatus: 0 },
-  { retryStatus: 503, rejected: false, lateStatus: 0 },
-  { retryStatus: 400, rejected: false, lateStatus: 0 },
-  { retryStatus: 400, rejected: true, lateStatus: 0 },
-  { retryStatus: 400, rejected: true, lateStatus: 400 },
-  { retryStatus: 400, rejected: true, lateStatus: 201 },
+  {
+    retryStatus: 429,
+    rejected: false,
+    lateStatus: 0,
+    cleanupFailure: "",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 429,
+    rejected: false,
+    lateStatus: 0,
+    cleanupFailure: "get",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 429,
+    rejected: false,
+    lateStatus: 0,
+    cleanupFailure: "remove",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 400,
+    rejected: true,
+    lateStatus: 201,
+    cleanupFailure: "",
+    replayOriginal: true,
+  },
+  {
+    retryStatus: 503,
+    rejected: false,
+    lateStatus: 0,
+    cleanupFailure: "",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 400,
+    rejected: false,
+    lateStatus: 0,
+    cleanupFailure: "",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 400,
+    rejected: true,
+    lateStatus: 0,
+    cleanupFailure: "",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 400,
+    rejected: true,
+    lateStatus: 400,
+    cleanupFailure: "",
+    replayOriginal: false,
+  },
+  {
+    retryStatus: 400,
+    rejected: true,
+    lateStatus: 201,
+    cleanupFailure: "",
+    replayOriginal: false,
+  },
 ])(
-  "recovers an unconfirmed creation: $retryStatus, rejected=$rejected, late=$lateStatus",
-  async ({ retryStatus, rejected, lateStatus }) => {
+  "recovers an unconfirmed creation: $retryStatus, rejected=$rejected, late=$lateStatus, cleanup=$cleanupFailure, replay=$replayOriginal",
+  async ({
+    retryStatus,
+    rejected,
+    lateStatus,
+    cleanupFailure,
+    replayOriginal,
+  }) => {
     let resolveFirst: ((response: Response) => void) | undefined
     const requests: Parameters<typeof createPlayedMatch>[0][] = []
     vi.stubGlobal(
@@ -192,7 +280,7 @@ it.each([
               })
             throw new TypeError("response lost after commit")
           }
-          if (requests.length === 3 && lateStatus)
+          if (requests.length === 3 && lateStatus && !replayOriginal)
             throw new TypeError("corrected save outcome unknown")
           if (requests.length === 2)
             return Response.json(
@@ -203,7 +291,15 @@ it.each([
               { status: retryStatus }
             )
           return Response.json(
-            { data: { id: "saved-match", version: 1 } },
+            {
+              data: createdMatch(
+                replayOriginal &&
+                  requests[requests.length - 1].creationKey ===
+                    requests[0].creationKey
+                  ? requests[0]
+                  : requests[requests.length - 1]
+              ),
+            },
             { status: 201 }
           )
         }
@@ -325,18 +421,83 @@ it.each([
       }
       await user.type(notes, " corrected")
     }
+    if (replayOriginal) {
+      await act(async () => {
+        resolveFirst?.(
+          Response.json({ data: createdMatch(requests[0]) }, { status: 201 })
+        )
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+    }
+    const cleanupError = cleanupFailure
+      ? vi
+          .spyOn(
+            Storage.prototype,
+            cleanupFailure === "get" ? "getItem" : "removeItem"
+          )
+          .mockImplementation(() => {
+            throw new DOMException("Cleanup blocked", "SecurityError")
+          })
+      : null
     await user.click(
       screen.getByRole("button", {
         name: rejected ? "Save Match" : "Retry save",
       })
     )
+    if (replayOriginal) {
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "different details"
+      )
+      expect(router.state.location.pathname).toBe("/matches/new")
+      expect(requests).toHaveLength(3)
+      expect(requests[2].creationKey).toBe(requests[0].creationKey)
+      currentView.unmount()
+      currentView = mount()
+      expect(
+        (await screen.findByLabelText<HTMLTextAreaElement>("Notes (optional)"))
+          .value
+      ).toBe("Do not duplicate this game corrected")
+      await user.click(screen.getByRole("button", { name: "Retry save" }))
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "different details"
+      )
+      await user.click(screen.getByRole("link", { name: "Open saved Match" }))
+      await screen.findByText("Saved Match")
+      await router.navigate({ to: "/matches/new" })
+      await user.click(
+        await screen.findByRole("button", { name: "Retry save" })
+      )
+      await screen.findByRole("alert")
+      await user.click(
+        screen.getByRole("button", { name: "Discard corrected draft" })
+      )
+      await screen.findByText("History")
+      await router.navigate({ to: "/matches/new" })
+      const freshNotes =
+        await screen.findByLabelText<HTMLTextAreaElement>("Notes (optional)")
+      expect(freshNotes.value).toBe("")
+      expect(freshNotes.closest("fieldset")?.disabled).toBe(false)
+      await user.click(screen.getByRole("combobox", { name: "Your Deck" }))
+      await user.click(
+        await screen.findByRole("option", { name: "Dragapult ex" })
+      )
+      await user.click(screen.getByRole("button", { name: "Save Match" }))
+      await screen.findByText("Saved Match")
+      expect(requests[requests.length - 1].creationKey).not.toBe(
+        requests[0].creationKey
+      )
+      expect(requests[requests.length - 1].notes).toBe("")
+      currentView.unmount()
+      client.clear()
+      return
+    }
     if (lateStatus) {
       await screen.findByRole("alert")
       await act(async () => {
         resolveFirst?.(
           Response.json(
             lateStatus === 201
-              ? { data: { id: "older-match", version: 1 } }
+              ? { data: createdMatch(requests[0], "older-match") }
               : { detail: "Old rejection", code: "match_input_rejected" },
             { status: lateStatus }
           )
@@ -353,7 +514,18 @@ it.each([
       await user.click(screen.getByRole("button", { name: "Retry save" }))
     }
     await screen.findByText("Saved Match")
-    expect(requests).toHaveLength(lateStatus ? 4 : 3)
+    cleanupError?.mockRestore()
+    if (cleanupFailure) {
+      await router.navigate({ to: "/matches/new" })
+      expect(
+        (await screen.findByLabelText<HTMLTextAreaElement>("Notes (optional)"))
+          .value
+      ).toBe("Do not duplicate this game")
+      await user.click(screen.getByRole("button", { name: "Retry save" }))
+      await screen.findByText("Saved Match")
+      expect(requests[3]).toEqual(requests[0])
+    }
+    expect(requests).toHaveLength(lateStatus || cleanupFailure ? 4 : 3)
     expect(requests[0].creationKey).toEqual(expect.any(String))
     expect(String(requests[0].creationKey).length).toBeGreaterThan(0)
     expect(requests[1]).toEqual(requests[0])
