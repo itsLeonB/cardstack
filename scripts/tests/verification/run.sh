@@ -135,12 +135,12 @@ for command in 'check-generated.sh backend' 'go build ./...' 'go vet ./...' 'gof
   grep -F -- "$command" "$TRACE" >/dev/null
 done
 test "$(grep -c ' up ' "$TRACE")" -eq 2
-grep -F -- 'up -d --build --wait backend-tools' "$TRACE" >/dev/null
-grep -F -- 'up -d --build --wait db' "$TRACE" >/dev/null
+grep -F -- '--wait backend-tools' "$TRACE" >/dev/null
+grep -F -- '--wait db' "$TRACE" >/dev/null
 : > "$TRACE"
 fail env FAIL_CHECK=1 bash "$fixture/scripts/verification/backend.sh"
-! grep -F -- 'go build' "$TRACE"
-! grep -F -- '--wait db' "$TRACE"
+fail grep -F -- 'go build' "$TRACE"
+fail grep -F -- '--wait db' "$TRACE"
 for pkg in frontend admin; do
   : > "$TRACE"
   pass bash "$fixture/scripts/verification/frontend.sh" --package "$pkg" codegen
@@ -271,13 +271,13 @@ for command in '--wait backend-tools' '--wait frontend-tools' 'bun install --fro
   : > "$TRACE"
   fail env FAIL_MATCH="$command" bash "$fixture/.githooks/pre-commit"
   if [ "$command" = '--wait backend-tools' ]; then
-    ! grep -F -- 'backend-tools go vet' "$TRACE"
-    ! grep -F -- 'check-generated.sh backend' "$TRACE"
+    fail grep -F -- 'backend-tools go vet' "$TRACE"
+    fail grep -F -- 'check-generated.sh backend' "$TRACE"
     grep -F -- 'check-generated.sh admin' "$TRACE" >/dev/null
   else
-    ! grep -F -- 'bun run lint' "$TRACE"
-    ! grep -F -- 'check-generated.sh frontend' "$TRACE"
-    ! grep -F -- 'check-generated.sh admin' "$TRACE"
+    fail grep -F -- 'bun run lint' "$TRACE"
+    fail grep -F -- 'check-generated.sh frontend' "$TRACE"
+    fail grep -F -- 'check-generated.sh admin' "$TRACE"
     grep -F -- 'check-generated.sh backend' "$TRACE" >/dev/null
     test "$(grep -c -- '--wait frontend-tools' "$TRACE")" -eq 2
   fi
@@ -285,12 +285,12 @@ done
 for command in '--wait backend-tools' '--wait db'; do
   : > "$TRACE"
   fail env FAIL_MATCH="$command" bash "$fixture/scripts/verification/backend.sh"
-  ! grep -F -- 'go test' "$TRACE"
+  fail grep -F -- 'go test' "$TRACE"
 done
 for command in '--wait frontend-tools' 'bun install --frozen-lockfile' 'bun run lint'; do
   : > "$TRACE"
   fail env FAIL_MATCH="$command" bash "$fixture/scripts/verification/frontend.sh" --package admin
-  ! grep -F -- 'bun run check' "$TRACE"
+  fail grep -F -- 'bun run check' "$TRACE"
 done
 echo 'PASS: hook collects check failures; setup failures block dependent checks; full gates stop early'
 
