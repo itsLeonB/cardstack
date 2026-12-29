@@ -4,7 +4,7 @@ The audit reviewed 2,261 test declarations and 24 shell-test groups. It removed 
 
 ## Results
 
-Ten baseline rounds and ten after-change rounds completed. The after-change sample includes one E2E timeout; it is not a fully green repeat run.
+Ten baseline rounds and ten after-change rounds completed. The after-change sample includes one E2E timeout; it is not a fully green repeat run. The later repair passes separate checks.
 
 | Measurement | Before | After | Observed decrease |
 | --- | ---: | ---: | ---: |
@@ -14,15 +14,15 @@ Ten baseline rounds and ten after-change rounds completed. The after-change samp
 | Backend CI workflow | 454 s | 255 s | 43.8% |
 | E2E CI workflow | 497 s | 316 s | 36.4% |
 
-Both full component verification gates passed, including the 126-case signed-in-required browser suite. The timed after-change run had 109 of 110 component commands pass. Round 9 timed out clicking Load more in the protected guest inventory retry test; a focused run passed once, which does not resolve its cause. The failed round stays in the timing sample.
+Both full component verification gates passed, including the 126-case signed-in-required browser suite. The timed after-change run had 109 of 110 component commands pass. Round 9 timed out clicking Load more in the protected guest inventory retry test. A later test-only repair removes an extra retry trigger: scrolling starts page 2, so the test now waits for its failed response before the existing manual retry. A forced old schedule reproduced the timeout; the fixed schedule passed three times, followed by ten focused passes, the full spec and the full frontend gate. The failed benchmark round stays in the sample. Its exact request order remains unknown without a trace.
 
 Local rounds run backend, frontend, Admin, E2E, six shell harnesses and the tools module in sequence. Host load and other Docker workloads varied. These are observed timings, not an isolated causal experiment.
 
 CI compares the [initial PR E2E run](https://github.com/itsLeonB/cardstack/actions/runs/52502119944) and [Backend run](https://github.com/itsLeonB/cardstack/actions/runs/52502119880) with the [warm-cache E2E run](https://github.com/itsLeonB/cardstack/actions/runs/52510637114) and [Backend run](https://github.com/itsLeonB/cardstack/actions/runs/52510637289). Each CI phase has one sample. The initial PR already contains the five backend test cuts, before the signing-key and cache fixes. The cold-cache after interval was 446 seconds. Workflow wall time includes setup and teardown; overlapping workflows are not summed. The shared three-workflow interval and the full six-workflow after interval both finish at 316 seconds.
 
-[Machine-readable measurements](metrics.json) record revisions, round times, component medians, CI links and limits.
+The timed after sample and warm CI sample precede that final retry-test repair. Separate checks verify the repair; they do not replace a benchmark round. [Machine-readable measurements](metrics.json) record revisions, round times, component medians, CI links and limits.
 
-The test and support source count fell from 79,686 to 79,585 lines across the same 307 files. Product source code did not change.
+The eight cuts reduced test and support source from 79,686 to 79,585 lines. The later retry-test repair adds 12 net lines, leaving 79,597 lines across the same 307 files. Product source code did not change.
 
 ## What changed
 

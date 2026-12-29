@@ -25,7 +25,7 @@
       "passed_component_commands": 109,
       "failed_component_commands": 1,
       "all_rounds_passed": false,
-      "failure": "Round 9: Guest retries failed inventory page 2; Load more click timeout. Focused rerun passed once. Cause under investigation; failure remains included in timing samples."
+      "failure": "Round 9: Guest retries failed inventory page 2; Load more click timeout. Retained in the timing sample. A later test-only scheduling repair passed independent review and separate focused/full gates; see verification."
     },
     "rounds": [
       {
@@ -299,7 +299,7 @@
     "after_declarations": 2253,
     "deleted_declarations": 8,
     "baseline_test_support_lines": 79686,
-    "after_test_support_lines": 79585,
+    "after_test_support_lines": 79597,
     "product_source_lines_changed": 0,
     "verified_good_cases_retained": 17,
     "uncertain_cases_protected": 7,
@@ -337,5 +337,48 @@
       "Historical good cases include intentional development regression checks, not only spontaneous bugs.",
       "Remote agent history was not available."
     ]
+  },
+  "verification": {
+    "final_source_sha_before_results_update": "f3b08ae2dfc0a37d850044cb311a9f93d72512b6",
+    "post_benchmark_fixture_repair": {
+      "source_commit": "1f4ce97208a6c7e25ecf8db95f7ce78f1ec367cb",
+      "integrated_commit": "f3b08ae2",
+      "test": "Guest retries failed inventory page 2",
+      "change": "Remove the initial click that can trigger an extra retry after scrolling auto-loads page 2; await the page-2 HTTP 503 before the existing error check and explicit manual retry. No assertions, retries or timeouts weakened.",
+      "forced_old_schedule": {
+        "passed": 0,
+        "failed": 1,
+        "failure": "Same second click waits on disabled then detached Load more"
+      },
+      "forced_fixed_schedule": {
+        "passed": 3,
+        "failed": 0
+      },
+      "natural_old_focused": {
+        "passed": 10,
+        "failed": 0
+      },
+      "fixed_focused": {
+        "passed": 10,
+        "failed": 0
+      },
+      "full_inventory_spec": {
+        "passed": 10,
+        "failed": 0
+      },
+      "limit": "The original failed round has no trace. Controlled scheduling reproduces its visible failure; it does not prove the original request order."
+    },
+    "independent_retry_fix_review": "accepted; no source findings",
+    "final_root_frontend_gate": {
+      "exit_code": 0,
+      "frontend_cases_passed": 1122,
+      "admin_cases_passed": 198,
+      "signed_in_required_e2e_cases_passed": 126
+    },
+    "final_backend_gate": {
+      "exit_code": 0,
+      "source_relation": "Exact backend source unchanged since the passed full backend verification."
+    },
+    "measured_after_scope": "The ten after timing rounds and warm CI sample precede the final test-only retry repair. The failed round remains in those samples; post-repair checks are separate, not replacement rounds."
   }
 }
