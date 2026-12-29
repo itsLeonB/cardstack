@@ -17,25 +17,41 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Restore the package cache
+    - name: Restore Go build and module caches
+      if: inputs.cache == 'go' || contains(inputs.services, 'backend-tools')
       uses: actions/cache@v4
       with:
-        path: ~/.cache/cardstack-${{ inputs.cache }}
+        path: ~/.cache/cardstack-go
+        # Source changes need a new snapshot; separate race and build jobs.
         key: >-
-          cardstack-${{ inputs.cache }}-${{ hashFiles(inputs.lockfiles) }}
+          cardstack-go-${{ runner.os }}-${{ runner.arch }}-${{
+          github.job }}-${{ hashFiles('backend/**') }}
         restore-keys: |
-          cardstack-${{ inputs.cache }}-
+          cardstack-go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+          cardstack-go-${{ runner.os }}-${{ runner.arch }}-
+          cardstack-go-
 
-    - name: Point the tooling containers at the cache directory
+    - name: Restore the package cache
+      if: inputs.cache == 'bun'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/cardstack-bun
+        key: cardstack-bun-${{ hashFiles(inputs.lockfiles) }}
+        restore-keys: |
+          cardstack-bun-
+
+    - name: Point the tooling containers at the cache directories
       shell: bash
       run: |
-        dir="$HOME/.cache/cardstack-${{ inputs.cache }}"
-        mkdir -p "$dir"
-        echo "${INPUT_CACHE^^}_CACHE_DIR=$dir" >> "$GITHUB_ENV"
-        # The images are built below, so the scripts must not build again.
-        echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
-      env:
-        INPUT_CACHE: ${{ inputs.cache }}
+        go_cache="$HOME/.cache/cardstack-go"
+        bun_cache="$HOME/.cache/cardstack-bun"
+        mkdir -p "$go_cache" "$bun_cache"
+        {
+          echo "GO_CACHE_DIR=$go_cache"
+          echo "BUN_CACHE_DIR=$bun_cache"
+          # The images are built below, so the scripts must not build again.
+          echo "SKIP_BUILD=1"
+        } >> "$GITHUB_ENV"
 
     - name: Set up Buildx
       uses: docker/setup-buildx-action@v3

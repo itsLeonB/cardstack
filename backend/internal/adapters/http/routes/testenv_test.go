@@ -44,16 +44,16 @@ const (
 	testKeyID       = "ins_test"
 )
 
+var testSigningKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, 2048)
+})
+
 // testAPI is the whole API over a real local Postgres (docs/adr/0005: feature
 // tests run against the full real stack). Tokens are real RS256 JWTs checked by
 // the real ClerkVerifier; only the fetch of Clerk's published keys is faked, so
 // the tests need no network access to Clerk. See
 // internal/domain/repository/repository_test_helper_test.go for how to start a
 // matching Postgres 18 locally.
-var testSigningKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
-	return rsa.GenerateKey(rand.Reader, 2048)
-})
-
 type testAPI struct {
 	batch *mocks.MockBatchEmbedder
 	humatest.TestAPI
