@@ -6,7 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,10 +25,13 @@ import (
 // fakeGemini answers the Gemini Developer API calls the batch embedder makes:
 // the resumable file upload, batch create and get, and the result download.
 type fakeGemini struct {
-	srv       *httptest.Server
-	uploaded  []byte
-	createdAt string
-	jobState  string
+	srv           *httptest.Server
+	discardUpload bool
+	uploadStatus  int
+	onUploadStart func()
+	uploaded      []byte
+	createdAt     string
+	jobState      string
 	// noOutput makes a finished job report no result file.
 	noOutput bool
 	results  string
@@ -36,7 +44,7 @@ type fakeGemini struct {
 	deleted bool
 }
 
-func newFakeGemini(t *testing.T) *fakeGemini {
+func newFakeGemini(t testing.TB) *fakeGemini {
 	t.Helper()
 	f := &fakeGemini{}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -45,6 +53,12 @@ func newFakeGemini(t *testing.T) *fakeGemini {
 }
 
 func (f *fakeGemini) serve(w http.ResponseWriter, r *http.Request) {
+	if f.discardUpload && r.URL.Path == "/upload-target" {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -60,9 +74,21 @@ func (f *fakeGemini) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(`{}`))
 	case r.Header.Get("X-Goog-Upload-Command") == "start":
+		if f.onUploadStart != nil {
+			f.onUploadStart()
+		}
 		w.Header().Set("X-Goog-Upload-URL", f.srv.URL+"/upload-target")
 	case r.URL.Path == "/upload-target":
-		f.uploaded = body
+		if f.uploadStatus != 0 {
+			http.Error(w, "upload refused", f.uploadStatus)
+			return
+		}
+		f.uploaded = append(f.uploaded, body...)
+		if !strings.Contains(r.Header.Get("X-Goog-Upload-Command"), "finalize") {
+			w.Header().Set("X-Goog-Upload-Status", "active")
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
 		w.Header().Set("X-Goog-Upload-Status", "final")
 		_, _ = w.Write([]byte(`{"file":{"name":"files/input-1","uri":"` + f.srv.URL + `/files/input-1"}}`))
 	case strings.HasSuffix(r.URL.Path, ":asyncBatchEmbedContent"):
@@ -86,7 +112,7 @@ func (f *fakeGemini) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func newTestEmbedder(t *testing.T, f *fakeGemini) *GeminiBatchEmbedder {
+func newTestEmbedder(t testing.TB, f *fakeGemini) *GeminiBatchEmbedder {
 	t.Helper()
 	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
 		APIKey:      "test-key",
@@ -95,6 +121,133 @@ func newTestEmbedder(t *testing.T, f *fakeGemini) *GeminiBatchEmbedder {
 	})
 	require.NoError(t, err)
 	return &GeminiBatchEmbedder{client: client, model: "gemini-embedding-2"}
+}
+
+// BenchmarkGeminiBatchEmbedder_Prepare measures allocations, not peak RSS; the fake discards upload chunks.
+func BenchmarkGeminiBatchEmbedder_Prepare(b *testing.B) {
+	f := newFakeGemini(b)
+	f.discardUpload = true
+	e := newTestEmbedder(b, f)
+	images := make([]embedding.Image, 16)
+	for i := range images {
+		images[i] = embedding.Image{Key: "card", MIMEType: "image/png", Data: make([]byte, 1<<20)}
+	}
+	b.ReportAllocs()
+	b.SetBytes(16 << 20)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, err := e.Prepare(b.Context(), images)
+		require.NoError(b, err)
+	}
+}
+
+func TestGeminiBatchEmbedder_PrepareCleansUpAfterFailure(t *testing.T) {
+	for _, scenario := range []string{"upload refused", "canceled before preparation", "canceled during upload", "temp directory missing"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TMPDIR", dir)
+			f := newFakeGemini(t)
+			e := newTestEmbedder(t, f)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			switch scenario {
+			case "upload refused":
+				f.uploadStatus = http.StatusBadRequest
+			case "canceled before preparation":
+				cancel()
+			case "canceled during upload":
+				f.onUploadStart = cancel
+			case "temp directory missing":
+				t.Setenv("TMPDIR", filepath.Join(dir, "missing"))
+			}
+			input, err := e.Prepare(ctx, []embedding.Image{{Key: "card", MIMEType: "image/png", Data: []byte("png")}})
+			require.Error(t, err)
+			assert.Empty(t, input)
+			assert.Zero(t, f.creates)
+			if strings.HasPrefix(scenario, "canceled") {
+				assert.ErrorContains(t, err, context.Canceled.Error())
+				assert.ErrorIs(t, ctx.Err(), context.Canceled)
+			}
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
+}
+
+func TestGeminiBatchEmbedder_PrepareCleansUpAfterWriteFailure(t *testing.T) {
+	if os.Getenv("GEMINI_TEST_WRITE_LIMIT") == "" {
+		// A child process keeps the real file-size limit out of other tests.
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGeminiBatchEmbedder_PrepareCleansUpAfterWriteFailure$")
+		cmd.Env = append(os.Environ(), "GEMINI_TEST_WRITE_LIMIT=1")
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return
+	}
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	f := newFakeGemini(t)
+	e := newTestEmbedder(t, f)
+	signal.Ignore(syscall.SIGXFSZ)
+	require.NoError(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 1024, Max: 1024}))
+	input, err := e.Prepare(t.Context(), []embedding.Image{{Key: "card", MIMEType: "image/png", Data: make([]byte, 4096)}})
+	require.ErrorContains(t, err, "encoding image card")
+	assert.Empty(t, input)
+	assert.Empty(t, f.uploaded)
+	assert.Zero(t, f.creates)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+// cancelAfterWriteContext cancels once preparation writes its first image to disk.
+type cancelAfterWriteContext struct {
+	context.Context
+	cancel  context.CancelFunc
+	dir     string
+	written string
+}
+
+func (c *cancelAfterWriteContext) Err() error {
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(c.dir, entry.Name()))
+		if err != nil {
+			return err
+		}
+		if len(data) > 0 {
+			c.written = string(data)
+			c.cancel()
+			break
+		}
+	}
+	return c.Context.Err()
+}
+
+func TestGeminiBatchEmbedder_PrepareStopsBetweenImages(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	f := newFakeGemini(t)
+	e := newTestEmbedder(t, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	preparing := &cancelAfterWriteContext{Context: ctx, cancel: cancel, dir: dir}
+	input, err := e.Prepare(preparing, []embedding.Image{
+		{Key: "first", MIMEType: "image/png", Data: []byte("png-a")},
+		{Key: "second", MIMEType: "image/png", Data: []byte("png-b")},
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, preparing.written, `"key":"first"`)
+	assert.NotContains(t, preparing.written, `"key":"second"`)
+	assert.Empty(t, input)
+	assert.Empty(t, f.uploaded)
+	assert.Zero(t, f.creates)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }
 
 // axisVector is a vector of the configured dimension with value on one axis.
@@ -132,13 +285,16 @@ func errorResult(t *testing.T, key, message string) string {
 }
 
 func TestGeminiBatchEmbedder_SubmitUploadsOneLinePerImageAndCreatesTheJob(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
 	f := newFakeGemini(t)
 	e := newTestEmbedder(t, f)
 
-	job, err := submitTestBatch(e, context.Background(), []embedding.Image{
+	images := []embedding.Image{
 		{Key: "card-a", MIMEType: "image/png", Data: []byte("png-a")},
 		{Key: "card-b", MIMEType: "image/jpeg", Data: []byte("jpeg-b")},
-	})
+	}
+	job, err := submitTestBatch(e, context.Background(), images)
 	require.NoError(t, err)
 	assert.Equal(t, "batches/job-1", job)
 
@@ -147,10 +303,19 @@ func TestGeminiBatchEmbedder_SubmitUploadsOneLinePerImageAndCreatesTheJob(t *tes
 	assert.Contains(t, lines[0], `"output_dimensionality":1536`)
 	assert.Contains(t, lines[0], `"mimeType":"image/png"`)
 
-	var first batchLine
-	require.NoError(t, json.Unmarshal([]byte(lines[0]), &first))
-	assert.Equal(t, "card-a", first.Key)
-	assert.Equal(t, []byte("png-a"), first.Request.Content.Parts[0].InlineData.Data)
+	for i, img := range images {
+		var line batchLine
+		require.NoError(t, json.Unmarshal([]byte(lines[i]), &line))
+		assert.Equal(t, img.Key, line.Key)
+		require.NotNil(t, line.Request.Content)
+		require.Len(t, line.Request.Content.Parts, 1)
+		assert.Equal(t, embedding.Dimensions, line.Request.OutputDimensionality)
+		assert.Equal(t, img.MIMEType, line.Request.Content.Parts[0].InlineData.MIMEType)
+		assert.Equal(t, img.Data, line.Request.Content.Parts[0].InlineData.Data)
+	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 
 	assert.Contains(t, f.createdAt, "files/input-1", "the job reads the uploaded file")
 }
