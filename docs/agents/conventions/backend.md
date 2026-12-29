@@ -34,6 +34,10 @@ These apply to every backend change, whether made by the orchestrator or a compo
 - Write with check-then-act inside `crud.Transactor.WithinTransaction(ctx, func(ctx context.Context) error)`, passing the callback's `ctx` to every repository call so they join the transaction. Fetch the row with `FindFirst` and `Specification.ForUpdate: true`, check the rule (existence, ownership, capacity), set the new value on the entity struct, then pass it to `Update`. Never infer the outcome from `RowsAffected`. Locking the owning row (the Collection) before checking a limit against current data serializes concurrent writers, so a unique-violation race cannot reach the insert.
 - When a nearest-vector query carries a selective filter (Expansion Set or rarity), run it inside a transaction with `SET LOCAL hnsw.iterative_scan = 'strict_order'`, so the HNSW index does not skip matching rows and the result stays ordered by distance. Use an exact scan only when the deployed pgvector version lacks iterative scans.
 
+## Migrations
+
+- Once a migration file appears in a pushed commit on an open PR, keep its contents and filename unchanged, including after the PR closes or merges. Use a new migration for later schema changes. Before opening a PR, you may edit migration files newly added on that branch; keep migrations inherited from the base branch unchanged.
+
 ## Commands
 
 - Make a batch command (`cmd/host-images`, `cmd/ingest-pokemon-asia`, any run that loops over rows, sets or files) log its progress while it works, not only at its start and end: one `logger.Infof` line per unit of work as it finishes, with its position out of the total when the total is known (`[3/94] hosted set MA6`), then a closing summary line. A silent run between its first and last line looks hung, and a failure's line shows how far it got. Where a unit is too small to log each (one card among thousands), log once per batch (`processed 400/1200`). A unit the run skips says so (`up to date`). This covers the code the command calls, not servers (`cmd/api`) or one-shot tools (`cmd/genspec`).
