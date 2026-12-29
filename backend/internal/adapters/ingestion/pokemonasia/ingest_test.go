@@ -14,6 +14,9 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/core/catalogprogress"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
 	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/stretchr/testify/assert"
@@ -652,11 +655,112 @@ func TestIngester_SweepRarities_ResolvesCodesPerCard(t *testing.T) {
 	assert.Equal(t, map[string]string{"100": "C", "200": "ZZZ"}, byCard)
 }
 
+func TestIngester_IngestSet_SweepsOnlyWhenDetailsNeeded(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		work        string
+		extraWork   string
+		wantRarity  int64
+		wantDetails int64
+		wantHosted  int64
+	}{
+		{name: "all final", work: "final"},
+		{name: "review only", work: "review"},
+		{name: "hosting only", work: "hosting-only", wantHosted: 1},
+		{name: "one unknown", work: "final", extraWork: "unknown", wantRarity: 2, wantDetails: 1},
+		{name: "one unfinished", work: "final", extraWork: "unfinished", wantRarity: 2, wantDetails: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHostingFixture(t)
+			rt := useSourceImages(f.in, servePNG)
+			db, err := f.in.cards.GetGormInstance(t.Context())
+			require.NoError(t, err)
+			f.in.identity = service.NewCardIngestionService(f.in.transactor, f.in.sets, f.in.cards, repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](db)), f.in.client, crud.NewRepository[entity.CardEmbedding](db), nil, mapper.ImageHost{})
+			f.in.store = nil
+			require.NoError(t, ingestTestCard(f.in, t.Context(), f.set.ID, f.set.Code, "16488", "SAR"))
+			card := f.card(t)
+			updates := map[string]any{
+				"reason": "", "image_state": "hosted", "validated_image_version": "validated",
+				"hosted_image_version": "validated", "hosted_image_key": "cards/existing",
+				"accepted_number": card.LocalID, "accepted_expansion_set_id": f.set.ID,
+			}
+			if tc.work == "review" {
+				updates["reason"] = "identity-conflict"
+			}
+			if tc.work == "hosting-only" {
+				updates["image_state"] = "validated"
+				updates["hosted_image_version"] = ""
+				updates["hosted_image_key"] = ""
+			}
+			require.NoError(t, db.Model(&entity.CardSourceRecord{}).Where("source = ? AND upstream_id = ? AND expansion_set_id = ?", entity.SourcePokemonAsia, "16488", f.set.ID).Updates(updates).Error)
+			if tc.extraWork == "unfinished" {
+				require.NoError(t, f.in.identity.TrackSource(t.Context(), dto.CardSourceDiscovery{ExpansionSetID: f.set.ID, Source: entity.SourcePokemonAsia, UpstreamID: "99999"}))
+			}
+			records, err := f.in.identity.ListSources(t.Context(), dto.CardSourceListRequest{ExpansionSetID: f.set.ID, Routine: true})
+			require.NoError(t, err)
+			workByID := map[string]string{}
+			for _, record := range records {
+				workByID[record.UpstreamID] = record.Work
+			}
+			require.Equal(t, tc.work, workByID["16488"])
+			if tc.extraWork == "unfinished" {
+				require.Equal(t, "unfinished", workByID["99999"])
+			}
+			if tc.wantHosted > 0 {
+				f.in.store = f.store
+				f.store.EXPECT().Put(mock.Anything, mock.Anything, "image/png", pngBytes).Return(nil).Once()
+			}
+			imagesBefore := len(rt.hosts())
+			var listingRequests, rarityRequests, detailRequests atomic.Int64
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/card-search/list/":
+					if r.URL.Query().Get("rarity[]") == "" {
+						listingRequests.Add(1)
+					} else {
+						rarityRequests.Add(1)
+					}
+					if r.URL.Query().Get("pageNo") != "1" {
+						_, _ = fmt.Fprint(w, `<html><body><ul class="list"></ul></body></html>`)
+						return
+					}
+					_, _ = fmt.Fprint(w, `<html><body><div class="rarities"><div class="rarityOption"><input name="rarity[]" value="7"><label>SAR</label></div></div><ul class="list"><li class="card"><a href="/id/card-search/detail/16488/"></a></li>`)
+					if tc.extraWork != "" {
+						_, _ = fmt.Fprint(w, `<li class="card"><a href="/id/card-search/detail/99999/"></a></li>`)
+					}
+					_, _ = fmt.Fprint(w, `</ul></body></html>`)
+				case "/card-search/detail/99999/":
+					detailRequests.Add(1)
+					_, _ = fmt.Fprint(w, pokemonDetailFixture)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			f.in.client.baseURL = server.URL
+
+			count, err := f.in.ingestSet(t.Context(), f.set.ID, f.set.Code)
+			require.NoError(t, err)
+			assert.Empty(t, f.in.failures)
+			assert.Equal(t, int(tc.wantDetails), count)
+			assert.Equal(t, int64(2), listingRequests.Load(), "general discovery must still run")
+			assert.Equal(t, tc.wantRarity, rarityRequests.Load())
+			assert.Equal(t, tc.wantDetails, detailRequests.Load())
+			assert.Equal(t, tc.wantHosted, f.in.imagesHosted.Load())
+			assert.Equal(t, int(tc.wantHosted+tc.wantDetails), len(rt.hosts())-imagesBefore)
+			if tc.wantHosted > 0 {
+				assert.NotEmpty(t, f.card(t).ImageKey, "hosting-only work must still save the hosted image")
+			}
+		})
+	}
+}
+
 // TestIngester_IngestSet_RarityPageFailure_DoesNotFalselyReportCardsMissing
 // confirms that when a rarity page fetch exhausts its retries, the cards
 // that sweep couldn't reach are recorded with a message pointing at the
 // incomplete sweep, not the misleading "not found under any known rarity
 // filter id" (which asserts a data-shape problem that isn't what happened).
+
 func TestIngester_IngestSet_RarityPageFailure_DoesNotFalselyReportCardsMissing(t *testing.T) {
 	unresolvedID := "16488"
 
