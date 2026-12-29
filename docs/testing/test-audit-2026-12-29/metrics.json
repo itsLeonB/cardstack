@@ -1,0 +1,384 @@
+{
+  "baseline_sha": "c07cbe92afc0f9722c7b8d386a1ec7a649a4b90f",
+  "measured_after_sha": "f12e4bb69bb317d4425c44452ff33f99189fd549",
+  "local": {
+    "before": {
+      "rounds": 10,
+      "median_seconds": 735.1345,
+      "p90_seconds": 825.08,
+      "range_seconds": [
+        632.301,
+        863.686
+      ],
+      "failed_component_commands": 0,
+      "component_commands": 110,
+      "all_rounds_passed": true
+    },
+    "after": {
+      "rounds": 10,
+      "n": 10,
+      "median_seconds": 560.8420000000001,
+      "p90_nearest_rank_seconds": 595.55,
+      "min_seconds": 549.334,
+      "max_seconds": 618.276,
+      "component_commands": 110,
+      "passed_component_commands": 109,
+      "failed_component_commands": 1,
+      "all_rounds_passed": false,
+      "failure": "Round 9: Guest retries failed inventory page 2; Load more click timeout. Retained in the timing sample. A later test-only scheduling repair passed independent review and separate focused/full gates; see verification."
+    },
+    "rounds": [
+      {
+        "phase": "before",
+        "round": 1,
+        "wall_seconds": 736.992
+      },
+      {
+        "phase": "before",
+        "round": 2,
+        "wall_seconds": 733.277
+      },
+      {
+        "phase": "before",
+        "round": 3,
+        "wall_seconds": 863.686
+      },
+      {
+        "phase": "before",
+        "round": 4,
+        "wall_seconds": 674.589
+      },
+      {
+        "phase": "before",
+        "round": 5,
+        "wall_seconds": 632.301
+      },
+      {
+        "phase": "before",
+        "round": 6,
+        "wall_seconds": 668.477
+      },
+      {
+        "phase": "before",
+        "round": 7,
+        "wall_seconds": 693.425
+      },
+      {
+        "phase": "before",
+        "round": 8,
+        "wall_seconds": 802.922
+      },
+      {
+        "phase": "before",
+        "round": 9,
+        "wall_seconds": 800.403
+      },
+      {
+        "phase": "before",
+        "round": 10,
+        "wall_seconds": 825.08
+      },
+      {
+        "phase": "after",
+        "round": "1",
+        "wall_seconds": 559.556
+      },
+      {
+        "phase": "after",
+        "round": "2",
+        "wall_seconds": 549.334
+      },
+      {
+        "phase": "after",
+        "round": "3",
+        "wall_seconds": 562.128
+      },
+      {
+        "phase": "after",
+        "round": "4",
+        "wall_seconds": 595.55
+      },
+      {
+        "phase": "after",
+        "round": "5",
+        "wall_seconds": 618.276
+      },
+      {
+        "phase": "after",
+        "round": "6",
+        "wall_seconds": 553.722
+      },
+      {
+        "phase": "after",
+        "round": "7",
+        "wall_seconds": 553.816
+      },
+      {
+        "phase": "after",
+        "round": "8",
+        "wall_seconds": 557.941
+      },
+      {
+        "phase": "after",
+        "round": "9",
+        "wall_seconds": 563.49
+      },
+      {
+        "phase": "after",
+        "round": "10",
+        "wall_seconds": 563.15
+      }
+    ],
+    "components_after": {
+      "admin": {
+        "n": 10,
+        "median_seconds": 23.084,
+        "p90_nearest_rank_seconds": 24.409,
+        "min_seconds": 22.632,
+        "max_seconds": 25.221
+      },
+      "backend": {
+        "n": 10,
+        "median_seconds": 266.5985,
+        "p90_nearest_rank_seconds": 270.579,
+        "min_seconds": 254.324,
+        "max_seconds": 277.4
+      },
+      "e2e": {
+        "n": 10,
+        "median_seconds": 135.257,
+        "p90_nearest_rank_seconds": 136.89,
+        "min_seconds": 131.215,
+        "max_seconds": 137.732
+      },
+      "frontend": {
+        "n": 10,
+        "median_seconds": 132.2405,
+        "p90_nearest_rank_seconds": 155.187,
+        "min_seconds": 130.616,
+        "max_seconds": 185.618
+      },
+      "script-block-commit-hooks": {
+        "n": 10,
+        "median_seconds": 0.15,
+        "p90_nearest_rank_seconds": 0.168,
+        "min_seconds": 0.131,
+        "max_seconds": 0.174
+      },
+      "script-deny-big-output": {
+        "n": 10,
+        "median_seconds": 0.118,
+        "p90_nearest_rank_seconds": 0.124,
+        "min_seconds": 0.107,
+        "max_seconds": 0.129
+      },
+      "script-deny-shell-code-read": {
+        "n": 10,
+        "median_seconds": 0.076,
+        "p90_nearest_rank_seconds": 0.081,
+        "min_seconds": 0.064,
+        "max_seconds": 0.084
+      },
+      "script-preview-reconcile": {
+        "n": 10,
+        "median_seconds": 0.8345,
+        "p90_nearest_rank_seconds": 0.867,
+        "min_seconds": 0.798,
+        "max_seconds": 0.899
+      },
+      "script-verification": {
+        "n": 10,
+        "median_seconds": 0.886,
+        "p90_nearest_rank_seconds": 0.935,
+        "min_seconds": 0.832,
+        "max_seconds": 1.005
+      },
+      "script-worker-contract": {
+        "n": 10,
+        "median_seconds": 0.086,
+        "p90_nearest_rank_seconds": 0.102,
+        "min_seconds": 0.077,
+        "max_seconds": 0.106
+      },
+      "tools-go": {
+        "n": 10,
+        "median_seconds": 1.0225,
+        "p90_nearest_rank_seconds": 1.061,
+        "min_seconds": 0.972,
+        "max_seconds": 2.011
+      }
+    },
+    "limits": [
+      "After timings include the failed round; no retries replace it.",
+      "Other active Docker workloads and host load varied. This is an observed comparison, not an isolated causal experiment.",
+      "Manual runtime harness passed ten separate baseline runs; its source did not change. Do not add its duration to continuous suite samples."
+    ]
+  },
+  "ci": {
+    "before": {
+      "observed_shared_workflow_span_seconds": 498.0,
+      "workflows": [
+        {
+          "name": "Verification CI",
+          "sha": "e984b0de0a4440a43a1685f783c83d321cd03d42",
+          "wall_seconds": 102.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52502119961"
+        },
+        {
+          "name": "Backend CI",
+          "sha": "e984b0de0a4440a43a1685f783c83d321cd03d42",
+          "wall_seconds": 454.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52502119880"
+        },
+        {
+          "name": "E2E",
+          "sha": "e984b0de0a4440a43a1685f783c83d321cd03d42",
+          "wall_seconds": 497.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52502119944"
+        }
+      ]
+    },
+    "cold_after": {
+      "observed_shared_workflow_span_seconds": 446.0,
+      "workflows": [
+        {
+          "name": "Verification CI",
+          "sha": "2e43ec97f4b71a4280e1b5f26d40c2737a8a0282",
+          "wall_seconds": 93.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52504056485"
+        },
+        {
+          "name": "E2E",
+          "sha": "2e43ec97f4b71a4280e1b5f26d40c2737a8a0282",
+          "wall_seconds": 422.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52504056491"
+        },
+        {
+          "name": "Backend CI",
+          "sha": "2e43ec97f4b71a4280e1b5f26d40c2737a8a0282",
+          "wall_seconds": 446.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52504056532"
+        }
+      ]
+    },
+    "warm_after": {
+      "observed_shared_workflow_span_seconds": 316.0,
+      "workflows": [
+        {
+          "name": "Verification CI",
+          "sha": "f12e4bb69bb317d4425c44452ff33f99189fd549",
+          "wall_seconds": 148.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52510637269"
+        },
+        {
+          "name": "E2E",
+          "sha": "f12e4bb69bb317d4425c44452ff33f99189fd549",
+          "wall_seconds": 316.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52510637114"
+        },
+        {
+          "name": "Backend CI",
+          "sha": "f12e4bb69bb317d4425c44452ff33f99189fd549",
+          "wall_seconds": 255.0,
+          "url": "https://github.com/itsLeonB/cardstack/actions/runs/52510637289"
+        }
+      ]
+    },
+    "limits": [
+      "One sample per phase; runner and cache variance remain.",
+      "Before CI revision already has the five backend test cuts, before the signing-key and CI cache changes.",
+      "The three shared workflows define the span; overlapping workflow times are not summed.",
+      "Warm-after run also completes all six relevant workflows within the same span."
+    ],
+    "first_after_go_cache_snapshots_bytes": 1545272736
+  },
+  "inventory": {
+    "baseline_files": 307,
+    "after_files": 307,
+    "baseline_declarations": 2261,
+    "after_declarations": 2253,
+    "deleted_declarations": 8,
+    "baseline_test_support_lines": 79686,
+    "after_test_support_lines": 79597,
+    "product_source_lines_changed": 0,
+    "verified_good_cases_retained": 17,
+    "uncertain_cases_protected": 7,
+    "valid_mutation_controls": 11
+  },
+  "history": {
+    "window": "2026-11-29T06:00:00Z..2026-12-29T06:00:00Z",
+    "workflow_runs": 388,
+    "pr_workflow_runs": 308,
+    "final_red_runs": 18,
+    "pr_final_red_runs": 16,
+    "supported_fixture_or_readiness_failure_runs": 4,
+    "pr_supported_fixture_or_readiness_failure_runs": 4,
+    "pr_e2e_retry_affected_runs": 14,
+    "pr_e2e_workflow_runs": 56,
+    "all_e2e_retry_affected_runs": 18,
+    "all_e2e_workflow_runs": 77,
+    "same_run_retry_case_occurrences": 22,
+    "local_session_files_screened": 296,
+    "local_filtered_test_like_commands": 1006,
+    "categories": {
+      "accessibility-report-test-stabilized": 1,
+      "accessibility-report-cause-unresolved": 1,
+      "test-fixture": 3,
+      "migration-artifact": 2,
+      "lint-or-typecheck": 2,
+      "product": 2,
+      "product-and-test": 2,
+      "test-readiness": 1,
+      "configuration": 4
+    },
+    "limits": [
+      "Two accessibility reports remain outside the proven test-defect rate.",
+      "Configuration, migration and static checks protect real release contracts; they are not counted as meaningless failures.",
+      "Historical good cases include intentional development regression checks, not only spontaneous bugs.",
+      "Remote agent history was not available."
+    ]
+  },
+  "verification": {
+    "final_source_sha_before_results_update": "f3b08ae2dfc0a37d850044cb311a9f93d72512b6",
+    "post_benchmark_fixture_repair": {
+      "source_commit": "1f4ce97208a6c7e25ecf8db95f7ce78f1ec367cb",
+      "integrated_commit": "f3b08ae2",
+      "test": "Guest retries failed inventory page 2",
+      "change": "Remove the initial click that can trigger an extra retry after scrolling auto-loads page 2; await the page-2 HTTP 503 before the existing error check and explicit manual retry. No assertions, retries or timeouts weakened.",
+      "forced_old_schedule": {
+        "passed": 0,
+        "failed": 1,
+        "failure": "Same second click waits on disabled then detached Load more"
+      },
+      "forced_fixed_schedule": {
+        "passed": 3,
+        "failed": 0
+      },
+      "natural_old_focused": {
+        "passed": 10,
+        "failed": 0
+      },
+      "fixed_focused": {
+        "passed": 10,
+        "failed": 0
+      },
+      "full_inventory_spec": {
+        "passed": 10,
+        "failed": 0
+      },
+      "limit": "The original failed round has no trace. Controlled scheduling reproduces its visible failure; it does not prove the original request order."
+    },
+    "independent_retry_fix_review": "accepted; no source findings",
+    "final_root_frontend_gate": {
+      "exit_code": 0,
+      "frontend_cases_passed": 1122,
+      "admin_cases_passed": 198,
+      "signed_in_required_e2e_cases_passed": 126
+    },
+    "final_backend_gate": {
+      "exit_code": 0,
+      "source_relation": "Exact backend source unchanged since the passed full backend verification."
+    },
+    "measured_after_scope": "The ten after timing rounds and warm CI sample precede the final test-only retry repair. The failed round remains in those samples; post-repair checks are separate, not replacement rounds."
+  }
+}

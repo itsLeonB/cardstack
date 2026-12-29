@@ -20,7 +20,8 @@ type collectionEnvelope struct {
 
 type collectionListEnvelope struct {
 	Data []struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Title string `json:"title"`
 	} `json:"data"`
 }
 
@@ -46,6 +47,7 @@ func TestCollectionsFlow(t *testing.T) {
 	var created collectionEnvelope
 	require.NoError(t, json.Unmarshal(createResp.Body.Bytes(), &created))
 	assert.Equal(t, "Base Set Binder", created.Data.Title)
+	assert.Equal(t, "My original cards", created.Data.Description)
 	assert.Equal(t, limit, created.Data.MaxCardCount)
 	id := created.Data.ID
 	newerID := newPlainCollection(t, api, owner, 0)
@@ -60,6 +62,8 @@ func TestCollectionsFlow(t *testing.T) {
 		ownerIDs = append(ownerIDs, c.ID)
 	}
 	assert.Equal(t, []string{newerID, id}, ownerIDs)
+	require.Len(t, ownerList.Data, 2)
+	assert.Equal(t, "Base Set Binder", ownerList.Data[1].Title)
 
 	// The other user's list does not include it.
 	otherListResp := api.Get("/collections", bearer(other))

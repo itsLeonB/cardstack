@@ -266,31 +266,12 @@ describe("Collection page: selecting cards to move", () => {
         .getByRole("checkbox", { name: "Select Pikachu (BS 025)" })
         .matches(":checked")
     ).toBe(false)
-    expect(screen.getByText("0 selected")).toBeTruthy()
-  })
-
-  it("starts with nothing selected when selection mode is re-entered after Cancel", async () => {
-    await renderCollectionPage(
-      fakeCollectionApi({ entries: twoCardsThreeCopies })
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Select" }))
-    fireEvent.click(
-      await screen.findByRole("checkbox", { name: "Select Pikachu (BS 025)" })
-    )
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Eevee (BS 133)" })
-    )
-    expect(screen.getByText("2 selected")).toBeTruthy()
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-    fireEvent.click(screen.getByRole("button", { name: "Select" }))
-
-    expect(screen.getByText("0 selected")).toBeTruthy()
     expect(
       screen
         .getByRole("checkbox", { name: "Select Eevee (BS 133)" })
         .matches(":checked")
     ).toBe(false)
+    expect(screen.getByText("0 selected")).toBeTruthy()
   })
 
   it("returns focus to Select when Cancel leaves selection mode", async () => {
