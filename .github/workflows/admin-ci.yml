@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    name: Lint
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,36 +43,14 @@ jobs:
           cache: bun
           lockfiles: admin/bun.lock
       - run: scripts/verification/frontend.sh --package admin lint
-
-  format:
-    name: Format
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set up the stack images
-        uses: ./.github/actions/compose-images
-        with:
-          services: frontend-tools
-          cache: bun
-          lockfiles: admin/bun.lock
       - run: scripts/verification/frontend.sh --package admin format
-
-  typecheck:
-    name: Typecheck
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set up the stack images
-        uses: ./.github/actions/compose-images
-        with:
-          services: frontend-tools
-          cache: bun
-          lockfiles: admin/bun.lock
       - run: scripts/verification/frontend.sh --package admin typecheck
+      - run: scripts/verification/frontend.sh --package admin build
+        env:
+          # Public. Outside a Vercel production build the app builds without
+          # them (it then renders a configuration error or calls localhost).
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
 
   test:
     name: Test
@@ -88,23 +66,3 @@ jobs:
           cache: bun
           lockfiles: admin/bun.lock
       - run: scripts/verification/frontend.sh --package admin test
-
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set up the stack images
-        uses: ./.github/actions/compose-images
-        with:
-          services: frontend-tools
-          cache: bun
-          lockfiles: admin/bun.lock
-      - run: scripts/verification/frontend.sh --package admin build
-        env:
-          # Public. Outside a Vercel production build the app builds without
-          # them (it then renders a configuration error or calls localhost).
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
