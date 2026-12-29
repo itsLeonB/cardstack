@@ -37,7 +37,7 @@ For browser save flows with retries or persisted drafts, check these paths in fo
 
 ## Run the checks
 
-`scripts/verification/<component>.sh [step]` is the one entrypoint, for agents and for CI. It brings up what the step needs, runs it in the tooling container and stops at the first failure. With no step it runs them all in order.
+`scripts/verification/<component>.sh [step]` is the one entrypoint, for agents and for CI. It brings up what the step needs and runs it in the tooling container. With no step it runs them all in order. Full verification and single steps stop at the first failure. The `pre-commit` group prepares tools once per component or package and collects all check failures. Setup failures block that group’s checks.
 
 | Script | Steps |
 | --- | --- |
