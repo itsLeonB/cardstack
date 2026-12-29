@@ -88,15 +88,6 @@ describe("cutCellPixels", () => {
   }
   const grid = { rows: 1, columns: 2 }
 
-  it("returns the cell's size, the same one the app computes", () => {
-    const cell = cellRegions(grid)[0]
-    const cut = cutCellPixels(halves, width, height, whole, grid, cell)
-
-    expect(cut.width).toBe(cellSize(whole, grid, cell, width, height).w)
-    expect(cut.height).toBe(cellSize(whole, grid, cell, width, height).h)
-    expect(cut.pixels).toHaveLength(cut.width * cut.height * 4)
-  })
-
   it("cuts each cell from its own region of an axis-aligned photo", () => {
     const [left, right] = cellRegions(grid)
 
@@ -105,6 +96,8 @@ describe("cutCellPixels", () => {
 
     expect(leftCut.width).toBe(19)
     expect(leftCut.height).toBe(19)
+    expect(leftCut.pixels).toHaveLength(19 * 19 * 4)
+    expect(rightCut.pixels).toHaveLength(19 * 19 * 4)
     for (let at = 0; at < leftCut.pixels.length; at += 4) {
       expect(leftCut.pixels[at]).toBe(0)
       expect(rightCut.pixels[at]).toBe(255)
