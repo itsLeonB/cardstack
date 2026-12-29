@@ -119,6 +119,14 @@ grep -F -- '-timeout=20m' "$TRACE" >/dev/null || { echo 'FAIL: backend tests lac
 grep -F -- '-race' "$TRACE" >/dev/null
 echo 'PASS: backend tests are uncached, race-checked and bounded at 20 minutes'
 
+for pkg in frontend admin; do
+  : > "$TRACE"
+  pass bash "$fixture/scripts/verification/frontend.sh" --package "$pkg" test --shard=2/4
+  grep -F -- "-w /workspace/$pkg frontend-tools bun run test --shard=2/4" "$TRACE" >/dev/null
+  test "$(grep -c -- 'bun run test' "$TRACE")" -eq 1
+done
+echo 'PASS: frontend test arguments reach the package runner exactly once'
+
 : > "$TRACE"
 pass bash "$fixture/scripts/verification/backend.sh"
 grep -F -- 'check-generated.sh backend' "$TRACE" >/dev/null

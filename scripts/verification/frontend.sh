@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies the frontend components, the user app (frontend/) and the Admin app
 # (admin/), in the compose stack's tooling container.
-# Usage: frontend.sh [--package frontend|admin] [install|codegen|lint|format|typecheck|test|build|e2e]
+# Usage: frontend.sh [--package frontend|admin] [install|codegen|lint|format|typecheck|test|build|e2e] [runner arguments]
 # With no step it runs every step in order and stops at the first failure; with
 # no package, both. Every step but e2e needs no API, so it starts only the
 # tooling container and runs against the bind-mounted source, with no rebuild.
@@ -28,7 +28,7 @@ step_codegen() { RUN_DIR=$pkg run bash /workspace/scripts/verification/check-gen
 step_lint() { RUN_DIR=$pkg run bun run lint; }
 step_format() { RUN_DIR=$pkg run bun run check; }
 step_typecheck() { RUN_DIR=$pkg run bun run typecheck; }
-step_test() { RUN_DIR=$pkg serialized run bun run test; }
+step_test() { RUN_DIR=$pkg serialized run bun run test "$@"; }
 step_build() {
   RUN_DIR=$pkg RUN_ENV="VITE_API_BASE_URL VITE_CLERK_PUBLISHABLE_KEY" \
     run bun run build
@@ -97,7 +97,7 @@ for pkg in "${packages[@]}"; do
   elif [ "$step" = all ]; then
     for s in "${steps[@]}"; do "step_$s"; done
   else
-    "step_$step"
+    "step_$step" "${@:2}"
   fi
 done
 
