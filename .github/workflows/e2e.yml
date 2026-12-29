@@ -37,6 +37,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{
+    github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # The built app needs Clerk to load before it treats anyone as a guest. Fork
   # pull requests get no variables, so they fall back to this project's Clerk
