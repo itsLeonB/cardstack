@@ -1,4 +1,5 @@
-# Test fixtures are not needed to build the image.
+# Tests and their fixtures are not needed to build production images.
+**/*_test.go
 **/testdata
 
 # Env files hold local secrets; keep them out of the build context and layer cache.
