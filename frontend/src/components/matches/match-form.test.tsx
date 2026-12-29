@@ -1,6 +1,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -16,15 +17,21 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { createPlayedMatch } from "@/generated/endpoints/matches/matches"
 import type { PlayedMatchSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { playedMatchKeys, usePlayedMatch } from "@/lib/played-matches"
 import { MatchForm } from "./match-form"
 
+beforeEach(() => {
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("match-session")
+})
+
 afterEach(() => {
   cleanup()
+  sessionStorage.clear()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -161,20 +168,38 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
   }
 )
 
-it.each([429, 503])(
-  "keeps an unconfirmed creation locked through a %s retry",
-  async (retryStatus) => {
+it.each([
+  { retryStatus: 429, rejected: false, lateStatus: 0 },
+  { retryStatus: 503, rejected: false, lateStatus: 0 },
+  { retryStatus: 400, rejected: false, lateStatus: 0 },
+  { retryStatus: 400, rejected: true, lateStatus: 0 },
+  { retryStatus: 400, rejected: true, lateStatus: 400 },
+  { retryStatus: 400, rejected: true, lateStatus: 201 },
+])(
+  "recovers an unconfirmed creation: $retryStatus, rejected=$rejected, late=$lateStatus",
+  async ({ retryStatus, rejected, lateStatus }) => {
+    let resolveFirst: ((response: Response) => void) | undefined
     const requests: Parameters<typeof createPlayedMatch>[0][] = []
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async (_url, init) => {
         if (init?.method === "POST") {
           requests.push(JSON.parse(String(init.body)))
-          if (requests.length === 1)
+          if (requests.length === 1) {
+            if (lateStatus)
+              return new Promise((resolve) => {
+                resolveFirst = resolve
+              })
             throw new TypeError("response lost after commit")
+          }
+          if (requests.length === 3 && lateStatus)
+            throw new TypeError("corrected save outcome unknown")
           if (requests.length === 2)
             return Response.json(
-              { detail: "Try later" },
+              {
+                detail: rejected ? "Correct the opponent" : "Try later",
+                code: rejected ? "match_input_rejected" : undefined,
+              },
               { status: retryStatus }
             )
           return Response.json(
@@ -219,11 +244,13 @@ it.each([429, 503])(
       history: createMemoryHistory({ initialEntries: ["/matches/new"] }),
     })
     await router.load()
-    render(
-      <QueryClientProvider client={client}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    )
+    const mount = () =>
+      render(
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      )
+    const view = mount()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("combobox", { name: "Your Deck" }))
     await user.click(
@@ -233,24 +260,111 @@ it.each([429, 503])(
       screen.getByLabelText("Notes (optional)"),
       "Do not duplicate this game"
     )
-    await user.click(screen.getByRole("button", { name: "Save Match" }))
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Save was not confirmed"
+    await user.type(
+      screen.getByLabelText("Event name (optional)"),
+      "Sunday League"
     )
-    const notes = screen.getByLabelText<HTMLTextAreaElement>("Notes (optional)")
+    await user.type(
+      screen.getByLabelText("Opponent Deck name (optional)"),
+      "Opponent Deck"
+    )
+    if (retryStatus === 429) {
+      const blocked = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("Storage blocked", "SecurityError")
+        })
+      await user.click(screen.getByRole("button", { name: "Save Match" }))
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Enable browser storage"
+      )
+      expect(requests).toHaveLength(0)
+      blocked.mockRestore()
+    }
+    await user.click(screen.getByRole("button", { name: "Save Match" }))
+    if (lateStatus) await waitFor(() => expect(requests).toHaveLength(1))
+    else
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Save was not confirmed"
+      )
+    view.unmount()
+    vi.mocked(clerkAuth.currentSessionId).mockReturnValue("other-session")
+    const otherView = mount()
+    expect(
+      (await screen.findByLabelText<HTMLTextAreaElement>("Notes (optional)"))
+        .value
+    ).toBe("")
+    otherView.unmount()
+    vi.mocked(clerkAuth.currentSessionId).mockReturnValue("match-session")
+    let currentView = mount()
+    const notes =
+      await screen.findByLabelText<HTMLTextAreaElement>("Notes (optional)")
+    expect(notes.value).toBe("Do not duplicate this game")
     expect(notes.closest("fieldset")?.disabled).toBe(true)
     await user.click(screen.getByRole("button", { name: "Retry save" }))
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("Try later")
+      expect(screen.getByRole("alert").textContent).toContain(
+        rejected ? "Correct the opponent" : "Try later"
+      )
     )
-    expect(notes.closest("fieldset")?.disabled).toBe(true)
-    await user.click(screen.getByRole("button", { name: "Retry save" }))
+    expect(notes.closest("fieldset")?.disabled).toBe(!rejected)
+    if (rejected) {
+      expect(sessionStorage.length).toBe(0)
+      if (!lateStatus) {
+        fireEvent.change(notes, { target: { value: "x".repeat(10001) } })
+        await user.click(screen.getByRole("button", { name: "Save Match" }))
+        expect((await screen.findByRole("alert")).textContent).toContain(
+          "Check the Match details"
+        )
+        expect(requests).toHaveLength(2)
+        expect(sessionStorage.length).toBe(0)
+        expect(notes.closest("fieldset")?.disabled).toBe(false)
+        fireEvent.change(notes, {
+          target: { value: "Do not duplicate this game" },
+        })
+      }
+      await user.type(notes, " corrected")
+    }
+    await user.click(
+      screen.getByRole("button", {
+        name: rejected ? "Save Match" : "Retry save",
+      })
+    )
+    if (lateStatus) {
+      await screen.findByRole("alert")
+      await act(async () => {
+        resolveFirst?.(
+          Response.json(
+            lateStatus === 201
+              ? { data: { id: "older-match", version: 1 } }
+              : { detail: "Old rejection", code: "match_input_rejected" },
+            { status: lateStatus }
+          )
+        )
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      expect(router.state.location.pathname).toBe("/matches/new")
+      currentView.unmount()
+      currentView = mount()
+      const restored =
+        await screen.findByLabelText<HTMLTextAreaElement>("Notes (optional)")
+      expect(restored.value).toBe("Do not duplicate this game corrected")
+      expect(restored.closest("fieldset")?.disabled).toBe(true)
+      await user.click(screen.getByRole("button", { name: "Retry save" }))
+    }
     await screen.findByText("Saved Match")
-    expect(requests).toHaveLength(3)
+    expect(requests).toHaveLength(lateStatus ? 4 : 3)
     expect(requests[0].creationKey).toEqual(expect.any(String))
     expect(String(requests[0].creationKey).length).toBeGreaterThan(0)
     expect(requests[1]).toEqual(requests[0])
-    expect(requests[2]).toEqual(requests[0])
+    expect(requests[2]).toEqual(
+      rejected
+        ? { ...requests[0], notes: "Do not duplicate this game corrected" }
+        : requests[0]
+    )
+    if (lateStatus) expect(requests[3]).toEqual(requests[2])
+    expect(sessionStorage.length).toBe(0)
+    currentView.unmount()
     client.clear()
   }
 )

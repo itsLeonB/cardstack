@@ -69,6 +69,11 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
       "Save was not confirmed"
     )
     await expect(page.getByLabel("Notes (optional)")).toBeDisabled()
+    await page.reload()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Saved before entering opponent details."
+    )
+    await expect(page.getByLabel("Notes (optional)")).toBeDisabled()
     await page.getByRole("button", { name: "Retry save", exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/matches/${firstMatchId}$`))
     await page.unroute("**/matches")

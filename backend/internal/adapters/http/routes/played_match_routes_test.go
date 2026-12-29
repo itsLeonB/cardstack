@@ -378,6 +378,7 @@ func TestPlayedMatchesRejectPrivateAccessAndInvalidSelections(t *testing.T) {
 				resp = api.Post("/matches", bearer(owner), body)
 			}
 			assert.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
+			assert.Contains(t, resp.Body.String(), `"code":"match_input_rejected"`)
 		}
 	}
 	for _, body := range []map[string]any{

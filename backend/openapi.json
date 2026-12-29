@@ -3708,7 +3708,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_page_confirmation_conflict, binder_page_confirmation_cancelled, binder_page_changed, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
+            "description": "A stable machine-readable code for client decisions: login_required, binder_quantity_locked, collection_not_empty, binder_layout_locked, binder_page_insertion_conflict, binder_page_confirmation_conflict, binder_page_confirmation_cancelled, binder_page_changed, binder_capacity_changed, binder_leaf_in_use, binder_max_card_count, move_to_binder, photo_storage_not_configured, match_input_rejected (Match input rejected without saving), trade_seat_taken, trade_owner_join, trade_not_negotiating, trade_stale_revision, trade_item_short, trade_empty, or trade_executed (confirm or cancel on an executed Trade).",
             "examples": [
               "login_required"
             ],

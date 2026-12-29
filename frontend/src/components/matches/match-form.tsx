@@ -28,6 +28,7 @@ import {
   updatePlayedMatch,
 } from "@/generated/endpoints/matches/matches"
 import type { PlayedMatchSummary } from "@/generated/models"
+import { CreatePlayedMatchBody } from "@/generated/endpoints/matches/matches.zod"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { errorDetail } from "@/lib/collections"
 import { useDeckSessionVersion } from "@/lib/decks"
@@ -47,40 +48,81 @@ const firstPlayers: {
   { value: "opponent", label: "Opponent" },
 ]
 
+const unconfirmedCreateMessage =
+  "Save was not confirmed. Your details are locked for a safe retry. Retry save to open the saved Match, or save it if it did not commit."
+
 export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
-  const [deckId, setDeckId] = useState(match?.deck.id ?? "")
+  const sessionId = clerkAuth.currentSessionId()
+  const storageKey = sessionId
+    ? `cardstack:pending-match:v1:${sessionId}`
+    : null
+  const [pending] = useState(() => {
+    try {
+      const raw =
+        !match && storageKey ? sessionStorage.getItem(storageKey) : null
+      return {
+        draft: raw ? CreatePlayedMatchBody.parse(JSON.parse(raw)) : null,
+        failed: false,
+      }
+    } catch {
+      return { draft: null, failed: true }
+    }
+  })
+  const [deckId, setDeckId] = useState(
+    match?.deck.id ?? pending.draft?.deckId ?? ""
+  )
   const recordVersion = useRef(match?.version ?? 1)
+  const submittedCreation = useRef<string | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const [creationKey] = useState(() =>
     match
       ? ""
-      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      : (pending.draft?.creationKey ??
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
           byte.toString(16).padStart(2, "0")
-        ).join("")
+        ).join(""))
   )
-  const [creationUncertain, setCreationUncertain] = useState(false)
+  const [creationUncertain, setCreationUncertain] = useState(
+    Boolean(pending.draft)
+  )
   const savedBeforeFinish = useRef(false)
   const [playedDate, setPlayedDate] = useState(() => {
     if (match) return match.playedDate
+    if (pending.draft?.playedDate) return pending.draft.playedDate
     const now = new Date()
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
   })
-  const [eventName, setEventName] = useState(match?.eventName ?? "")
-  const [firstPlayer, setFirstPlayer] = useState(
-    match?.firstPlayer ?? "unknown"
+  const [eventName, setEventName] = useState(
+    match?.eventName ?? pending.draft?.eventName ?? ""
   )
-  const [notes, setNotes] = useState(match?.notes ?? "")
+  const [firstPlayer, setFirstPlayer] = useState(
+    match?.firstPlayer ?? pending.draft?.firstPlayer ?? "unknown"
+  )
+  const [notes, setNotes] = useState(match?.notes ?? pending.draft?.notes ?? "")
   const [opponentName, setOpponentName] = useState(
-    match?.opponentNameOverride ?? ""
+    match?.opponentNameOverride ?? pending.draft?.opponentNameOverride ?? ""
   )
   const [opponentPokemon, setOpponentPokemon] = useState<string[]>(
-    match?.opponentKeyPokemon ?? []
+    match?.opponentKeyPokemon ?? pending.draft?.opponentKeyPokemon ?? []
   )
   const [searchOpen, setSearchOpen] = useState(false)
   const [result, setResult] = useState<
     (typeof matchResults)[number]["value"] | null
   >(null)
   const [resultError, setResultError] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    pending.failed
+      ? "Could not restore safe retry data. Check browser storage and reload before saving."
+      : pending.draft
+        ? unconfirmedCreateMessage
+        : null
+  )
   const [saved, setSaved] = useState(false)
   const errorRef = useRef<HTMLParagraphElement>(null)
   const resultRef = useRef<HTMLButtonElement>(null)
@@ -121,6 +163,15 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
     if (error) errorRef.current?.focus()
   }, [error])
 
+  function clearPendingCreation() {
+    if (
+      storageKey &&
+      sessionStorage.getItem(storageKey) === submittedCreation.current
+    ) {
+      sessionStorage.removeItem(storageKey)
+    }
+  }
+
   async function cacheMatch(record: PlayedMatchSummary) {
     await queryClient.cancelQueries({
       queryKey: playedMatchKeys.detail(version, record.id),
@@ -137,18 +188,18 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
     })
   }
 
+  const data = {
+    deckId,
+    playedDate,
+    eventName: eventName.trim(),
+    firstPlayer,
+    notes,
+    opponentNameOverride: opponentName.trim(),
+    opponentKeyPokemon: opponentPokemon,
+  }
   const mutation = useMutation({
     mutationFn: async (finish: boolean) => {
       savedBeforeFinish.current = false
-      const data = {
-        deckId,
-        playedDate,
-        eventName: eventName.trim(),
-        firstPlayer,
-        notes,
-        opponentNameOverride: opponentName.trim(),
-        opponentKeyPokemon: opponentPokemon,
-      }
       const response = await readInSession(
         version,
         clerkAuth.currentSessionVersion,
@@ -164,6 +215,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         (response.status === 200 || response.status === 201) &&
         "data" in response.data
       ) {
+        if (!match) clearPendingCreation()
         recordVersion.current = response.data.data.version
         await cacheMatch(response.data.data)
         savedBeforeFinish.current = finish
@@ -179,11 +231,21 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       return response
     },
     onSuccess: async (response, finish) => {
-      if (clerkAuth.currentSessionVersion() !== version) return
+      if (!mounted.current || clerkAuth.currentSessionVersion() !== version)
+        return
       if (
         (response.status !== 200 && response.status !== 201) ||
         !("data" in response.data)
       ) {
+        if (
+          !match &&
+          response.status === 400 &&
+          "code" in response.data &&
+          response.data.code === "match_input_rejected"
+        ) {
+          clearPendingCreation()
+          setCreationUncertain(false)
+        }
         setError(
           savedBeforeFinish.current
             ? `Details saved, but Finish was not confirmed. ${errorDetail(response, "Reload this Match before trying again.") ?? "Reload this Match before trying again."}`
@@ -194,7 +256,8 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       }
       const record = response.data.data
       if (finish) await cacheMatch(record)
-      if (clerkAuth.currentSessionVersion() !== version) return
+      if (!mounted.current || clerkAuth.currentSessionVersion() !== version)
+        return
       setSaved(true)
       if (!match)
         void navigate({
@@ -203,18 +266,20 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         })
     },
     onError: () => {
-      if (clerkAuth.currentSessionVersion() !== version) return
+      if (!mounted.current || clerkAuth.currentSessionVersion() !== version)
+        return
       if (!match) setCreationUncertain(true)
       setError(
         !match
-          ? "Save was not confirmed. Your details are locked for a safe retry. Retry save to open the saved Match, or save it if it did not commit."
+          ? unconfirmedCreateMessage
           : savedBeforeFinish.current
             ? "Details saved, but Finish was not confirmed. Reload this Match before trying again."
             : "Could not reach the backend. Try saving again."
       )
     },
   })
-  const fieldsDisabled = mutation.isPending || creationUncertain
+  const fieldsDisabled =
+    mutation.isPending || creationUncertain || pending.failed
 
   return (
     <form
@@ -222,7 +287,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       onChange={() => setSaved(false)}
       onSubmit={(event) => {
         event.preventDefault()
-        if (mutation.isPending) return
+        if (mutation.isPending || pending.failed) return
         const submitter =
           event.nativeEvent instanceof SubmitEvent
             ? event.nativeEvent.submitter
@@ -242,6 +307,32 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
         }
         setError(null)
         setSaved(false)
+        if (!match) {
+          const checked = CreatePlayedMatchBody.safeParse({
+            ...data,
+            creationKey,
+          })
+          if (!checked.success) {
+            setError(
+              "Check the Match details before saving. Follow the field limits and choose at most 100 opponent Key Pokémon."
+            )
+            return
+          }
+          try {
+            if (!storageKey) {
+              setError("Your session changed. Reload before saving.")
+              return
+            }
+            submittedCreation.current = JSON.stringify(checked.data)
+            sessionStorage.setItem(storageKey, submittedCreation.current)
+            setCreationUncertain(true)
+          } catch {
+            setError(
+              "Could not keep a safe retry. Enable browser storage before saving."
+            )
+            return
+          }
+        }
         mutation.mutate(finish)
       }}
     >
@@ -485,7 +576,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
           : ""}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending || pending.failed}>
           {mutation.isPending
             ? "Saving…"
             : creationUncertain

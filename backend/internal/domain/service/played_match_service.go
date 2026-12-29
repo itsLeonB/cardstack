@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
@@ -53,7 +54,7 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchCreate
 		m := entity.PlayedMatch{ProfileID: req.ProfileID, CreationKey: req.CreationKey, Version: 1}
 		if !update {
 			if req.CreationKey == "" {
-				return ungerr.BadRequestError("creationKey is required")
+				return apperr.WithCode(ungerr.BadRequestError("creationKey is required"), apperr.CodeMatchInputRejected)
 			}
 			// Lock the owner before lookup so concurrent retries cannot both insert.
 			profile, err := s.profiles.FindFirst(ctx, crud.Specification[entity.UserProfile]{Model: entity.UserProfile{BaseEntity: crud.BaseEntity{ID: req.ProfileID}}, ForUpdate: true})
@@ -100,7 +101,7 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchCreate
 			var err error
 			date, err = time.Parse(time.DateOnly, req.PlayedDate)
 			if err != nil {
-				return ungerr.BadRequestError("playedDate must be YYYY-MM-DD")
+				return apperr.WithCode(ungerr.BadRequestError("playedDate must be YYYY-MM-DD"), apperr.CodeMatchInputRejected)
 			}
 		}
 		first := req.FirstPlayer
@@ -108,7 +109,7 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchCreate
 			first = "unknown"
 		}
 		if first != "unknown" && first != "owner" && first != "opponent" {
-			return ungerr.BadRequestError("invalid first player")
+			return apperr.WithCode(ungerr.BadRequestError("invalid first player"), apperr.CodeMatchInputRejected)
 		}
 		valid := make(map[string]bool, len(req.OpponentKeyPokemon))
 		for _, name := range m.OpponentKeyPokemon {
@@ -131,7 +132,7 @@ func (s *playedMatchService) save(ctx context.Context, req dto.PlayedMatchCreate
 		seen := make(map[string]bool, len(req.OpponentKeyPokemon))
 		for _, name := range req.OpponentKeyPokemon {
 			if !valid[name] {
-				return ungerr.BadRequestError("opponent Key Pokémon must be exact published Pokémon catalog names")
+				return apperr.WithCode(ungerr.BadRequestError("opponent Key Pokémon must be exact published Pokémon catalog names"), apperr.CodeMatchInputRejected)
 			}
 			if !seen[name] {
 				keys = append(keys, name)
