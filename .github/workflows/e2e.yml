@@ -47,9 +47,13 @@ env:
     'pk_test_d29ya2luZy1jaGltcC01NzcxLmNsZXJrLmFjY291bnRzLmRldiQ=' }}
 
 jobs:
-  e2e:
-    name: Playwright
+  e2e-shards:
+    name: Playwright shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout code
@@ -94,12 +98,23 @@ jobs:
           E2E_REQUIRE_SIGN_IN: >-
             ${{ github.event.pull_request.head.repo.fork != true &&
             github.actor != 'dependabot[bot]' }}
-        run: scripts/verification/frontend.sh e2e
+        run: scripts/verification/frontend.sh e2e --shard=${{ matrix.shard }}/4
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: frontend/playwright-report/
           retention-days: 7
+
+  e2e:
+    name: Playwright
+    if: always()
+    needs: e2e-shards
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all Playwright shards
+        env:
+          RESULT: ${{ needs.e2e-shards.result }}
+        run: test "$RESULT" = success

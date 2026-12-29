@@ -65,8 +65,12 @@ runs:
         {
           echo "set<<EOF"
           for service in ${INPUT_SERVICES//,/ }; do
-            echo "$service.cache-from=type=gha,scope=cardstack-$service"
-            echo "$service.cache-to=type=gha,mode=max,scope=cardstack-$service"
+            scope="cardstack-$service"
+            if [ "$service" = frontend-tools ]; then
+              scope="$scope-${FRONTEND_TOOLS_TARGET:-browser}"
+            fi
+            echo "$service.cache-from=type=gha,scope=$scope"
+            echo "$service.cache-to=type=gha,mode=max,scope=$scope"
           done
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
