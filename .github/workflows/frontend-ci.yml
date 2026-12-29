@@ -26,6 +26,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FRONTEND_TOOLS_TARGET: lean
+
 jobs:
   lint:
     name: Lint

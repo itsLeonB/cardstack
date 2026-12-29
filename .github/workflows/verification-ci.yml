@@ -31,6 +31,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FRONTEND_TOOLS_TARGET: lean
+
 jobs:
   scripts:
     name: Verification scripts
