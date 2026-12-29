@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,6 +50,10 @@ const (
 // the tests need no network access to Clerk. See
 // internal/domain/repository/repository_test_helper_test.go for how to start a
 // matching Postgres 18 locally.
+var testSigningKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, 2048)
+})
+
 type testAPI struct {
 	batch *mocks.MockBatchEmbedder
 	humatest.TestAPI
@@ -127,7 +132,7 @@ func newTestAPIWithPhotoBucket(t *testing.T, limits ratelimit.Limits, adminEmail
 	db, sqlDB := openTestDB(t)
 	migrateTestDB(t, sqlDB)
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := testSigningKey()
 	require.NoError(t, err)
 	keys := mocks.NewMockKeySource(t)
 	keys.EXPECT().FindKey(mock.Anything, testKeyID).
@@ -225,7 +230,7 @@ func validClaims() map[string]any {
 		"azp":   testOrigin,
 		"iat":   now.Add(-time.Minute).Unix(),
 		"nbf":   now.Add(-time.Minute).Unix(),
-		"exp":   now.Add(time.Minute).Unix(),
+		"exp":   now.Add(20 * time.Minute).Unix(),
 		"email": id + "@example.com",
 		"name":  "Test User",
 	}
