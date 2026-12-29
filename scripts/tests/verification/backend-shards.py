@@ -25,7 +25,7 @@ import ("fmt"; "os"; "testing")
 func TestMain(m *testing.M) { fmt.Println("MAIN"); os.Exit(m.Run()) }
 func TestAlpha(t *testing.T) { t.Run("child", func(t *testing.T) {}) }
 func TestAlphaExtra(t *testing.T) {}
-func TestBravo(t *testing.T) {}
+func TestBravo(t *testing.T) { if os.Getenv("FAIL_ROUTE") != "" { t.Fatal("route failure") } }
 func TestCharlie(t *testing.T) {}
 func TestDelta(t *testing.T) {}
 func TestZulu(t *testing.T) { if os.Getenv("FAIL_ROUTE") != "" { t.Fatal("route failure") } }
@@ -99,9 +99,12 @@ exec "$REAL_GO" "$@"
         result = shard(1, **variables)
         assert result.returncode == status, result.stdout
     # Sorted top-level names put TestZulu in shard 4; non-routes belong only to shard 1.
-    for index, variables in [(4, {"FAIL_ROUTE": "1"}), (1, {"FAIL_OTHER": "1"})]:
+    for index, variables in [(4, {"FAIL_ROUTE": "1"}), (1, {"FAIL_OTHER": "1"}), (1, {"FAIL_ROUTE": "1"})]:
         result = shard(index, **variables)
         assert result.returncode == 1, result.stdout
+        if index == 1:
+            assert inventory(result.stdout)["TestOther"] == 1, result.stdout
+            assert inventory(result.stdout)["TestBravo"] == 1, result.stdout
     (checks / "checks.go").write_text("package checks\nvar Value = missingSymbol\n")
     result = shard(1)
     assert result.returncode == 1 and "missingSymbol" in result.stdout, result.stdout

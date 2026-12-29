@@ -38,15 +38,18 @@ def main():
     selected = names[args.index - 1::args.total]
     pattern = "^(" + "|".join(selected) + ")$"
     print(f"Routes shard {args.index}/{args.total}: {len(selected)}/{len(names)} tests", flush=True)
-    subprocess.run(["go", "test", *flags, "-run", pattern, *routes], check=True)
+    status = subprocess.run(["go", "test", *flags, "-run", pattern, *routes]).returncode
     if args.index == 1:
         others = [p for p in packages if p not in routes]
         if others:
-            subprocess.run(["go", "test", *flags, *others], check=True)
+            result = subprocess.run(["go", "test", *flags, *others])
+            if result.returncode:
+                status = result.returncode
+    return status
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
