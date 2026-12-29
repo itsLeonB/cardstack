@@ -27,7 +27,22 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up the stack images
+        uses: ./.github/actions/compose-images
+        with:
+          services: frontend-tools
+          cache: bun
+          lockfiles: frontend/bun.lock
+      - run: scripts/verification/frontend.sh --package frontend test
+
+  build:
     name: Checks
     runs-on: ubuntu-latest
     steps:
@@ -48,18 +63,3 @@ jobs:
           # Public. The build passes without it (the app then renders a
           # configuration error), but a build meant to run needs it.
           VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
-
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set up the stack images
-        uses: ./.github/actions/compose-images
-        with:
-          services: frontend-tools
-          cache: bun
-          lockfiles: frontend/bun.lock
-      - run: scripts/verification/frontend.sh --package frontend test

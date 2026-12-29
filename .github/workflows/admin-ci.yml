@@ -29,7 +29,22 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up the stack images
+        uses: ./.github/actions/compose-images
+        with:
+          services: frontend-tools
+          cache: bun
+          lockfiles: admin/bun.lock
+      - run: scripts/verification/frontend.sh --package admin test
+
+  build:
     name: Checks
     runs-on: ubuntu-latest
     steps:
@@ -51,18 +66,3 @@ jobs:
           # them (it then renders a configuration error or calls localhost).
           VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set up the stack images
-        uses: ./.github/actions/compose-images
-        with:
-          services: frontend-tools
-          cache: bun
-          lockfiles: admin/bun.lock
-      - run: scripts/verification/frontend.sh --package admin test
