@@ -44,6 +44,7 @@ cat > "$scratch/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 printf '%s|%s\n' "${COMPOSE_PROJECT_NAME:-worktree}" "$*" >> "$TRACE"
 if [ "${FAIL_CHECK:-}" = 1 ] && [[ "$*" == *check-generated.sh* ]]; then exit 7; fi
+if [ "${FAIL_SHARD:-}" = 1 ] && [[ "$*" == *backend-test-shard.py* ]]; then exit 7; fi
 if [ "${FAIL_E2E:-}" = outer-signal ] && [[ "$*" == *' up '* && "$*" == *catalog-fixture* ]]; then
   read -r outer < "$SIGNAL_DIR/pid"
   kill -TERM "$outer"
@@ -213,3 +214,9 @@ for staged in backend/example.go backend/openapi.json frontend/src/example.ts ad
 done
 fail env FAIL_CHECK=1 bash "$fixture/.githooks/pre-commit"
 echo 'PASS: pre-commit enforces affected generators and both clients on schema changes'
+
+: > "$TRACE"
+pass bash "$fixture/scripts/verification/backend.sh" test-shard 2 4
+grep -F -- 'python3 /workspace/scripts/verification/backend-test-shard.py 2 4' "$TRACE" >/dev/null
+fail env FAIL_SHARD=1 bash "$fixture/scripts/verification/backend.sh" test-shard 2 4
+echo 'PASS: backend shard arguments and failures reach the verification caller'

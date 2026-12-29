@@ -11,6 +11,7 @@ on:
       - "compose.yaml"
       - "compose.defaults.env"
       - "scripts/verification/**"
+      - "scripts/tests/verification/**"
       - ".github/workflows/backend-ci.yml"
       - ".github/actions/compose-images/**"
   pull_request:
@@ -20,6 +21,7 @@ on:
       - "compose.yaml"
       - "compose.defaults.env"
       - "scripts/verification/**"
+      - "scripts/tests/verification/**"
       - ".github/workflows/backend-ci.yml"
       - ".github/actions/compose-images/**"
 
@@ -47,8 +49,12 @@ jobs:
         run: scripts/verification/backend.sh build
 
   test:
-    name: Test
+    name: Test shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -63,7 +69,25 @@ jobs:
           lockfiles: backend/go.sum
 
       - name: Run tests
-        run: scripts/verification/backend.sh test
+        run: scripts/verification/backend.sh test-shard ${{ matrix.shard }} 4
+
+      - name: Check shard selection and verification wiring
+        if: matrix.shard == 1
+        run: |
+          bash scripts/tests/verification/run.sh
+          docker compose exec -T backend-tools \
+            python3 /workspace/scripts/tests/verification/backend-shards.py
+
+  test-result:
+    name: Test
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every test shard to pass
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: test "$RESULT" = success
 
   lint:
     name: Lint

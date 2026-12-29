@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies the backend component in the compose stack's tooling container.
-# Usage: backend.sh [codegen|build|vet|format|lint|test]
+# Usage: backend.sh [codegen|build|vet|format|lint|test|test-shard INDEX TOTAL]
 # With no argument it runs every step in order and stops at the first failure.
 # A step that needs no database starts only the tooling container.
 set -euo pipefail
@@ -23,8 +23,13 @@ steps=(codegen build vet format lint test)
 case "${1:-all}" in
   all) for s in "${steps[@]}"; do "step_$s"; done ;;
   codegen | build | vet | format | lint | test) "step_$1" ;;
+  test-shard)
+    shift
+    up db backend-tools
+    run python3 /workspace/scripts/verification/backend-test-shard.py "$@"
+    ;;
   *)
-    echo "usage: $0 [${steps[*]// /|}]" >&2
+    echo "usage: $0 [${steps[*]// /|}|test-shard INDEX TOTAL]" >&2
     exit 2
     ;;
 esac
