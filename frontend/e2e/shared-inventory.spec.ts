@@ -82,6 +82,11 @@ async function visit(page: Page, path: string) {
     window.history.pushState(null, "", next)
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }))
   }, path)
+  // Returning before Home commits can keep the previous inventory mounted.
+  if (path === "/")
+    await expect(page).toHaveTitle(
+      "Track every Pokémon card you own · Cardstack"
+    )
 }
 
 // Browser stubs own rendering and lifecycle proof. The real API suite owns
@@ -252,10 +257,17 @@ test("Guest sees read-only totals on every page, fresh quantities and empty hold
     .toBe(true)
   await expect(page.getByText("101 of 101 cards loaded")).toBeVisible()
 
-  await visit(page, "/")
-  inventory.setRows([entry(1, 10)])
-  await visit(page, PATH)
-  await expect(page.getByText("Quantity: 10")).toBeVisible()
+  // Slow rendering makes a return before departure commits reproducible.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 })
+  try {
+    await visit(page, "/")
+    inventory.setRows([entry(1, 10)])
+    await visit(page, PATH)
+    await expect(page.getByText("Quantity: 10")).toBeVisible()
+  } finally {
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 })
+  }
   await visit(page, "/")
   inventory.setRows([])
   await visit(page, PATH)

@@ -5,6 +5,7 @@ export type NavLink = {
     | "/catalog"
     | "/collections"
     | "/decks"
+    | "/matches"
     | "/inventory"
     | "/trades"
     | "/wishlist"
@@ -33,6 +34,7 @@ export function useNavLinks(): NavLink[] {
       { to: "/wishlist", label: "Wishlist" },
       { to: "/trades", label: "Trades" },
       { to: "/decks", label: "Decks", more: true },
+      { to: "/matches", label: "Matches", more: true },
       { to: "/inventory", label: "Master Inventory", more: true },
       { to: "/account", label: "Account", more: true },
     ]

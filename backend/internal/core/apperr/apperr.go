@@ -14,6 +14,9 @@ import (
 // caller may have: a later page, a rarity, category or tag filter, or facets.
 const CodeLoginRequired = "login_required"
 
+// CodeMatchInputRejected confirms Match validation failed without saving the request.
+const CodeMatchInputRejected = "match_input_rejected"
+
 // CodeBinderQuantityLocked refuses a quantity write on a binder: its quantities
 // change only by placing or clearing Slots (docs/adr/0020).
 const CodeBinderQuantityLocked = "binder_quantity_locked"

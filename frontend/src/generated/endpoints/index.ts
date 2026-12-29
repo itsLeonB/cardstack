@@ -10,6 +10,7 @@ export * from './collections/collections.ts';
 export * from './decks/decks.ts';
 export * from './health/health.ts';
 export * from './inventory/inventory.ts';
+export * from './matches/matches.ts';
 export * from './profile/profile.ts';
 export * from './scan/scan.ts';
 export * from './shared/shared.ts';

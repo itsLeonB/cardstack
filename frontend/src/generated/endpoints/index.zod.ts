@@ -4,6 +4,7 @@ export * from './collections/collections.zod.ts';
 export * from './decks/decks.zod.ts';
 export * from './health/health.zod.ts';
 export * from './inventory/inventory.zod.ts';
+export * from './matches/matches.zod.ts';
 export * from './profile/profile.zod.ts';
 export * from './scan/scan.zod.ts';
 export * from './shared/shared.zod.ts';
