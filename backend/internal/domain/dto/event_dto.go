@@ -11,6 +11,7 @@ type EventSummary struct {
 	Name      string          `json:"name"`
 	Date      string          `json:"date" format:"date"`
 	CreatedAt time.Time       `json:"createdAt"`
+	Version   int             `json:"version" minimum:"1"`
 	Deck      PlayedMatchDeck `json:"deck"`
 	Rounds    []RoundSummary  `json:"rounds"`
 }
@@ -39,6 +40,14 @@ type EventListRequest struct {
 type EventCreateRequest struct {
 	ProfileID, CreationKey, DeckID uuid.UUID
 	Name, Date                     string
+}
+
+// EventUpdateRequest keeps the recorded Deck when DeckID is nil.
+type EventUpdateRequest struct {
+	EventLookup
+	DeckID     uuid.UUID
+	Name, Date string
+	Version    int
 }
 
 type RoundRequest struct {

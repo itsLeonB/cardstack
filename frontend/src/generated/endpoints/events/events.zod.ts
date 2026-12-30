@@ -27,6 +27,7 @@ export const ListEventsQueryParams = zod.object({
 
 
 
+
 export const ListEventsResponse = zod.object({
   "data": zod.array(zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -54,7 +55,8 @@ export const ListEventsResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
-})).nullable()
+})).nullable(),
+  "version": zod.int().min(1)
 })).nullable(),
   "meta": zod.object({
   "limit": zod.int(),
@@ -76,6 +78,7 @@ export const CreateEventBody = zod.object({
   "deckId": zod.string(),
   "name": zod.string().min(1).max(createEventBodyNameMax)
 })
+
 
 
 
@@ -108,7 +111,8 @@ export const CreateEventResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
-})).nullable()
+})).nullable(),
+  "version": zod.int().min(1)
 })
 })
 
@@ -118,6 +122,7 @@ export const CreateEventResponse = zod.object({
 export const GetEventParams = zod.object({
   "eventId": zod.string()
 })
+
 
 
 
@@ -150,7 +155,64 @@ export const GetEventResponse = zod.object({
   "opponentNameOverride": zod.string(),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
-})).nullable()
+})).nullable(),
+  "version": zod.int().min(1)
+})
+})
+
+/**
+ * @summary Correct an owned Event's name, date and Deck
+ */
+export const UpdateEventParams = zod.object({
+  "eventId": zod.string()
+})
+
+export const updateEventBodyNameMax = 200;
+
+
+
+
+export const UpdateEventBody = zod.object({
+  "date": zod.iso.date(),
+  "deckId": zod.string().optional().describe('Omit to keep the recorded Deck details. Send to replace them.'),
+  "name": zod.string().min(1).max(updateEventBodyNameMax),
+  "version": zod.int().min(1)
+})
+
+
+
+
+
+
+export const UpdateEventResponse = zod.object({
+  "data": zod.object({
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "date": zod.iso.date(),
+  "deck": zod.object({
+  "displayName": zod.string(),
+  "id": zod.string(),
+  "keyPokemon": zod.array(zod.string()).nullable(),
+  "nameOverride": zod.string()
+}),
+  "id": zod.string(),
+  "name": zod.string(),
+  "rounds": zod.array(zod.object({
+  "game": zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+}),
+  "id": zod.string(),
+  "number": zod.int().min(1),
+  "opponentDisplayName": zod.string(),
+  "opponentKeyPokemon": zod.array(zod.string()).nullable(),
+  "opponentNameOverride": zod.string(),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "status": zod.enum(['in_progress', 'finished'])
+})).nullable(),
+  "version": zod.int().min(1)
 })
 })
 
@@ -175,7 +237,7 @@ export const CreateRoundBody = zod.object({
   "notes": zod.string().max(createRoundBodyNotesMax).optional(),
   "opponentKeyPokemon": zod.array(zod.string()).max(createRoundBodyOpponentKeyPokemonMax).nullish().describe('Exact printed Pokémon names. Omit for an unknown Deck.'),
   "opponentNameOverride": zod.string().max(createRoundBodyOpponentNameOverrideMax).optional(),
-  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Any result finishes the Round and makes it read-only.')
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Any result finishes the Round. A finished Round cannot return to in progress.')
 })
 
 
@@ -202,7 +264,7 @@ export const CreateRoundResponse = zod.object({
 })
 
 /**
- * @summary Replace the opponent and game of an in-progress Round
+ * @summary Replace the opponent and game of a Round
  */
 export const UpdateRoundParams = zod.object({
   "eventId": zod.string(),
@@ -223,7 +285,7 @@ export const UpdateRoundBody = zod.object({
   "notes": zod.string().max(updateRoundBodyNotesMax).optional(),
   "opponentKeyPokemon": zod.array(zod.string()).max(updateRoundBodyOpponentKeyPokemonMax).nullish().describe('Exact printed Pokémon names. Omit for an unknown Deck.'),
   "opponentNameOverride": zod.string().max(updateRoundBodyOpponentNameOverrideMax).optional(),
-  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Any result finishes the Round and makes it read-only.'),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Any result finishes the Round. A finished Round cannot return to in progress.'),
   "version": zod.int().min(1)
 })
 

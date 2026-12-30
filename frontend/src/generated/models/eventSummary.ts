@@ -16,4 +16,6 @@ export interface EventSummary {
   name: string;
   /** @nullable */
   rounds: RoundSummary[] | null;
+  /** @minimum 1 */
+  version: number;
 }

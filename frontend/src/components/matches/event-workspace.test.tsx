@@ -11,6 +11,7 @@ const event: EventSummary = {
   name: "League",
   date: "2026-06-01",
   createdAt: "2026-06-01T12:00:00Z",
+  version: 1,
   deck: {
     id: "deck-1",
     displayName: "Dragapult ex",
@@ -155,6 +156,96 @@ it("waits for a successful refresh before opening a cached Round for editing", a
   expect(
     await screen.findByRole("textbox", { name: "Notes (optional)" })
   ).toHaveProperty("value", "Fresh server notes")
+  client.clear()
+})
+
+it("corrects a finished Round without letting it return to In Progress", async () => {
+  const user = userEvent.setup()
+  const finished = {
+    ...event,
+    rounds: event.rounds!.map((round) => ({
+      ...round,
+      status: "finished",
+      result: "win",
+      game: { ...round.game, result: "win" },
+    })),
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => Response.json({ data: finished }))
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const win = await screen.findByRole("button", { name: "Win" })
+  await user.click(win)
+  expect(win.getAttribute("aria-pressed")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "Loss" }))
+  expect(win.getAttribute("aria-pressed")).toBe("false")
+  client.clear()
+})
+
+it("asks before replacing the Deck of recorded play", async () => {
+  const user = userEvent.setup()
+  const writes: unknown[] = []
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: event })
+      }
+      if (String(url).includes("/decks"))
+        return Response.json({
+          data: [
+            {
+              ...event.deck,
+              id: "0190a000-0000-7000-8000-000000000002",
+              displayName: "Dusknoir",
+            },
+          ],
+          meta: { page: 1, limit: 24, total: 1 },
+        })
+      return Response.json({ data: event })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, editEvent: true }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  await user.click(await screen.findByRole("combobox", { name: "Your Deck" }))
+  await user.click(await screen.findByRole("option", { name: "Dusknoir" }))
+  await user.click(screen.getByRole("button", { name: "Save changes" }))
+  await user.click(await screen.findByRole("button", { name: "Cancel" }))
+  expect(writes).toEqual([])
+  await user.click(screen.getByRole("button", { name: "Save changes" }))
+  await user.click(await screen.findByRole("button", { name: "Replace Deck" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      {
+        name: "League",
+        date: "2026-06-01",
+        deckId: "0190a000-0000-7000-8000-000000000002",
+        version: 1,
+      },
+    ])
+  )
   client.clear()
 })
 

@@ -13,6 +13,7 @@ type Event struct {
 	CreationKey      uuid.UUID
 	Name             string
 	Date             time.Time `gorm:"type:date"`
+	Version          int
 	DeckID           uuid.UUID
 	DeckNameOverride string
 	DeckDisplayName  string

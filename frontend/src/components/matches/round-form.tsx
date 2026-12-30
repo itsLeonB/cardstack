@@ -25,11 +25,6 @@ import { useEventSave } from "@/lib/use-event-save"
 import { newSubmissionId } from "@/lib/submission-id"
 
 const roundSaveSchema = z.union([CreateRoundBody, UpdateRoundBody])
-const firstPlayers = [
-  { value: "unknown", label: "Unknown" },
-  { value: "owner", label: "Me" },
-  { value: "opponent", label: "Opponent" },
-]
 
 export function ResultBadge({ result }: { result?: string }) {
   return (
@@ -82,15 +77,14 @@ export function RoundForm({
   >(initial?.result ?? round?.game.result ?? "in_progress")
   const [searchOpen, setSearchOpen] = useState(false)
   const [version] = useState(round?.game.version ?? 1)
-  const readonly = round?.status === "finished" && !initial
-  const disabled = readonly || save.locked || save.busy || save.blocked
+  const finished = round?.status === "finished"
+  const disabled = save.locked || save.busy || save.blocked
 
   return (
     <form
       className="flex min-w-0 flex-col gap-6"
       onSubmit={(submitEvent) => {
         submitEvent.preventDefault()
-        if (readonly) return
         const details = {
           opponentNameOverride: opponentName.trim(),
           opponentKeyPokemon: pokemon,
@@ -121,199 +115,160 @@ export function RoundForm({
           Key Pokémon: {event.deck.keyPokemon?.join(" / ") || "Unknown"}
         </p>
       </div>
-      {readonly ? (
-        <>
-          <h3 className="font-medium">Game 1</h3>
-          <ResultBadge result={round.game.result} />
-          <dl className="grid min-w-0 gap-3 text-sm">
-            <div>
-              <dt className="font-medium">Opponent Deck</dt>
-              <dd className="break-words">
-                {round.opponentDisplayName || "Unknown Key Pokémon"}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium">Key Pokémon</dt>
-              <dd className="break-words">
-                {round.opponentKeyPokemon?.join(" / ") || "Unknown"}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium">Who went first</dt>
-              <dd>
-                {
-                  firstPlayers.find(
-                    (player) => player.value === round.game.firstPlayer
-                  )?.label
-                }
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium">Notes</dt>
-              <dd className="break-words whitespace-pre-wrap">
-                {round.game.notes || "No notes."}
-              </dd>
-            </div>
-          </dl>
-          <p className="text-sm">This Round is finished and read-only.</p>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Back to Events
-          </Button>
-        </>
-      ) : (
-        <>
-          <FieldSet disabled={disabled}>
-            <FieldLegend>Opponent Deck</FieldLegend>
-            <FieldDescription>
-              Record only a game that started. Leave the opponent unknown if
-              needed. No person name or account is needed.
-            </FieldDescription>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="round-opponent">
-                  Opponent Deck name (optional)
-                </FieldLabel>
-                <Input
-                  id="round-opponent"
-                  value={opponentName}
-                  maxLength={200}
-                  onChange={(change) => setOpponentName(change.target.value)}
-                />
-              </Field>
-              <p className="font-medium break-words">
-                {opponentName.trim() ||
-                  pokemon.join(" / ") ||
-                  "Unknown Key Pokémon"}
-              </p>
-              {pokemon.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {pokemon.map((name) => (
-                    <Button
-                      key={name}
-                      type="button"
-                      variant="secondary"
-                      aria-label={`Remove ${name}`}
-                      onClick={() =>
-                        setPokemon((current) =>
-                          current.filter((item) => item !== name)
-                        )
-                      }
-                    >
-                      <span className="break-words whitespace-normal">
-                        {name}
-                      </span>
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <details
-                onToggle={(toggle) => setSearchOpen(toggle.currentTarget.open)}
-              >
-                <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
-                  Choose opponent Key Pokémon
-                </summary>
-                {searchOpen && (
-                  <KeyPokemonSearch
-                    selectedNames={pokemon}
-                    disabled={disabled}
-                    label="Search opponent Key Pokémon"
-                    onToggle={(card) =>
+      <>
+        <FieldSet disabled={disabled}>
+          <FieldLegend>Opponent Deck</FieldLegend>
+          <FieldDescription>
+            Record only a game that started. Leave the opponent unknown if
+            needed. No person name or account is needed.
+          </FieldDescription>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="round-opponent">
+                Opponent Deck name (optional)
+              </FieldLabel>
+              <Input
+                id="round-opponent"
+                value={opponentName}
+                maxLength={200}
+                onChange={(change) => setOpponentName(change.target.value)}
+              />
+            </Field>
+            <p className="font-medium break-words">
+              {opponentName.trim() ||
+                pokemon.join(" / ") ||
+                "Unknown Key Pokémon"}
+            </p>
+            {pokemon.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {pokemon.map((name) => (
+                  <Button
+                    key={name}
+                    type="button"
+                    variant="secondary"
+                    aria-label={`Remove ${name}`}
+                    onClick={() =>
                       setPokemon((current) =>
-                        current.includes(card.name)
-                          ? current.filter((name) => name !== card.name)
-                          : [...current, card.name]
+                        current.filter((item) => item !== name)
                       )
                     }
-                  />
-                )}
-              </details>
-            </FieldGroup>
-          </FieldSet>
-          <FieldSet disabled={disabled}>
-            <FieldLegend>Game 1</FieldLegend>
-            <FieldGroup>
-              <Field>
-                <FieldLabel id="round-first-label">Who went first</FieldLabel>
-                <ToggleGroup
-                  aria-labelledby="round-first-label"
-                  aria-describedby="round-first-help"
-                  variant="outline"
-                  size="lg"
+                  >
+                    <span className="break-words whitespace-normal">
+                      {name}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            )}
+            <details
+              onToggle={(toggle) => setSearchOpen(toggle.currentTarget.open)}
+            >
+              <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+                Choose opponent Key Pokémon
+              </summary>
+              {searchOpen && (
+                <KeyPokemonSearch
+                  selectedNames={pokemon}
                   disabled={disabled}
-                  value={firstPlayer === "unknown" ? [] : [firstPlayer]}
-                  onValueChange={(values) =>
-                    setFirstPlayer(
-                      values[0] === "owner" || values[0] === "opponent"
-                        ? values[0]
-                        : "unknown"
+                  label="Search opponent Key Pokémon"
+                  onToggle={(card) =>
+                    setPokemon((current) =>
+                      current.includes(card.name)
+                        ? current.filter((name) => name !== card.name)
+                        : [...current, card.name]
                     )
                   }
-                >
-                  <ToggleGroupItem value="owner" type="button">
-                    Me
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="opponent" type="button">
-                    Opponent
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                <FieldDescription id="round-first-help">
-                  {firstPlayer === "unknown"
-                    ? "Unknown"
-                    : "Select again to clear."}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="round-notes">Notes (optional)</FieldLabel>
-                <textarea
-                  id="round-notes"
-                  rows={4}
-                  maxLength={10000}
-                  value={notes}
-                  onChange={(change) => setNotes(change.target.value)}
-                  className="min-h-24 w-full resize-y rounded-xl border border-input bg-input/50 px-3 py-2 text-base outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                 />
-              </Field>
-              <Field>
-                <FieldLabel id="round-result-label">Result</FieldLabel>
-                <ToggleGroup
-                  aria-labelledby="round-result-label"
-                  aria-describedby="round-result-help"
-                  variant="outline"
-                  size="lg"
-                  className="flex-wrap"
-                  disabled={disabled}
-                  value={result === "in_progress" ? [] : [result]}
-                  onValueChange={(values) =>
-                    setResult(
-                      matchResults.find((item) => item.value === values[0])
-                        ?.value ?? "in_progress"
-                    )
-                  }
-                >
-                  {matchResults.map((item) => (
-                    <ToggleGroupItem
-                      key={item.value}
-                      value={item.value}
-                      type="button"
-                    >
-                      {item.label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-                <FieldDescription id="round-result-help">
-                  No selection means In Progress. Select again to clear. Saving
-                  Win, Loss or Double Loss finishes this Round and makes it
-                  read-only. Double Loss means both players lose.
-                </FieldDescription>
-              </Field>
-              <ResultBadge
-                result={result === "in_progress" ? undefined : result}
+              )}
+            </details>
+          </FieldGroup>
+        </FieldSet>
+        <FieldSet disabled={disabled}>
+          <FieldLegend>Game 1</FieldLegend>
+          <FieldGroup>
+            <Field>
+              <FieldLabel id="round-first-label">Who went first</FieldLabel>
+              <ToggleGroup
+                aria-labelledby="round-first-label"
+                aria-describedby="round-first-help"
+                variant="outline"
+                size="lg"
+                disabled={disabled}
+                value={firstPlayer === "unknown" ? [] : [firstPlayer]}
+                onValueChange={(values) =>
+                  setFirstPlayer(
+                    values[0] === "owner" || values[0] === "opponent"
+                      ? values[0]
+                      : "unknown"
+                  )
+                }
+              >
+                <ToggleGroupItem value="owner" type="button">
+                  Me
+                </ToggleGroupItem>
+                <ToggleGroupItem value="opponent" type="button">
+                  Opponent
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription id="round-first-help">
+                {firstPlayer === "unknown"
+                  ? "Unknown"
+                  : "Select again to clear."}
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="round-notes">Notes (optional)</FieldLabel>
+              <textarea
+                id="round-notes"
+                rows={4}
+                maxLength={10000}
+                value={notes}
+                onChange={(change) => setNotes(change.target.value)}
+                className="min-h-24 w-full resize-y rounded-xl border border-input bg-input/50 px-3 py-2 text-base outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
               />
-            </FieldGroup>
-          </FieldSet>
-          <SaveActions save={save} label="Save Round" onClose={onClose} />
-        </>
-      )}
+            </Field>
+            <Field>
+              <FieldLabel id="round-result-label">Result</FieldLabel>
+              <ToggleGroup
+                aria-labelledby="round-result-label"
+                aria-describedby="round-result-help"
+                variant="outline"
+                size="lg"
+                className="flex-wrap"
+                disabled={disabled}
+                value={result === "in_progress" ? [] : [result]}
+                onValueChange={(values) => {
+                  const next = matchResults.find(
+                    (item) => item.value === values[0]
+                  )?.value
+                  // A finished Round can change its result but not lose it.
+                  if (next || !finished) setResult(next ?? "in_progress")
+                }}
+              >
+                {matchResults.map((item) => (
+                  <ToggleGroupItem
+                    key={item.value}
+                    value={item.value}
+                    type="button"
+                  >
+                    {item.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <FieldDescription id="round-result-help">
+                {finished
+                  ? "Choose another result to correct this Round."
+                  : "No selection means In Progress. Select again to clear. Saving a result finishes this Round."}{" "}
+                Double Loss means both players lose.
+              </FieldDescription>
+            </Field>
+            <ResultBadge
+              result={result === "in_progress" ? undefined : result}
+            />
+          </FieldGroup>
+        </FieldSet>
+        <SaveActions save={save} label="Save Round" onClose={onClose} />
+      </>
       <p className="max-w-prose text-sm text-muted-foreground">
         For personal tracking, not tournament rulings. Follow event staff rules
         on phone use during play.

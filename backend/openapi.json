@@ -2879,7 +2879,7 @@
             "type": "string"
           },
           "result": {
-            "description": "Any result finishes the Round and makes it read-only.",
+            "description": "Any result finishes the Round. A finished Round cannot return to in progress.",
             "enum": [
               "win",
               "loss",
@@ -3915,6 +3915,11 @@
               "array",
               "null"
             ]
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -3922,6 +3927,7 @@
           "name",
           "date",
           "createdAt",
+          "version",
           "deck",
           "rounds"
         ],
@@ -5562,6 +5568,35 @@
         ],
         "type": "object"
       },
+      "UpdateEventInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "deckId": {
+            "description": "Omit to keep the recorded Deck details. Send to replace them.",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "date",
+          "version"
+        ],
+        "type": "object"
+      },
       "UpdateExpansionSetInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5675,7 +5710,7 @@
             "type": "string"
           },
           "result": {
-            "description": "Any result finishes the Round and makes it read-only.",
+            "description": "Any result finishes the Round. A finished Round cannot return to in progress.",
             "enum": [
               "win",
               "loss",
@@ -10702,6 +10737,70 @@
         "tags": [
           "events"
         ]
+      },
+      "put": {
+        "operationId": "update-event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEventInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeEventSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Correct an owned Event's name, date and Deck",
+        "tags": [
+          "events"
+        ]
       }
     },
     "/events/{eventId}/rounds": {
@@ -10838,7 +10937,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Replace the opponent and game of an in-progress Round",
+        "summary": "Replace the opponent and game of a Round",
         "tags": [
           "events"
         ]
