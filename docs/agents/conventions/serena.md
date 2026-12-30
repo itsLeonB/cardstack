@@ -46,6 +46,8 @@ Built-in read/edit/glob/grep are permitted on code files ONLY when:
 
 Built-in read/edit/glob are fine for non-code files: markdown, JSON, YAML, TOML, `.env`, config files, lockfiles, `go.mod`/`go.sum`, `package.json`, plain text, images.
 
+Use file diagnostics to investigate a specific fault. For final checks across changed files, use the component's required verification gates instead of a per-file diagnostic sweep. Keep every full verification gate in `docs/agents/testing.md`.
+
 ## Required workflow before editing code
 
 1. `get_symbols_overview` on the target file (skip if already done this session).
