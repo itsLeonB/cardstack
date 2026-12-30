@@ -383,9 +383,17 @@ func (in *Ingester) ingestSet(ctx context.Context, expansionSetID uuid.UUID, exp
 	}
 	logger.Infof("set %s: %d source record(s) to select", expansionCode, len(ids))
 
-	rarityByCard, sweepIncomplete, err := in.sweepRarities(ctx, expansionCode, rarityOptions)
-	if err != nil {
-		return 0, err
+	var rarityByCard map[string]string
+	var sweepIncomplete bool
+	for _, id := range ids {
+		if record, ok := known[id]; ok && record.Work != "unfinished" {
+			continue
+		}
+		rarityByCard, sweepIncomplete, err = in.sweepRarities(ctx, expansionCode, rarityOptions)
+		if err != nil {
+			return 0, err
+		}
+		break
 	}
 
 	var cardCount atomic.Int64
