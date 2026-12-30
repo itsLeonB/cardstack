@@ -2726,6 +2726,33 @@
         ],
         "type": "object"
       },
+      "CreateEventInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "creationKey": {
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "deckId": {
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "creationKey",
+          "name",
+          "date",
+          "deckId"
+        ],
+        "type": "object"
+      },
       "CreateExpansionSetInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2815,6 +2842,54 @@
         "required": [
           "creationKey",
           "deckId"
+        ],
+        "type": "object"
+      },
+      "CreateRoundInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "creationKey": {
+            "type": "string"
+          },
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "description": "Exact printed Pokémon names. Omit for an unknown Deck.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "result": {
+            "description": "Any result finishes the Round and makes it read-only.",
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "creationKey"
         ],
         "type": "object"
       },
@@ -3125,6 +3200,18 @@
         ],
         "type": "object"
       },
+      "EnvelopeEventSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventSummary"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "EnvelopeExpansionSetSummary": {
         "additionalProperties": false,
         "properties": {
@@ -3401,6 +3488,18 @@
         ],
         "type": "object"
       },
+      "EnvelopeRoundSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RoundSummary"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "EnvelopeScanPhotoUploads": {
         "additionalProperties": false,
         "properties": {
@@ -3599,6 +3698,28 @@
         ],
         "type": "object"
       },
+      "EnvelopeWithMetaListEventSummaryPaginationMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
       "EnvelopeWithMetaListInventoryItemPaginationMeta": {
         "additionalProperties": false,
         "properties": {
@@ -3764,6 +3885,46 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "EventSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "deck": {
+            "$ref": "#/components/schemas/PlayedMatchDeck"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RoundSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "date",
+          "createdAt",
+          "deck",
+          "rounds"
+        ],
         "type": "object"
       },
       "ExpansionSet": {
@@ -3936,6 +4097,45 @@
         "required": [
           "version",
           "result"
+        ],
+        "type": "object"
+      },
+      "GameSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "firstPlayer",
+          "notes"
         ],
         "type": "object"
       },
@@ -4734,6 +4934,62 @@
         ],
         "type": "object"
       },
+      "RoundSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/GameSummary"
+          },
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "opponentDisplayName": {
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "in_progress",
+              "finished"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "opponentNameOverride",
+          "opponentKeyPokemon",
+          "opponentDisplayName",
+          "game"
+        ],
+        "type": "object"
+      },
       "ScanFeedbackInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5385,6 +5641,56 @@
         "required": [
           "version",
           "deckId"
+        ],
+        "type": "object"
+      },
+      "UpdateRoundInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "description": "Exact printed Pokémon names. Omit for an unknown Deck.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "result": {
+            "description": "Any result finishes the Round and makes it read-only.",
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
         ],
         "type": "object"
       },
@@ -10214,6 +10520,327 @@
         "summary": "Replace one of the current user's personal Decks",
         "tags": [
           "decks"
+        ]
+      }
+    },
+    "/events": {
+      "get": {
+        "operationId": "list-events",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 24,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeWithMetaListEventSummaryPaginationMeta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List private Events by newest date and creation time",
+        "tags": [
+          "events"
+        ]
+      },
+      "post": {
+        "operationId": "create-event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEventInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeEventSummary"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create a private Event with a Deck snapshot",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/events/{eventId}": {
+      "get": {
+        "operationId": "get-event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeEventSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get an owned Event and its Rounds",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/events/{eventId}/rounds": {
+      "post": {
+        "operationId": "create-round",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoundInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeRoundSummary"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Append one BO1 Round to an owned Event",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/events/{eventId}/rounds/{roundId}": {
+      "put": {
+        "operationId": "update-round",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "roundId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoundInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeRoundSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Replace the opponent and game of an in-progress Round",
+        "tags": [
+          "events"
         ]
       }
     },

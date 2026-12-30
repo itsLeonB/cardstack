@@ -5,20 +5,20 @@ primary_target: "frontend/src/routes/_authenticated/matches.tsx"
 related_targets: ["frontend/src/components/matches/match-form.tsx","frontend/src/routes/_authenticated/matches/new.tsx","frontend/src/routes/_authenticated/matches/$matchId.tsx"]
 ---
 
-# Match recording
+# Event recording
 
-Mode: Operate. Signed-in players record one played game, resume a private saved Match, and explicitly finish it. Extend Cardstack’s existing application. The user chose a list and editor, mainly for entry after play. On phones, show either history or the editor, with a clear return link.
+Mode: Operate. Signed-in players record private BO1 Rounds inside one-day Events. This extends the current Matches workspace, not its visual identity. Preserve all standalone history without guessed grouping.
 
 ## Direction contract
 
-**THESIS:** One played game, one private record. Saving never means finishing.
+**THESIS:** One Event owns the Deck and date; each Round records one started game. Recording a result finishes the Round, without a separate Finish action.
 
-**OWN-WORLD:** Preserve current Figtree/Instrument Sans, neutral surfaces, amber primary actions, full borders, catalog tiles and light/dark theme tokens. Players use phones and desktops after play under varied room light; keep both themes.
+**OWN-WORLD:** Preserve Cardstack’s Figtree/Instrument Sans, amber primary buttons, neutral surfaces, full borders, catalog selection tiles, and light/dark themes. Players record after play on phones and desktops under varied room light. Green Win and red Loss/Double Loss add semantic result roles, always with text.
 
-**STORY:** Open Matches, select New Match, choose a personal Deck, enter optional opponent and game details, save, resume after reload, choose a result, and press Finish Match. Finished records show saved details without edit controls.
+**STORY:** Open Matches, create a named Event with local-today date and a personal Deck, add numbered Rounds within it, save an Unknown opponent or complete catalog-based details, reload and resume, then save the result. Older standalone Matches remain reachable as separate history.
 
-**FIRST VIEWPORT:** Existing PageHeader with New Match action; desktop history in a narrow left column and the selected record in the right. The editor begins with Your Deck and played date, followed by opponent identity, first player and notes. Save and Finish remain distinct. Mobile shows the active editor without a long history above it.
+**FIRST VIEWPORT:** Existing PageHeader with New Event action. Event groups span the workspace, with newest visible Event expanded. Each group header shows name, date and recorded Deck; its body lists Rounds in number order and ends with Add Round. Desktop may place an editor beside history; mobile shows the editor with a clear return action. Preserve the saved Deck identity in text, including duplicate-build choices.
 
-**FORM:** seed: none (pinned), user chose “List and editor” with “Deck / date / event”, “Opponent / first / notes”, “[Save] [Finish]”.
+**FORM:** seed: none (pinned), ticket requires “/matches as an Event-grouped workspace” with “recording actions within their Event.” Retain the existing app and list/editor composition; do not run a layout or visual-world tournament. Signature interaction: expanding an Event reveals its numbered Rounds and local Add Round action; no decorative motion.
 
-**FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance". This is an extension: preserve the incumbent visual system; do not create or replace DESIGN.md.
+**FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance". This is an extension; preserve the incumbent visual system without adding or replacing DESIGN.md. No new raster assets.

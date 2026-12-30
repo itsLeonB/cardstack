@@ -8,6 +8,7 @@ export * from './binder/binder.ts';
 export * from './catalog/catalog.ts';
 export * from './collections/collections.ts';
 export * from './decks/decks.ts';
+export * from './events/events.ts';
 export * from './health/health.ts';
 export * from './inventory/inventory.ts';
 export * from './matches/matches.ts';

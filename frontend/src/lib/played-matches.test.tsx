@@ -8,6 +8,7 @@ import {
 import type { ReactNode } from "react"
 import { afterEach, expect, it, vi } from "vitest"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { useEvent, useEvents } from "@/lib/events"
 import {
   useMatchDeckChoices,
   usePlayedMatch,
@@ -36,8 +37,10 @@ it.each([
   ["history", () => usePlayedMatches(1)],
   ["details", () => usePlayedMatch("match-1")],
   ["Deck choices", () => useMatchDeckChoices()],
+  ["Events", () => useEvents(1)],
+  ["Event details", () => useEvent("event-1")],
 ] as const)(
-  "hides Match %s on account change and rejects a late response",
+  "hides private %s on account change and rejects a late response",
   async (_name, useRead) => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

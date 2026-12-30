@@ -36,8 +36,7 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
     await page.getByLabel("Deck name (optional)").fill(deckName)
     await page.getByRole("button", { name: "Create Deck", exact: true }).click()
     await expect(page).toHaveURL(/\/decks$/)
-    await page.goto("/matches")
-    await page.getByRole("link", { name: "New Match", exact: true }).click()
+    await page.goto("/matches/new")
     await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
     const deckOptions = page.getByRole("option", {
       name: new RegExp(`^${deckName} · `),
@@ -78,6 +77,7 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
     await expect(page).toHaveURL(new RegExp(`/matches/${firstMatchId}$`))
     await page.unroute("**/matches")
     const matchUrl = page.url()
+    await page.getByText("Earlier standalone Matches", { exact: true }).click()
     await expect(
       page.getByRole("region", { name: "Match history" }).getByRole("link", {
         name: new RegExp(`${deckName}.*Unknown Key Pokémon`),
@@ -167,6 +167,7 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
       .getByRole("link", { name: "Back to Matches", exact: true })
       .last()
       .click()
+    await page.getByText("Earlier standalone Matches", { exact: true }).click()
     await page
       .getByRole("link", { name: new RegExp(`${deckName}.*Dusknoir build`) })
       .click()
@@ -209,6 +210,7 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
       page.getByText("E2E Dusknoir", { exact: true }).last()
     ).toBeVisible()
     await page.goto("/matches")
+    await page.getByText("Earlier standalone Matches", { exact: true }).click()
     await page
       .getByRole("link", { name: new RegExp(`${deckName}.*Dusknoir build`) })
       .click()

@@ -1,0 +1,105 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { afterEach, expect, it, vi } from "vitest"
+import type { EventSummary } from "@/generated/models"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { EventWorkspace } from "./event-workspace"
+
+const event: EventSummary = {
+  id: "event-1",
+  name: "League",
+  date: "2026-06-01",
+  createdAt: "2026-06-01T12:00:00Z",
+  deck: {
+    id: "deck-1",
+    displayName: "Dragapult ex",
+    nameOverride: "",
+    keyPokemon: ["Dragapult ex"],
+  },
+  rounds: [
+    {
+      id: "round-1",
+      number: 1,
+      status: "in_progress",
+      opponentDisplayName: "",
+      opponentNameOverride: "",
+      opponentKeyPokemon: [],
+      game: {
+        id: "game-1",
+        version: 1,
+        firstPlayer: "unknown",
+        notes: "Saved notes",
+      },
+    },
+  ],
+}
+
+afterEach(() => {
+  cleanup()
+  sessionStorage.clear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it.each(["updated record", "failed read"])(
+  "keeps an open Round draft after a background %s",
+  async (refresh) => {
+    let background = false
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (url) => {
+        if (String(url).endsWith("/events/event-1")) {
+          if (background && refresh === "failed read")
+            return Response.json({ detail: "Unavailable" }, { status: 503 })
+          const fresh = background
+            ? {
+                ...event,
+                rounds: event.rounds!.map((round) => ({
+                  ...round,
+                  status: "finished",
+                  result: "win",
+                  game: {
+                    ...round.game,
+                    notes: "Remote notes",
+                    result: "win",
+                    version: 2,
+                  },
+                })),
+              }
+            : event
+          return Response.json({ data: fresh })
+        }
+        return Response.json({
+          data: [event],
+          meta: { page: 1, limit: 24, total: 1 },
+        })
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <EventWorkspace
+          selection={{ eventId: event.id, roundId: "round-1" }}
+          onSelect={vi.fn()}
+        />
+      </QueryClientProvider>
+    )
+    const notes = await screen.findByRole("textbox", {
+      name: "Notes (optional)",
+    })
+    fireEvent.change(notes, { target: { value: "My unsaved draft" } })
+    background = true
+    await act(() =>
+      client.refetchQueries({
+        queryKey: ["event", clerkAuth.currentSessionVersion(), event.id],
+      })
+    )
+    expect(
+      screen.getByRole("textbox", { name: "Notes (optional)" })
+    ).toHaveProperty("value", "My unsaved draft")
+    expect(screen.getByRole("button", { name: "Save Round" })).toBeTruthy()
+    client.clear()
+  }
+)
