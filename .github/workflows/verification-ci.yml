@@ -14,6 +14,8 @@ on:
       - ".githooks/**"
       - ".github/actions/compose-images/**"
       - ".github/workflows/verification-ci.yml"
+      - "scripts/bootstrap-worktree.sh"
+      - "scripts/tests/bootstrap-worktree/**"
   pull_request:
     branches: [main]
     paths:
@@ -27,6 +29,8 @@ on:
       - ".githooks/**"
       - ".github/actions/compose-images/**"
       - ".github/workflows/verification-ci.yml"
+      - "scripts/bootstrap-worktree.sh"
+      - "scripts/tests/bootstrap-worktree/**"
 
 permissions:
   contents: read
@@ -49,6 +53,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/tests/verification/run.sh
+      - run: bash scripts/tests/bootstrap-worktree/run.sh
 
   generated:
     name: Generated contracts (${{ matrix.component }})
