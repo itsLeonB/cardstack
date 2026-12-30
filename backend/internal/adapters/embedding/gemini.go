@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/itsLeonB/cardstack/backend/internal/core/embedding"
@@ -113,9 +115,27 @@ type resultLine struct {
 
 // Prepare uploads the input without making a paid batch create request.
 func (g *GeminiBatchEmbedder) Prepare(ctx context.Context, images []embedding.Image) (string, error) {
-	var input bytes.Buffer
-	enc := json.NewEncoder(&input)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	// Spool JSONL to disk so raw images and a full base64 copy do not share the heap.
+	input, err := os.CreateTemp("", "gemini-embedding-*.jsonl")
+	if err != nil {
+		return "", ungerr.Wrap(err, "creating embedding batch input")
+	}
+	defer func() {
+		if err := input.Close(); err != nil {
+			logger.Errorf("closing embedding batch input: %v", err)
+		}
+		if err := os.Remove(input.Name()); err != nil {
+			logger.Errorf("removing embedding batch input: %v", err)
+		}
+	}()
+	enc := json.NewEncoder(input)
 	for _, img := range images {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		line := batchLine{
 			Key: img.Key,
 			Request: embedRequest{
@@ -130,7 +150,13 @@ func (g *GeminiBatchEmbedder) Prepare(ctx context.Context, images []embedding.Im
 		}
 	}
 
-	file, err := g.client.Files.Upload(ctx, &input, &genai.UploadFileConfig{MIMEType: "application/jsonl"})
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if _, err := input.Seek(0, io.SeekStart); err != nil {
+		return "", ungerr.Wrap(err, "rewinding embedding batch input")
+	}
+	file, err := g.client.Files.Upload(ctx, input, &genai.UploadFileConfig{MIMEType: "application/jsonl"})
 	if err != nil {
 		return "", ungerr.Wrap(err, "uploading embedding batch input")
 	}
