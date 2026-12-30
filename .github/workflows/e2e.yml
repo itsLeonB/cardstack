@@ -70,7 +70,7 @@ jobs:
       - name: Set up the stack images
         uses: ./.github/actions/compose-images
         with:
-          services: migrate,api,web,admin,backend-tools,frontend-tools
+          services: api,web,admin,backend-tools,frontend-tools
           cache: bun
           lockfiles: "**/bun.lock"
 
