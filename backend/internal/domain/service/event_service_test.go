@@ -24,6 +24,8 @@ func TestEventService_UpdateValidationAndRetries(t *testing.T) {
 	}{
 		{"retry keeps recorded Deck", func(*dto.EventUpdateRequest) {}, http.StatusOK},
 		{"retry with same Deck", func(r *dto.EventUpdateRequest) { r.DeckID = uuid.MustParse("0190a000-0000-7000-8000-000000000001") }, http.StatusOK},
+		{"independent save", func(r *dto.EventUpdateRequest) { r.SaveKey = uuid.New() }, http.StatusConflict},
+		{"missing save key", func(r *dto.EventUpdateRequest) { r.SaveKey = uuid.Nil }, http.StatusBadRequest},
 		{"blank name", func(r *dto.EventUpdateRequest) { r.Name = "  " }, http.StatusBadRequest},
 		{"invalid date", func(r *dto.EventUpdateRequest) { r.Date = "2026-02-30" }, http.StatusBadRequest},
 		{"zero year", func(r *dto.EventUpdateRequest) { r.Date = "0000-01-01" }, http.StatusBadRequest},
@@ -34,16 +36,16 @@ func TestEventService_UpdateValidationAndRetries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			profileID, eventID := uuid.New(), uuid.New()
+			profileID, eventID, saveKey := uuid.New(), uuid.New(), uuid.New()
 			saved := entity.Event{
-				BaseEntity: baseEntity(eventID), ProfileID: profileID, Version: 2,
+				BaseEntity: baseEntity(eventID), ProfileID: profileID, Version: 2, SaveKey: saveKey,
 				Name: "Renamed", Date: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC),
 				DeckID:          uuid.MustParse("0190a000-0000-7000-8000-000000000001"),
 				DeckDisplayName: "Recorded build", DeckKeyPokemon: []string{"Budew"},
 			}
 			req := dto.EventUpdateRequest{
 				EventLookup: dto.EventLookup{ProfileID: profileID, EventID: eventID},
-				Name:        " Renamed ", Date: "2026-10-10", Version: 1,
+				Name:        " Renamed ", Date: "2026-10-10", Version: 1, SaveKey: saveKey,
 			}
 			tc.change(&req)
 			repo := mocks.NewMockEventRepository(t)

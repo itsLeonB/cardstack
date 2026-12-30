@@ -15,6 +15,8 @@ export interface UpdateEventInputBody {
      * @maxLength 200
      */
   name: string;
+  /** Unique identifier for this save. Reuse only when retrying the same payload. */
+  saveKey: string;
   /** @minimum 1 */
   version: number;
 }

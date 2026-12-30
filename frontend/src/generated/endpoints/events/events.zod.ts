@@ -176,6 +176,7 @@ export const UpdateEventBody = zod.object({
   "date": zod.iso.date(),
   "deckId": zod.string().optional().describe('Omit to keep the recorded Deck details. Send to replace them.'),
   "name": zod.string().min(1).max(updateEventBodyNameMax),
+  "saveKey": zod.string().describe('Unique identifier for this save. Reuse only when retrying the same payload.'),
   "version": zod.int().min(1)
 })
 

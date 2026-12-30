@@ -162,7 +162,10 @@ func (s *eventService) Update(ctx context.Context, req dto.EventUpdateRequest) (
 		if err != nil {
 			return err
 		}
-		alreadySaved := event.Version == req.Version+1 && event.Name == name && event.Date.Equal(date) &&
+		if req.SaveKey == uuid.Nil {
+			return apperr.WithCode(ungerr.BadRequestError("saveKey is required"), apperr.CodeMatchInputRejected)
+		}
+		alreadySaved := event.SaveKey == req.SaveKey && event.Version == req.Version+1 && event.Name == name && event.Date.Equal(date) &&
 			(req.DeckID == uuid.Nil || event.DeckID == req.DeckID)
 		if !alreadySaved {
 			if event.Version != req.Version {
@@ -175,6 +178,7 @@ func (s *eventService) Update(ctx context.Context, req dto.EventUpdateRequest) (
 				}
 			}
 			event.Version++
+			event.SaveKey = req.SaveKey
 			if _, err := s.events.Update(ctx, event); err != nil {
 				return err
 			}

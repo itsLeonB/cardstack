@@ -45,9 +45,9 @@ type EventCreateRequest struct {
 // EventUpdateRequest keeps the recorded Deck when DeckID is nil.
 type EventUpdateRequest struct {
 	EventLookup
-	DeckID     uuid.UUID
-	Name, Date string
-	Version    int
+	DeckID, SaveKey uuid.UUID
+	Name, Date      string
+	Version         int
 }
 
 type RoundRequest struct {

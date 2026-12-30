@@ -29,6 +29,7 @@ type updateEventInput struct {
 		Date    string    `json:"date" required:"true" format:"date"`
 		DeckID  uuid.UUID `json:"deckId,omitempty" doc:"Omit to keep the recorded Deck details. Send to replace them."`
 		Version int       `json:"version" required:"true" minimum:"1"`
+		SaveKey uuid.UUID `json:"saveKey" required:"true" doc:"Unique identifier for this save. Reuse only when retrying the same payload."`
 	}
 }
 type getEventInput struct {
@@ -51,7 +52,7 @@ func (h *EventHandler) update(ctx context.Context, in updateEventInput) (dto.Eve
 	if err != nil {
 		return dto.EventSummary{}, err
 	}
-	return h.events.Update(ctx, dto.EventUpdateRequest{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, Name: in.Body.Name, Date: in.Body.Date, DeckID: in.Body.DeckID, Version: in.Body.Version})
+	return h.events.Update(ctx, dto.EventUpdateRequest{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, Name: in.Body.Name, Date: in.Body.Date, DeckID: in.Body.DeckID, Version: in.Body.Version, SaveKey: in.Body.SaveKey})
 }
 func (h *EventHandler) get(ctx context.Context, in getEventInput) (dto.EventSummary, error) {
 	profileID, err := requireProfileID(ctx)

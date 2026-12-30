@@ -315,6 +315,9 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await page
       .getByRole("button", { name: "Replace Deck", exact: true })
       .click()
+    await expect(
+      page.getByRole("region", { name: "Event editor" })
+    ).toHaveCount(0)
     await page.reload()
     await expect(renamedGroup.locator("summary")).toContainText(
       "Played with " + editedName

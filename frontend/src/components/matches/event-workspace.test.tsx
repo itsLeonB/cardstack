@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, expect, it, vi } from "vitest"
 import type { EventSummary } from "@/generated/models"
+import { UpdateEventBody } from "@/generated/endpoints/events/events.zod"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { EventWorkspace } from "./event-workspace"
 import userEvent from "@testing-library/user-event"
@@ -190,6 +191,66 @@ it("corrects a finished Round without letting it return to In Progress", async (
   expect(win.getAttribute("aria-pressed")).toBe("true")
   await user.click(screen.getByRole("button", { name: "Loss" }))
   expect(win.getAttribute("aria-pressed")).toBe("false")
+  expect(
+    screen.getByRole("button", { name: "Loss" }).getAttribute("aria-pressed")
+  ).toBe("true")
+  client.clear()
+})
+
+it("confirms a pending Deck replacement when Rounds now exist and keeps its payload", async () => {
+  const user = userEvent.setup()
+  const pending = {
+    name: "Pending name",
+    date: "2026-06-02",
+    deckId: "0190a000-0000-7000-8000-000000000002",
+    version: 1,
+    saveKey: "0190a000-0000-7000-8000-000000000003",
+  }
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const storageKey = "cardstack:event-save:v1:session-1:event-1:event"
+  sessionStorage.setItem(
+    storageKey,
+    JSON.stringify(UpdateEventBody.parse(pending))
+  )
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: event })
+      }
+      if (String(url).includes("/decks"))
+        return Response.json({
+          data: [event.deck],
+          meta: { page: 1, limit: 24, total: 1 },
+        })
+      return Response.json({ data: event })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, editEvent: true }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  await user.click(await screen.findByRole("button", { name: "Retry save" }))
+  const cancel = await screen.findByRole("button", {
+    name: "Cancel",
+  })
+  expect(writes).toEqual([])
+  await user.click(cancel)
+  expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual(pending)
+  await user.click(screen.getByRole("button", { name: "Retry save" }))
+  await user.click(await screen.findByRole("button", { name: "Replace Deck" }))
+  await vi.waitFor(() => expect(writes).toEqual([pending]))
+  expect(sessionStorage.getItem(storageKey)).toBeNull()
   client.clear()
 })
 

@@ -5584,6 +5584,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "saveKey": {
+            "description": "Unique identifier for this save. Reuse only when retrying the same payload.",
+            "type": "string"
+          },
           "version": {
             "format": "int64",
             "minimum": 1,
@@ -5593,7 +5597,8 @@
         "required": [
           "name",
           "date",
-          "version"
+          "version",
+          "saveKey"
         ],
         "type": "object"
       },

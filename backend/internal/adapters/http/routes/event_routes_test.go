@@ -247,7 +247,7 @@ func TestEventCorrections(t *testing.T) {
 
 	resp := api.Put("/decks/"+deck.ID.String(), bearer(owner), map[string]any{"keyPokemonCardIds": cards[1:], "nameOverride": "Edited"})
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
-	edit := map[string]any{"version": 1, "name": " Renamed ", "date": "2026-10-10"}
+	edit := map[string]any{"saveKey": uuid.NewString(), "version": 1, "name": " Renamed ", "date": "2026-10-10"}
 	assert.Equal(t, http.StatusUnauthorized, api.Put(path, edit).Code)
 	assert.Equal(t, http.StatusNotFound, api.Put(path, bearer(other), edit).Code)
 	edit["deckId"] = foreign.ID
@@ -262,10 +262,40 @@ func TestEventCorrections(t *testing.T) {
 	assert.Equal(t, before.Deck, renamed.Deck)
 	assert.Equal(t, []dto.RoundSummary{fixed}, renamed.Rounds)
 
-	edit = map[string]any{"version": 2, "name": "Renamed", "date": "2026-10-10", "deckId": replacement.ID}
+	edit = map[string]any{"saveKey": uuid.NewString(), "version": 2, "name": "Renamed", "date": "2026-10-10", "deckId": replacement.ID}
 	swapped := eventData[dto.EventSummary](t, api.Put(path, bearer(owner), edit), http.StatusOK)
 	assert.Equal(t, replacement.ID, swapped.Deck.ID)
 	assert.Equal(t, []string{"Dusknoir"}, swapped.Deck.KeyPokemon)
 	assert.Equal(t, swapped, get(path))
 	assert.Equal(t, untouchedBefore, get(untouched))
+}
+
+func TestEventSaveKeysKeepRetriesSeparate(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	cards := deckCards(t, api, "Budew", "Dusknoir")
+	deck := createPlayedMatchDeck(t, api, owner, cards[:1], "Original")
+	path := createEventPath(t, api, owner, deck.ID)
+	get := func() dto.EventSummary {
+		return eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+	}
+	original := get()
+	keep := map[string]any{"saveKey": uuid.NewString(), "version": 1, "name": original.Name, "date": original.Date}
+	kept := eventData[dto.EventSummary](t, api.Put(path, bearer(owner), keep), http.StatusOK)
+	assert.Equal(t, original.Deck, kept.Deck)
+
+	resp := api.Put("/decks/"+deck.ID.String(), bearer(owner), map[string]any{"keyPokemonCardIds": cards[1:], "nameOverride": "Edited"})
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	correction := map[string]any{"saveKey": uuid.NewString(), "version": 1, "name": original.Name, "date": original.Date, "deckId": deck.ID}
+	assert.Equal(t, http.StatusConflict, api.Put(path, bearer(owner), correction).Code)
+	assert.Equal(t, kept, get())
+
+	correction["version"] = 2
+	corrected := eventData[dto.EventSummary](t, api.Put(path, bearer(owner), correction), http.StatusOK)
+	assert.Equal(t, "Edited", corrected.Deck.DisplayName)
+	assert.Equal(t, []string{"Dusknoir"}, corrected.Deck.KeyPokemon)
+	resp = api.Put("/decks/"+deck.ID.String(), bearer(owner), map[string]any{"keyPokemonCardIds": cards[:1], "nameOverride": "Later"})
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	assert.Equal(t, corrected, eventData[dto.EventSummary](t, api.Put(path, bearer(owner), correction), http.StatusOK))
+	assert.Equal(t, corrected, get())
 }

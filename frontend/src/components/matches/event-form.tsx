@@ -110,7 +110,12 @@ export function EventForm({
     const details = { name: name.trim(), date }
     void save.save(
       event
-        ? { ...details, version, deckId: deckId || undefined }
+        ? {
+            ...details,
+            version,
+            deckId: deckId || undefined,
+            saveKey: newSubmissionId(),
+          }
         : { ...details, creationKey: newSubmissionId(), deckId }
     )
   }
@@ -121,8 +126,7 @@ export function EventForm({
       onSubmit={(submitEvent) => {
         submitEvent.preventDefault()
         if (!event && !deckId) return
-        // A locked form is retrying a change the player already confirmed.
-        if (deckId && event?.rounds?.length && !save.locked) setConfirming(true)
+        if (deckId && event?.rounds?.length) setConfirming(true)
         else send()
       }}
     >
