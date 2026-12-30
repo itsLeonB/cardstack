@@ -114,6 +114,7 @@ echo 'PASS: drift, missing/extra files, generator failures and cleanup; working 
 
 : > "$TRACE"
 pass bash "$fixture/scripts/verification/backend.sh" test
+grep -F -- '--wait db backend-tools' "$TRACE" >/dev/null
 grep -F -- 'go test' "$TRACE" >/dev/null
 grep -F -- '-count=1' "$TRACE" >/dev/null || { echo 'FAIL: backend test results can come from cache' >&2; exit 1; }
 grep -F -- '-timeout=20m' "$TRACE" >/dev/null || { echo 'FAIL: backend tests lack the 20-minute limit' >&2; exit 1; }
@@ -152,6 +153,7 @@ for outcome in pass fail signal; do
   else
     fail env COMPOSE_PROJECT_NAME=worktree-case FAIL_E2E="$outcome" bash "$fixture/scripts/verification/frontend.sh" e2e
   fi
+  grep -F -- '--wait api-ready web admin frontend-tools catalog-fixture' "$TRACE" >/dev/null
   if grep -v '^e2e-worktree-case|' "$TRACE" >/dev/null; then
     echo 'FAIL: e2e changed the ordinary worktree stack' >&2
     exit 1
@@ -217,6 +219,7 @@ echo 'PASS: pre-commit enforces affected generators and both clients on schema c
 
 : > "$TRACE"
 pass bash "$fixture/scripts/verification/backend.sh" test-shard 2 4
+grep -F -- '--wait db backend-tools' "$TRACE" >/dev/null
 grep -F -- 'python3 /workspace/scripts/verification/backend-test-shard.py 2 4' "$TRACE" >/dev/null
 fail env FAIL_SHARD=1 bash "$fixture/scripts/verification/backend.sh" test-shard 2 4
 echo 'PASS: backend shard arguments and failures reach the verification caller'

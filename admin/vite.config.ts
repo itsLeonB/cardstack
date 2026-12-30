@@ -15,6 +15,7 @@ const config = defineConfig({
     environment: "jsdom",
     // Cold route-module imports in a test can pass 5s when the suite runs in parallel.
     testTimeout: 15_000,
+    maxWorkers: 2,
     setupFiles: ["./src/test-setup.ts"],
   },
 })

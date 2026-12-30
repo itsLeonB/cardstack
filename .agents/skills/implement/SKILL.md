@@ -10,8 +10,8 @@ If the user passes a ticket reference, fetch it from the issue tracker and state
 
 Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 
-Run typechecking regularly, single test files regularly, and the full test suite once at the end.
+Follow [the central testing policy](../../../docs/agents/testing.md) for checks, hooks and completion gates.
 
-Once done, commit your work to the current branch.
-
-Then call the Skill tool with "code-review" to review the work. Commit any fixes on top.
+1. Run focused checks during implementation, then make a checkpoint commit on the current branch.
+2. Call the Skill tool with "code-review" for independent review. Get user confirmation on review issues before fixing them. Rerun affected tests and commit fixes on top.
+3. Run full verification on the unchanged final source after review and fixes, as the central testing policy requires.

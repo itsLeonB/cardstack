@@ -37,6 +37,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{
+    github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # The built app needs Clerk to load before it treats anyone as a guest. Fork
   # pull requests get no variables, so they fall back to this project's Clerk
@@ -64,7 +70,7 @@ jobs:
       - name: Set up the stack images
         uses: ./.github/actions/compose-images
         with:
-          services: migrate,api,web,admin,backend-tools,frontend-tools
+          services: api,web,admin,backend-tools,frontend-tools
           cache-write: ${{ matrix.shard == 1 }}
           cache: bun
           lockfiles: "**/bun.lock"
