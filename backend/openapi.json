@@ -4100,45 +4100,6 @@
         ],
         "type": "object"
       },
-      "GameSummary": {
-        "additionalProperties": false,
-        "properties": {
-          "firstPlayer": {
-            "enum": [
-              "owner",
-              "opponent",
-              "unknown"
-            ],
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "notes": {
-            "type": "string"
-          },
-          "result": {
-            "enum": [
-              "win",
-              "loss",
-              "double_loss"
-            ],
-            "type": "string"
-          },
-          "version": {
-            "format": "int64",
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "firstPlayer",
-          "notes"
-        ],
-        "type": "object"
-      },
       "HealthStatus": {
         "additionalProperties": false,
         "properties": {
@@ -4432,6 +4393,45 @@
         "required": [
           "cardId",
           "quantity"
+        ],
+        "type": "object"
+      },
+      "PlayedGameSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "firstPlayer": {
+            "enum": [
+              "owner",
+              "opponent",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "firstPlayer",
+          "notes"
         ],
         "type": "object"
       },
@@ -4938,7 +4938,7 @@
         "additionalProperties": false,
         "properties": {
           "game": {
-            "$ref": "#/components/schemas/GameSummary"
+            "$ref": "#/components/schemas/PlayedGameSummary"
           },
           "id": {
             "type": "string"

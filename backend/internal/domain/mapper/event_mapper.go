@@ -30,5 +30,5 @@ func ToRoundSummary(r entity.EventRound) dto.RoundSummary {
 		name = "Unknown"
 	}
 	return dto.RoundSummary{ID: r.ID, Number: r.Number, Status: status, Result: r.Result, OpponentNameOverride: r.OpponentNameOverride, OpponentKeyPokemon: r.OpponentKeyPokemon, OpponentDisplayName: name,
-		Game: dto.GameSummary{ID: r.GameID, Version: r.Version, FirstPlayer: r.FirstPlayer, Notes: r.Notes, Result: r.Result}}
+		Game: dto.PlayedGameSummary{ID: r.GameID, Version: r.Version, FirstPlayer: r.FirstPlayer, Notes: r.Notes, Result: r.Result}}
 }

@@ -8,7 +8,7 @@ import {
 import type { ReactNode } from "react"
 import { afterEach, expect, it, vi } from "vitest"
 import { clerkAuth } from "@/lib/clerk-auth"
-import { useEvent, useEvents } from "@/lib/events"
+import { useEvent, useInfiniteEvents } from "@/lib/events"
 import {
   useMatchDeckChoices,
   usePlayedMatch,
@@ -37,7 +37,7 @@ it.each([
   ["history", () => usePlayedMatches(1)],
   ["details", () => usePlayedMatch("match-1")],
   ["Deck choices", () => useMatchDeckChoices()],
-  ["Events", () => useEvents(1)],
+  ["Events", () => useInfiniteEvents()],
   ["Event details", () => useEvent("event-1")],
 ] as const)(
   "hides private %s on account change and rejects a late response",

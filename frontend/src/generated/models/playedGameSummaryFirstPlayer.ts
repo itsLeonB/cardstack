@@ -6,11 +6,11 @@
  * OpenAPI spec version: 1.0
  */
 
-export type GameSummaryResult = typeof GameSummaryResult[keyof typeof GameSummaryResult];
+export type PlayedGameSummaryFirstPlayer = typeof PlayedGameSummaryFirstPlayer[keyof typeof PlayedGameSummaryFirstPlayer];
 
 
-export const GameSummaryResult = {
-  win: 'win',
-  loss: 'loss',
-  double_loss: 'double_loss',
+export const PlayedGameSummaryFirstPlayer = {
+  owner: 'owner',
+  opponent: 'opponent',
+  unknown: 'unknown',
 } as const;

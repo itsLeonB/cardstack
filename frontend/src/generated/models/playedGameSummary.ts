@@ -5,14 +5,14 @@
  * A handler that returns a deadline error before the response starts receives a redacted 503 Service Unavailable response. Deadlines are cooperative: late success stays successful, and a disconnect or socket timeout can prevent delivery.
  * OpenAPI spec version: 1.0
  */
-import type { GameSummaryFirstPlayer } from './gameSummaryFirstPlayer.ts';
-import type { GameSummaryResult } from './gameSummaryResult.ts';
+import type { PlayedGameSummaryFirstPlayer } from './playedGameSummaryFirstPlayer.ts';
+import type { PlayedGameSummaryResult } from './playedGameSummaryResult.ts';
 
-export interface GameSummary {
-  firstPlayer: GameSummaryFirstPlayer;
+export interface PlayedGameSummary {
+  firstPlayer: PlayedGameSummaryFirstPlayer;
   id: string;
   notes: string;
-  result?: GameSummaryResult;
+  result?: PlayedGameSummaryResult;
   /** @minimum 1 */
   version: number;
 }

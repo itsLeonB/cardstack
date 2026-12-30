@@ -15,16 +15,16 @@ type EventSummary struct {
 	Rounds    []RoundSummary  `json:"rounds"`
 }
 type RoundSummary struct {
-	ID                   uuid.UUID   `json:"id"`
-	Number               int         `json:"number" minimum:"1"`
-	Status               string      `json:"status" enum:"in_progress,finished"`
-	Result               string      `json:"result,omitempty" enum:"win,loss,double_loss"`
-	OpponentNameOverride string      `json:"opponentNameOverride"`
-	OpponentKeyPokemon   []string    `json:"opponentKeyPokemon"`
-	OpponentDisplayName  string      `json:"opponentDisplayName"`
-	Game                 GameSummary `json:"game"`
+	ID                   uuid.UUID         `json:"id"`
+	Number               int               `json:"number" minimum:"1"`
+	Status               string            `json:"status" enum:"in_progress,finished"`
+	Result               string            `json:"result,omitempty" enum:"win,loss,double_loss"`
+	OpponentNameOverride string            `json:"opponentNameOverride"`
+	OpponentKeyPokemon   []string          `json:"opponentKeyPokemon"`
+	OpponentDisplayName  string            `json:"opponentDisplayName"`
+	Game                 PlayedGameSummary `json:"game"`
 }
-type GameSummary struct {
+type PlayedGameSummary struct {
 	ID          uuid.UUID `json:"id"`
 	Version     int       `json:"version" minimum:"1"`
 	FirstPlayer string    `json:"firstPlayer" enum:"owner,opponent,unknown"`

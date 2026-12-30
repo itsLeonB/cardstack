@@ -113,7 +113,7 @@ func TestEventRoundResumeAndFinish(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, api.Put(createEventPath(t, api, owner, deck.ID)+suffix, bearer(owner), update).Code)
 	saved := eventData[dto.RoundSummary](t, api.Put(path+suffix, bearer(owner), update), http.StatusOK)
 	assert.Equal(t, "Budew / Dusknoir", saved.OpponentDisplayName)
-	assert.Equal(t, dto.GameSummary{ID: first.Game.ID, Version: 2, Notes: "Turn one", FirstPlayer: "opponent"}, saved.Game)
+	assert.Equal(t, dto.PlayedGameSummary{ID: first.Game.ID, Version: 2, Notes: "Turn one", FirstPlayer: "opponent"}, saved.Game)
 	body["result"] = "loss"
 	assert.Equal(t, saved, eventData[dto.RoundSummary](t, api.Post(rounds, bearer(owner), body), http.StatusCreated))
 	update["result"], update["opponentNameOverride"] = "double_loss", " Rival build "

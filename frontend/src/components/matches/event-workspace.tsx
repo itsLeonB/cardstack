@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { VirtualGrid } from "@/components/catalog/virtual-grid"
 import { useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
 import { EventForm } from "@/components/matches/event-form"
@@ -8,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { EventSummary } from "@/generated/models"
 import { errorDetail } from "@/lib/collections"
 import { useDeckSessionVersion } from "@/lib/decks"
-import { useEvent, useEvents } from "@/lib/events"
+import { useEvent, useInfiniteEvents } from "@/lib/events"
 
 export interface EventSelection {
   newEvent?: boolean
@@ -23,23 +24,25 @@ export function EventWorkspace({
   selection: EventSelection
   onSelect: (selection: EventSelection) => void
 }) {
-  const [page, setPage] = useState(1)
+  const [expandedEvents, setExpandedEvents] = useState<Record<string, boolean>>(
+    {}
+  )
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
   const [notice, setNotice] = useState("")
   const version = useDeckSessionVersion()
   const client = useQueryClient()
-  const query = useEvents(page)
+  const query = useInfiniteEvents()
   const editing = Boolean(selection.newEvent || selection.eventId)
-  const events = query.data?.status === 200 ? (query.data.data.data ?? []) : []
-  const meta = query.data?.status === 200 ? query.data.data.meta : undefined
-  const lastPage = meta ? Math.max(1, Math.ceil(meta.total / meta.limit)) : 1
-  const error = errorDetail(query.data, "Could not load your Events.")
-  useEffect(() => {
-    if (page > lastPage && meta) setPage(lastPage)
-  }, [page, lastPage, meta])
+  const events = query.data?.events ?? []
+  const total = query.data?.total ?? 0
+  const canLoadMore = query.hasNextPage && !query.isFetching
+  function loadMore() {
+    if (canLoadMore) void query.fetchNextPage()
+  }
 
   function saved(warning: string) {
     setNotice(warning || "Saved.")
-    void client.invalidateQueries({ queryKey: ["events", version] })
+    void client.invalidateQueries({ queryKey: ["infinite", "events", version] })
     void client.invalidateQueries({ queryKey: ["event", version] })
     onSelect({})
   }
@@ -53,6 +56,13 @@ export function EventWorkspace({
     >
       <section
         aria-label="Events"
+        onFocusCapture={(event) =>
+          setKeyboardFocus(event.target.matches(":focus-visible"))
+        }
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setKeyboardFocus(false)
+        }}
         className={cn(
           "min-w-0 flex-col gap-4",
           editing ? "hidden lg:flex" : "flex"
@@ -73,54 +83,58 @@ export function EventWorkspace({
             <Skeleton className="h-28" />
           </div>
         )}
-        {(query.isError || error) && (
+        {query.isError && (
           <>
-            <p role="alert">{error ?? "Could not reach the backend."}</p>
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              Retry Events
-            </Button>
+            <p role="alert">{query.error.message}</p>
+            {events.length === 0 && (
+              <Button variant="outline" onClick={() => void query.refetch()}>
+                Retry Events
+              </Button>
+            )}
           </>
         )}
-        {!query.isPending &&
-          !query.isError &&
-          !error &&
-          events.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No Events yet. Select New Event to choose a date and Deck. Add
-              Rounds after a game starts.
-            </p>
-          )}
-        {events.map((event, index) => (
-          <EventGroup
-            key={event.id}
-            event={event}
-            initiallyOpen={index === 0}
-            onSelect={onSelect}
+        {!query.isPending && !query.isError && events.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            No Events yet. Select New Event to choose a date and Deck. Add
+            Rounds after a game starts.
+          </p>
+        )}
+        {events.length > 0 && (
+          <VirtualGrid
+            items={events}
+            getKey={(event) => event.id}
+            totalCount={total}
+            columns={1}
+            canLoadMore={canLoadMore && !query.isError && !keyboardFocus}
+            onLoadMore={loadMore}
+            renderItem={(event) => (
+              <EventGroup
+                event={event}
+                open={expandedEvents[event.id] ?? event.id === events[0]?.id}
+                onOpenChange={(open) =>
+                  setExpandedEvents((current) =>
+                    (current[event.id] ?? event.id === events[0]?.id) === open
+                      ? current
+                      : { ...current, [event.id]: open }
+                  )
+                }
+                onSelect={onSelect}
+              />
+            )}
           />
-        ))}
-        {(page > 1 || lastPage > 1) && (
-          <nav
-            aria-label="Event pages"
-            className="flex flex-wrap items-center justify-between gap-3"
+        )}
+        <p role="status" className="text-sm text-muted-foreground">
+          {query.data ? `${events.length} of ${total} Events loaded` : ""}
+        </p>
+        {query.hasNextPage && (
+          <Button
+            variant="outline"
+            aria-disabled={!canLoadMore}
+            onClick={loadMore}
+            className="self-start"
           >
-            <Button
-              variant="outline"
-              disabled={page === 1 || query.isFetching}
-              onClick={() => setPage((current) => current - 1)}
-            >
-              Previous Events
-            </Button>
-            <p role="status" className="text-sm">
-              Page {page} of {lastPage}
-            </p>
-            <Button
-              variant="outline"
-              disabled={page >= lastPage || query.isFetching}
-              onClick={() => setPage((current) => current + 1)}
-            >
-              Next Events
-            </Button>
-          </nav>
+            {query.isFetching ? "Loading Events…" : "Load more Events"}
+          </Button>
         )}
       </section>
       {editing && (
@@ -214,18 +228,19 @@ function RoundEditor({
 
 function EventGroup({
   event,
-  initiallyOpen,
+  open,
+  onOpenChange,
   onSelect,
 }: {
   event: EventSummary
-  initiallyOpen: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
   onSelect: (selection: EventSelection) => void
 }) {
-  const [open, setOpen] = useState(initiallyOpen)
   return (
     <details
       open={open}
-      onToggle={(toggle) => setOpen(toggle.currentTarget.open)}
+      onToggle={(toggle) => onOpenChange(toggle.currentTarget.open)}
       className="min-w-0 rounded-xl border"
     >
       <summary className="cursor-pointer rounded-xl p-4 outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">

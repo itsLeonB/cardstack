@@ -1,17 +1,26 @@
-import { useQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { getEvent, listEvents } from "@/generated/endpoints/events/events"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
+import { infinitePages, mergePages } from "@/lib/infinite-pages"
 
-export function useEvents(page: number) {
+export function useInfiniteEvents() {
   const version = useDeckSessionVersion()
-  return useQuery({
-    queryKey: ["events", version, page],
-    queryFn: ({ signal }) =>
-      readInSession(version, clerkAuth.currentSessionVersion, () =>
-        listEvents({ page, limit: 24 }, { signal })
-      ),
+  return useInfiniteQuery({
+    queryKey: ["infinite", "events", version],
+    ...infinitePages(
+      (page, signal) =>
+        readInSession(version, clerkAuth.currentSessionVersion, () =>
+          listEvents({ page, limit: 24 }, { signal })
+        ),
+      "Could not load your Events."
+    ),
+    retry: false,
+    select: (data) => {
+      const { rows, total } = mergePages(data.pages, (event) => event.id)
+      return { events: rows, total }
+    },
   })
 }
 

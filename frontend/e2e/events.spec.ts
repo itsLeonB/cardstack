@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { expect, test } from "playwright/test"
-import type { Page } from "playwright/test"
+import type { Locator, Page } from "playwright/test"
 import { z } from "zod"
 import {
   SIGNED_IN_TAG,
@@ -47,7 +47,34 @@ function eventGroup(page: Page, name: string) {
   return page
     .getByRole("region", { name: "Events", exact: true })
     .locator("details")
-    .filter({ has: page.locator("summary").filter({ hasText: name }) })
+    .filter({ has: page.locator("summary").getByText(name, { exact: true }) })
+}
+
+async function expectResultAccent(
+  badges: Locator,
+  accent: "green" | "red" | "neutral"
+) {
+  await expect(badges).toHaveCount(2)
+  const colors = await badges.evaluateAll((elements) =>
+    elements.map((element) => {
+      const context = document.createElement("canvas").getContext("2d")!
+      context.fillStyle = getComputedStyle(element).color
+      context.fillRect(0, 0, 1, 1)
+      return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3)
+    })
+  )
+  for (const [red, green, blue] of colors) {
+    if (accent === "green") {
+      expect(green).toBeGreaterThan(red)
+      expect(green).toBeGreaterThan(blue)
+    } else if (accent === "red") {
+      expect(red).toBeGreaterThan(green)
+      expect(red).toBeGreaterThan(blue)
+    } else
+      expect(
+        Math.max(red, green, blue) - Math.min(red, green, blue)
+      ).toBeLessThan(40)
+  }
 }
 
 test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
@@ -146,6 +173,10 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await page.getByRole("button", { name: "Save Round", exact: true }).click()
     await expect(group.locator("li")).toHaveCount(2)
     await expect(group.getByText("In Progress", { exact: true })).toHaveCount(4)
+    await expectResultAccent(
+      group.locator("li").first().getByText("In Progress", { exact: true }),
+      "neutral"
+    )
 
     await group
       .getByRole("button", { name: "Round 1 · Unknown", exact: true })
@@ -220,6 +251,18 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       group.locator("li").nth(2).getByText("Loss", { exact: true })
     ).toHaveCount(2)
+    await expectResultAccent(
+      group.locator("li").first().getByText("Double Loss", { exact: true }),
+      "red"
+    )
+    await expectResultAccent(
+      group.locator("li").nth(1).getByText("Win", { exact: true }),
+      "green"
+    )
+    await expectResultAccent(
+      group.locator("li").nth(2).getByText("Loss", { exact: true }),
+      "red"
+    )
     await expect(group.locator("li").getByRole("button")).toHaveText([
       "Round 1 · Dusknoir build",
       "Round 2 · Unknown",
@@ -248,5 +291,70 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(group).toHaveAttribute("open", "")
     await expect(latest).toHaveAttribute("open", "")
     await expect(group.getByText("Double Loss", { exact: true })).toHaveCount(2)
+  })
+
+  test("loads Event history incrementally and keeps expansion after a failed page", async ({
+    page,
+  }) => {
+    const events = Array.from({ length: 25 }, (_, index) => ({
+      id: "event-" + index,
+      name: "History Event " + (index + 1),
+      date: "2026-12-" + String(30 - index).padStart(2, "0"),
+      createdAt: "2026-12-30T12:00:00Z",
+      deck: {
+        id: "saved-deck",
+        displayName: "Recorded build",
+        nameOverride: "",
+        keyPokemon: ["E2E Dragapult ex"],
+      },
+      rounds: [],
+    }))
+    let failedPage = false
+    await page.route("**/events?**", async (route) => {
+      const number = Number(
+        new URL(route.request().url()).searchParams.get("page") ?? 1
+      )
+      if (number === 2 && !failedPage) {
+        failedPage = true
+        await route.fulfill({
+          status: 503,
+          json: { detail: "Event page unavailable" },
+        })
+      } else
+        await route.fulfill({
+          json: {
+            data: events.slice((number - 1) * 24, number * 24),
+            meta: { page: number, limit: 24, total: 25 },
+          },
+        })
+    })
+    await signInAsTestUser(page)
+    await page.goto("/matches")
+    await expect(
+      page.getByRole("status").filter({ hasText: "24 of 25 Events loaded" })
+    ).toBeVisible()
+    const first = eventGroup(page, "History Event 1")
+    await expect(first).toHaveAttribute("open", "")
+    await first.locator("summary").click()
+    const second = eventGroup(page, "History Event 2")
+    await second.locator("summary").click()
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight)
+    )
+    await expect(page.getByRole("alert")).toContainText(
+      "Event page unavailable"
+    )
+    await expect(
+      page.getByRole("status").filter({ hasText: "24 of 25 Events loaded" })
+    ).toBeVisible()
+    await page
+      .getByRole("button", { name: "Load more Events", exact: true })
+      .click()
+    await expect(
+      page.getByRole("status").filter({ hasText: "25 of 25 Events loaded" })
+    ).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(first).not.toHaveAttribute("open", "")
+    await expect(second).toHaveAttribute("open", "")
   })
 })
