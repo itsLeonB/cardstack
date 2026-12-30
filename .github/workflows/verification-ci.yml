@@ -53,6 +53,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/tests/verification/run.sh
+      - run: bash .github/actions/compose-images/test.sh
       - run: bash scripts/tests/bootstrap-worktree/run.sh
 
   generated:

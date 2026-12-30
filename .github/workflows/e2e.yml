@@ -71,6 +71,7 @@ jobs:
         uses: ./.github/actions/compose-images
         with:
           services: api,web,admin,backend-tools,frontend-tools
+          cache-write: ${{ matrix.shard == 1 }}
           cache: bun
           lockfiles: "**/bun.lock"
 

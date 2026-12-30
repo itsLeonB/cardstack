@@ -73,6 +73,7 @@ jobs:
           services: backend-tools
           cache: go
           lockfiles: backend/go.sum
+          cache-write: ${{ matrix.shard == 1 }}
 
       - name: Run tests
         run: scripts/verification/backend.sh test-shard ${{ matrix.shard }} 4

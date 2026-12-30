@@ -7,6 +7,9 @@ inputs:
   services:
     description: Comma-separated compose services to build
     required: true
+  cache-write:
+    description: Export Docker layer caches from this job
+    default: "true"
   cache:
     description: Package cache to restore, go or bun
     required: true
@@ -70,12 +73,15 @@ runs:
               scope="$scope-${FRONTEND_TOOLS_TARGET:-browser}"
             fi
             echo "$service.cache-from=type=gha,scope=$scope"
-            echo "$service.cache-to=type=gha,mode=max,scope=$scope"
+            if [ "$CACHE_WRITE" = true ]; then
+              echo "$service.cache-to=type=gha,mode=max,scope=$scope"
+            fi
           done
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
       env:
         INPUT_SERVICES: ${{ inputs.services }}
+        CACHE_WRITE: ${{ inputs.cache-write }}
 
     - name: Build the images
       uses: docker/bake-action@v6
