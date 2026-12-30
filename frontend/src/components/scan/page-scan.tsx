@@ -42,7 +42,6 @@ import {
   loadPageReview,
   loadPageReviewRevision,
   loadPageReviewWriteGeneration,
-  newPageConfirmationId,
   preparePageReviewConfirmation,
   withPageReviewLock,
   PageReviewBlockedError,
@@ -51,6 +50,7 @@ import {
   setPageReviewConfirmation,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
+import { newSubmissionId } from "@/lib/submission-id"
 import { invalidatePendingReviews } from "@/lib/use-pending-reviews"
 import { useCameraFrameSource } from "@/lib/frame-source"
 import type { FrameSource } from "@/lib/frame-source"
@@ -373,7 +373,7 @@ export function ScanPageFlow({
       return
     const scope = { userId, collectionId }
     const memoryFallback = memoryOnly && !durableReview.current
-    const attemptId = newPageConfirmationId()
+    const attemptId = newSubmissionId()
     const key = {
       ...scope,
       page: page.page,

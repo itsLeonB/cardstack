@@ -53,7 +53,8 @@ func InitializeProviders() (*Providers, func(), error) {
 	cardIngestionService := ProvideCardIngestionService(dataSources, objectStore, imageHost)
 	deckService := ProvideDeckService(dataSources, imageHost)
 	playedMatchService := ProvidePlayedMatchService(dataSources)
-	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, sharedInventoryService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService, deckService, playedMatchService)
+	eventService := ProvideEventService(dataSources)
+	services := ProvideServices(tokenVerifier, userService, catalogService, collectionService, sharedCollectionService, sharedWishlistService, sharedInventoryService, inventoryService, binderService, binderSlotService, matchService, adminSetService, cardAdminService, cardMergeService, scanPhotoService, scanFeedbackService, scanReviewService, wishlistService, tradeService, catalogRunService, cardIngestionService, deckService, playedMatchService, eventService)
 	providers := &Providers{
 		DataSources: dataSources,
 		Services:    services,

@@ -1,0 +1,105 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
+	"github.com/itsLeonB/cardstack/backend/internal/endpoint"
+)
+
+type EventHandler struct{ events service.EventService }
+
+func NewEventHandler(events service.EventService) *EventHandler { return &EventHandler{events: events} }
+
+type createEventInput struct {
+	Body struct {
+		CreationKey uuid.UUID `json:"creationKey" required:"true"`
+		Name        string    `json:"name" required:"true" minLength:"1" maxLength:"200"`
+		Date        string    `json:"date" required:"true" format:"date"`
+		DeckID      uuid.UUID `json:"deckId" required:"true"`
+	}
+}
+type getEventInput struct {
+	EventID uuid.UUID `path:"eventId"`
+}
+type listEventsInput struct {
+	Page  int `query:"page" default:"1" minimum:"1"`
+	Limit int `query:"limit" default:"24" minimum:"1" maximum:"100"`
+}
+
+func (h *EventHandler) create(ctx context.Context, in createEventInput) (dto.EventSummary, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return dto.EventSummary{}, err
+	}
+	return h.events.Create(ctx, dto.EventCreateRequest{ProfileID: profileID, CreationKey: in.Body.CreationKey, Name: in.Body.Name, Date: in.Body.Date, DeckID: in.Body.DeckID})
+}
+func (h *EventHandler) get(ctx context.Context, in getEventInput) (dto.EventSummary, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return dto.EventSummary{}, err
+	}
+	return h.events.Get(ctx, dto.EventLookup{ProfileID: profileID, EventID: in.EventID})
+}
+func (h *EventHandler) list(ctx context.Context, in listEventsInput) ([]dto.EventSummary, dto.PaginationMeta, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return nil, dto.PaginationMeta{}, err
+	}
+	return h.events.List(ctx, dto.EventListRequest{ProfileID: profileID, Page: in.Page, Limit: in.Limit})
+}
+
+type RoundBody struct {
+	OpponentNameOverride string   `json:"opponentNameOverride,omitempty" maxLength:"200"`
+	OpponentKeyPokemon   []string `json:"opponentKeyPokemon,omitempty" maxItems:"100" doc:"Exact printed Pokémon names. Omit for an unknown Deck."`
+	FirstPlayer          string   `json:"firstPlayer,omitempty" enum:"owner,opponent,unknown"`
+	Notes                string   `json:"notes,omitempty" maxLength:"10000"`
+	Result               string   `json:"result,omitempty" enum:"win,loss,double_loss" doc:"Any result finishes the Round and makes it read-only."`
+}
+
+func (b RoundBody) toRequest(profileID, eventID uuid.UUID) dto.RoundRequest {
+	return dto.RoundRequest{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: eventID}, OpponentNameOverride: b.OpponentNameOverride, OpponentKeyPokemon: b.OpponentKeyPokemon, FirstPlayer: b.FirstPlayer, Notes: b.Notes, Result: b.Result}
+}
+
+type createRoundInput struct {
+	EventID uuid.UUID `path:"eventId"`
+	Body    struct {
+		RoundBody
+		CreationKey uuid.UUID `json:"creationKey" required:"true"`
+	}
+}
+type updateRoundInput struct {
+	EventID uuid.UUID `path:"eventId"`
+	RoundID uuid.UUID `path:"roundId"`
+	Body    struct {
+		RoundBody
+		Version int `json:"version" required:"true" minimum:"1"`
+	}
+}
+
+func (h *EventHandler) createRound(ctx context.Context, in createRoundInput) (dto.RoundSummary, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return dto.RoundSummary{}, err
+	}
+	return h.events.CreateRound(ctx, dto.RoundCreateRequest{RoundRequest: in.Body.toRequest(profileID, in.EventID), CreationKey: in.Body.CreationKey})
+}
+func (h *EventHandler) updateRound(ctx context.Context, in updateRoundInput) (dto.RoundSummary, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return dto.RoundSummary{}, err
+	}
+	return h.events.UpdateRound(ctx, dto.RoundUpdateRequest{RoundRequest: in.Body.toRequest(profileID, in.EventID), RoundID: in.RoundID, Version: in.Body.Version})
+}
+func (h *EventHandler) Routes() []endpoint.Registrable {
+	return []endpoint.Registrable{
+		endpoint.New(endpoint.Endpoint[createRoundInput, dto.RoundSummary]{OperationID: "create-round", Method: http.MethodPost, Path: "/events/{eventId}/rounds", Summary: "Append one BO1 Round to an owned Event", Tags: []string{"events"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.createRound}),
+		endpoint.New(endpoint.Endpoint[updateRoundInput, dto.RoundSummary]{OperationID: "update-round", Method: http.MethodPut, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Replace the opponent and game of an in-progress Round", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.updateRound}),
+		endpoint.NewWithMeta(endpoint.EndpointWithMeta[listEventsInput, []dto.EventSummary, dto.PaginationMeta]{OperationID: "list-events", Method: http.MethodGet, Path: "/events", Summary: "List private Events by newest date and creation time", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.list}),
+		endpoint.New(endpoint.Endpoint[createEventInput, dto.EventSummary]{OperationID: "create-event", Method: http.MethodPost, Path: "/events", Summary: "Create a private Event with a Deck snapshot", Tags: []string{"events"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.create}),
+		endpoint.New(endpoint.Endpoint[getEventInput, dto.EventSummary]{OperationID: "get-event", Method: http.MethodGet, Path: "/events/{eventId}", Summary: "Get an owned Event and its Rounds", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.get}),
+	}
+}

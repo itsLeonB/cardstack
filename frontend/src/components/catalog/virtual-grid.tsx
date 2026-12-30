@@ -40,6 +40,8 @@ interface VirtualGridProps<T> {
   renderItem: (item: T) => ReactNode
   /** Size of the whole set, for `aria-setsize`, when more is still to load. Defaults to `items.length`. */
   totalCount?: number
+  /** Keep grouped histories in one column, regardless of the container width. */
+  columns?: number
   /** Whether scrolling to the end may start a load: more to fetch, nothing in flight, no error. */
   canLoadMore: boolean
   onLoadMore: () => void
@@ -69,6 +71,7 @@ export function VirtualGrid<T>({
   getKey,
   renderItem,
   totalCount = items.length,
+  columns: fixedColumns,
   canLoadMore,
   onLoadMore,
 }: VirtualGridProps<T>) {
@@ -98,7 +101,7 @@ export function VirtualGrid<T>({
     return () => observer.disconnect()
   }, [])
 
-  const columns = columnsForWidth(layout.width)
+  const columns = fixedColumns ?? columnsForWidth(layout.width)
   const rows = useMemo(() => chunkRows(items, columns), [items, columns])
   // Keyed by column count too, so heights measured at one width are never reused at another.
   const getItemKey = useCallback(

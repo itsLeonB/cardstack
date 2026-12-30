@@ -164,7 +164,6 @@ test.describe("Filtered Wishlist sharing", { tag: SIGNED_IN_TAG }, () => {
       })
     })
     await signInAsTestUser(page)
-    await page.goto("/")
     const filters = new URLSearchParams({
       name: "Pika",
       localId: "025",
@@ -255,8 +254,10 @@ test.describe("Filtered Wishlist sharing", { tag: SIGNED_IN_TAG }, () => {
   }) => {
     const { entries } = await stubWishlist(page, "profile-friend")
     await signInAsTestUser(page)
-    await page.goto("/")
     await openPath(page, `${SHARED_PAGE}?name=Pika&status=needed`)
+    await expect(
+      page.getByRole("banner").getByRole("button", { name: "User menu" })
+    ).toBeVisible()
     const list = page.getByRole("list")
     await expect(list.getByText("Owns 2 of 3")).toBeVisible()
     await expect(list.getByText("Still needed", { exact: true })).toBeVisible()

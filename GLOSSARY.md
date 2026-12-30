@@ -102,13 +102,25 @@ _Avoid_: using Deck and Collection as synonyms — a Collection can hold a physi
 A Pokémon chosen from the catalog to describe a Deck's identity, shared by Cards with the same full printed name across art and Expansion Sets; suffixes, forms and owner names remain distinct. The chosen names form the Deck's default descriptive name even when the owner gives it a different display name.
 _Avoid_: calling each Key Pokémon an archetype or treating it as one specific printed Card.
 
+**Event**:
+A private, named day of play with one personal **Deck** and zero or more **Rounds**, including casual play. Its recorded Deck and date apply to all its Rounds and **Played Games**.
+_Avoid_: treating Events on the same date as one Event, or a later Deck edit as a change to recorded play.
+
+**Round**:
+A numbered contest within an **Event**, with one opponent **Deck** description. A best-of-one Round has one **Played Game** and finishes when that game has a result.
+_Avoid_: using Round for a bye or another unplayed result.
+
+**Played Game**:
+One game that started between the player and an opponent within a **Round**, with an optional result of Win, Loss or **Double Loss**.
+_Avoid_: Game alone for the record, because Game names the trading card game.
+
 **Match**:
-One played game between the user and an opponent using their chosen Decks, with a finished result of Win, Loss or Double Loss.
-_Avoid_: using Match for a multi-game contest, or Game alone for the record because Game names the trading card game.
+An earlier standalone record of one played game between the player and an opponent using their chosen **Decks**, with a finished result of Win, Loss or **Double Loss**.
+_Avoid_: using Match for an **Event** or **Round**, or grouping earlier Matches into guessed Events.
 
 **Double Loss**:
-A Match result in which both players lose.
-_Avoid_: Draw or ordinary Loss, which do not express that both players lost.
+A **Played Game** or **Match** result in which both players lose. For timed best-of-one play, it records the player-approved case where neither player takes all Prize cards.
+_Avoid_: Draw or ordinary Loss, which do not express that both players lost, or a claim that this rule applies to every tournament.
 
 **Move**:
 Taking the chosen Cards out of one Collection and into another as whole Inventory Entries, every copy of each. A Card the destination already holds adds its quantity to the existing entry. A binder can be the source, which empties the Slots holding those Cards, but never the destination, since a Move chooses no Slot. A Move that would pass the destination's maximum card-count limit is refused whole, and nothing moves.

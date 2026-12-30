@@ -1,0 +1,202 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { afterEach, expect, it, vi } from "vitest"
+import type { EventSummary } from "@/generated/models"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { EventWorkspace } from "./event-workspace"
+import userEvent from "@testing-library/user-event"
+
+const event: EventSummary = {
+  id: "event-1",
+  name: "League",
+  date: "2026-06-01",
+  createdAt: "2026-06-01T12:00:00Z",
+  deck: {
+    id: "deck-1",
+    displayName: "Dragapult ex",
+    nameOverride: "",
+    keyPokemon: ["Dragapult ex"],
+  },
+  rounds: [
+    {
+      id: "round-1",
+      number: 1,
+      status: "in_progress",
+      opponentDisplayName: "",
+      opponentNameOverride: "",
+      opponentKeyPokemon: [],
+      game: {
+        id: "game-1",
+        version: 1,
+        firstPlayer: "unknown",
+        notes: "Saved notes",
+      },
+    },
+  ],
+}
+
+afterEach(() => {
+  cleanup()
+  sessionStorage.clear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it.each(["updated record", "failed read"])(
+  "keeps an open Round draft after a background %s",
+  async (refresh) => {
+    let background = false
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (url) => {
+        if (String(url).endsWith("/events/event-1")) {
+          if (background && refresh === "failed read")
+            return Response.json({ detail: "Unavailable" }, { status: 503 })
+          const fresh = background
+            ? {
+                ...event,
+                rounds: event.rounds!.map((round) => ({
+                  ...round,
+                  status: "finished",
+                  result: "win",
+                  game: {
+                    ...round.game,
+                    notes: "Remote notes",
+                    result: "win",
+                    version: 2,
+                  },
+                })),
+              }
+            : event
+          return Response.json({ data: fresh })
+        }
+        return Response.json({
+          data: [event],
+          meta: { page: 1, limit: 24, total: 1 },
+        })
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <EventWorkspace
+          selection={{ eventId: event.id, roundId: "round-1" }}
+          onSelect={vi.fn()}
+        />
+      </QueryClientProvider>
+    )
+    const notes = await screen.findByRole("textbox", {
+      name: "Notes (optional)",
+    })
+    fireEvent.change(notes, { target: { value: "My unsaved draft" } })
+    background = true
+    await act(() =>
+      client.refetchQueries({
+        queryKey: ["event", clerkAuth.currentSessionVersion(), event.id],
+      })
+    )
+    expect(
+      screen.getByRole("textbox", { name: "Notes (optional)" })
+    ).toHaveProperty("value", "My unsaved draft")
+    expect(screen.getByRole("button", { name: "Save Round" })).toBeTruthy()
+    client.clear()
+  }
+)
+
+it("waits for a successful refresh before opening a cached Round for editing", async () => {
+  let recovered = false
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) => {
+      if (String(url).endsWith("/events/event-1")) {
+        if (!recovered) throw new Error("Network unavailable")
+        return Response.json({
+          data: {
+            ...event,
+            rounds: event.rounds!.map((round) => ({
+              ...round,
+              game: { ...round.game, notes: "Fresh server notes", version: 2 },
+            })),
+          },
+        })
+      }
+      return Response.json({
+        data: [event],
+        meta: { page: 1, limit: 24, total: 1 },
+      })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  client.setQueryData(["event", clerkAuth.currentSessionVersion(), event.id], {
+    status: 200,
+    data: { data: event },
+    headers: new Headers(),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Could not reach the backend."
+  )
+  expect(screen.queryByRole("textbox", { name: "Notes (optional)" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Save Round" })).toBeNull()
+  recovered = true
+  fireEvent.click(screen.getByRole("button", { name: "Retry Event" }))
+  expect(
+    await screen.findByRole("textbox", { name: "Notes (optional)" })
+  ).toHaveProperty("value", "Fresh server notes")
+  client.clear()
+})
+
+it("lets first-player and result chips select one option or none", async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => Response.json({ data: event }))
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const me = await screen.findByRole("button", { name: "Me" })
+  const opponent = screen.getByRole("button", { name: "Opponent" })
+  const win = screen.getByRole("button", { name: "Win" })
+  const loss = screen.getByRole("button", { name: "Loss" })
+  expect(me.getAttribute("aria-pressed")).toBe("false")
+  expect(opponent.getAttribute("aria-pressed")).toBe("false")
+  await user.click(me)
+  expect(me.getAttribute("aria-pressed")).toBe("true")
+  await user.keyboard("{ArrowRight} ")
+  expect(opponent.getAttribute("aria-pressed")).toBe("true")
+  expect(me.getAttribute("aria-pressed")).toBe("false")
+  await user.click(opponent)
+  expect(opponent.getAttribute("aria-pressed")).toBe("false")
+  await user.click(win)
+  await user.click(loss)
+  expect(win.getAttribute("aria-pressed")).toBe("false")
+  expect(loss.getAttribute("aria-pressed")).toBe("true")
+  await user.click(loss)
+  expect(loss.getAttribute("aria-pressed")).toBe("false")
+  expect(screen.getByText("Unknown", { exact: true })).toBeTruthy()
+  expect(
+    screen.getAllByText("In Progress", { exact: true }).length
+  ).toBeGreaterThan(0)
+  client.clear()
+})
