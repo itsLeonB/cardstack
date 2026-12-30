@@ -162,9 +162,9 @@ func (s *eventService) Update(ctx context.Context, req dto.EventUpdateRequest) (
 		if err != nil {
 			return err
 		}
-		retry := event.Version == req.Version+1 && event.Name == name && event.Date.Equal(date) &&
+		alreadySaved := event.Version == req.Version+1 && event.Name == name && event.Date.Equal(date) &&
 			(req.DeckID == uuid.Nil || event.DeckID == req.DeckID)
-		if !retry {
+		if !alreadySaved {
 			if event.Version != req.Version {
 				return ungerr.ConflictError("this event changed; reload it before saving")
 			}

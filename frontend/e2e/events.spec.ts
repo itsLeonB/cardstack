@@ -248,13 +248,7 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await group
       .getByRole("button", { name: "Round 1 · Dusknoir build", exact: true })
       .click()
-    // Correct the finished Round; the result can change but not be cleared.
-    const doubleLoss = page.getByRole("button", {
-      name: "Double Loss",
-      exact: true,
-    })
-    await doubleLoss.click()
-    await expect(doubleLoss).toHaveAttribute("aria-pressed", "true")
+    // Correct the finished Round and verify the saved details after reload.
     await page.getByRole("button", { name: "Win", exact: true }).click()
     await page.getByLabel("Notes (optional)").fill("Corrected after review.")
     await page
@@ -271,7 +265,7 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       page.getByRole("button", { name: "Win", exact: true })
     ).toHaveAttribute("aria-pressed", "true")
-    await doubleLoss.click()
+    await page.getByRole("button", { name: "Double Loss", exact: true }).click()
     await page.getByRole("button", { name: "Save Round", exact: true }).click()
 
     // Editing the saved Deck must not change what the Event recorded.

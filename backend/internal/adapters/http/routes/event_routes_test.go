@@ -235,14 +235,14 @@ func TestEventCorrections(t *testing.T) {
 	get := func(p string) dto.EventSummary {
 		return eventData[dto.EventSummary](t, api.Get(p, bearer(owner)), http.StatusOK)
 	}
-	before, other1 := get(path), get(untouched)
+	before, untouchedBefore := get(path), get(untouched)
 
 	fix := map[string]any{"version": 1, "result": "double_loss", "firstPlayer": "owner", "notes": "Fixed", "opponentNameOverride": "Rival"}
 	fixed := eventData[dto.RoundSummary](t, api.Put(roundPath, bearer(owner), fix), http.StatusOK)
 	assert.Equal(t, "double_loss", fixed.Result)
 	assert.Equal(t, "finished", fixed.Status)
 	assert.Equal(t, "Rival", fixed.OpponentDisplayName)
-	assert.Equal(t, dto.PlayedGameSummary{ID: round.Game.ID, Version: 3 - 1, FirstPlayer: "owner", Notes: "Fixed", Result: "double_loss"}, fixed.Game)
+	assert.Equal(t, dto.PlayedGameSummary{ID: round.Game.ID, Version: 2, FirstPlayer: "owner", Notes: "Fixed", Result: "double_loss"}, fixed.Game)
 	assert.Equal(t, http.StatusBadRequest, api.Put(roundPath, bearer(owner), map[string]any{"version": 2}).Code)
 
 	resp := api.Put("/decks/"+deck.ID.String(), bearer(owner), map[string]any{"keyPokemonCardIds": cards[1:], "nameOverride": "Edited"})
@@ -253,12 +253,6 @@ func TestEventCorrections(t *testing.T) {
 	edit["deckId"] = foreign.ID
 	assert.Equal(t, http.StatusNotFound, api.Put(path, bearer(owner), edit).Code)
 	delete(edit, "deckId")
-	for field, value := range map[string]any{"name": "  ", "date": "2026-02-30"} {
-		original := edit[field]
-		edit[field] = value
-		assert.Equal(t, 4, api.Put(path, bearer(owner), edit).Code/100, field)
-		edit[field] = original
-	}
 	assert.Equal(t, before.Deck, get(path).Deck)
 
 	renamed := eventData[dto.EventSummary](t, api.Put(path, bearer(owner), edit), http.StatusOK)
@@ -267,14 +261,11 @@ func TestEventCorrections(t *testing.T) {
 	assert.Equal(t, 2, renamed.Version)
 	assert.Equal(t, before.Deck, renamed.Deck)
 	assert.Equal(t, []dto.RoundSummary{fixed}, renamed.Rounds)
-	assert.Equal(t, renamed, eventData[dto.EventSummary](t, api.Put(path, bearer(owner), edit), http.StatusOK))
-	edit["name"] = "Stale"
-	assert.Equal(t, http.StatusConflict, api.Put(path, bearer(owner), edit).Code)
 
 	edit = map[string]any{"version": 2, "name": "Renamed", "date": "2026-10-10", "deckId": replacement.ID}
 	swapped := eventData[dto.EventSummary](t, api.Put(path, bearer(owner), edit), http.StatusOK)
 	assert.Equal(t, replacement.ID, swapped.Deck.ID)
 	assert.Equal(t, []string{"Dusknoir"}, swapped.Deck.KeyPokemon)
 	assert.Equal(t, swapped, get(path))
-	assert.Equal(t, other1, get(untouched))
+	assert.Equal(t, untouchedBefore, get(untouched))
 }

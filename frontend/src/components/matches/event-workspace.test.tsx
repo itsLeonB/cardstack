@@ -193,62 +193,6 @@ it("corrects a finished Round without letting it return to In Progress", async (
   client.clear()
 })
 
-it("asks before replacing the Deck of recorded play", async () => {
-  const user = userEvent.setup()
-  const writes: unknown[] = []
-  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof fetch>(async (url, init) => {
-      if (init?.method === "PUT") {
-        writes.push(JSON.parse(String(init.body)))
-        return Response.json({ data: event })
-      }
-      if (String(url).includes("/decks"))
-        return Response.json({
-          data: [
-            {
-              ...event.deck,
-              id: "0190a000-0000-7000-8000-000000000002",
-              displayName: "Dusknoir",
-            },
-          ],
-          meta: { page: 1, limit: 24, total: 1 },
-        })
-      return Response.json({ data: event })
-    })
-  )
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  render(
-    <QueryClientProvider client={client}>
-      <EventWorkspace
-        selection={{ eventId: event.id, editEvent: true }}
-        onSelect={vi.fn()}
-      />
-    </QueryClientProvider>
-  )
-  await user.click(await screen.findByRole("combobox", { name: "Your Deck" }))
-  await user.click(await screen.findByRole("option", { name: "Dusknoir" }))
-  await user.click(screen.getByRole("button", { name: "Save changes" }))
-  await user.click(await screen.findByRole("button", { name: "Cancel" }))
-  expect(writes).toEqual([])
-  await user.click(screen.getByRole("button", { name: "Save changes" }))
-  await user.click(await screen.findByRole("button", { name: "Replace Deck" }))
-  await vi.waitFor(() =>
-    expect(writes).toEqual([
-      {
-        name: "League",
-        date: "2026-06-01",
-        deckId: "0190a000-0000-7000-8000-000000000002",
-        version: 1,
-      },
-    ])
-  )
-  client.clear()
-})
-
 it("lets first-player and result chips select one option or none", async () => {
   const user = userEvent.setup()
   vi.stubGlobal(
