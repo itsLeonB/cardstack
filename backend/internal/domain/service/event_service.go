@@ -38,6 +38,7 @@ func NewEventService(tx crud.Transactor, events repository.EventRepository, deck
 }
 
 func (s *eventService) CreateRound(ctx context.Context, req dto.RoundCreateRequest) (dto.RoundSummary, error) {
+	req.RoundRequest = normalizeRoundRequest(req.RoundRequest)
 	var saved entity.EventRound
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		// Serialize retries and numbering on the same parent, even for an empty Event.
@@ -67,6 +68,7 @@ func (s *eventService) CreateRound(ctx context.Context, req dto.RoundCreateReque
 }
 
 func (s *eventService) UpdateRound(ctx context.Context, req dto.RoundUpdateRequest) (dto.RoundSummary, error) {
+	req.RoundRequest = normalizeRoundRequest(req.RoundRequest)
 	var saved entity.EventRound
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		event, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
@@ -83,6 +85,13 @@ func (s *eventService) UpdateRound(ctx context.Context, req dto.RoundUpdateReque
 		if round.IsZero() {
 			return ungerr.NotFoundError("round not found")
 		}
+		if round.Version == req.Version+1 &&
+			round.OpponentNameOverride == req.OpponentNameOverride &&
+			slices.Equal(round.OpponentKeyPokemon, req.OpponentKeyPokemon) &&
+			round.FirstPlayer == req.FirstPlayer && round.Notes == req.Notes && round.Result == req.Result {
+			saved = round
+			return nil
+		}
 		if round.Result != "" {
 			return ungerr.ConflictError("finished rounds are read-only")
 		}
@@ -98,6 +107,21 @@ func (s *eventService) UpdateRound(ctx context.Context, req dto.RoundUpdateReque
 	return mapper.ToRoundSummary(saved), nil
 }
 
+func normalizeRoundRequest(req dto.RoundRequest) dto.RoundRequest {
+	req.OpponentNameOverride = strings.TrimSpace(req.OpponentNameOverride)
+	if req.FirstPlayer == "" {
+		req.FirstPlayer = "unknown"
+	}
+	keys := make([]string, 0, len(req.OpponentKeyPokemon))
+	for _, name := range req.OpponentKeyPokemon {
+		if !slices.Contains(keys, name) {
+			keys = append(keys, name)
+		}
+	}
+	req.OpponentKeyPokemon = keys
+	return req
+}
+
 func (s *eventService) saveRound(ctx context.Context, round entity.EventRound, req dto.RoundRequest) (entity.EventRound, error) {
 	valid := make(map[string]bool, len(req.OpponentKeyPokemon))
 	for _, name := range round.OpponentKeyPokemon {
@@ -110,21 +134,14 @@ func (s *eventService) saveRound(ctx context.Context, round entity.EventRound, r
 	for _, name := range names {
 		valid[name] = true
 	}
-	keys := make([]string, 0, len(req.OpponentKeyPokemon))
 	for _, name := range req.OpponentKeyPokemon {
 		if !valid[name] {
 			return entity.EventRound{}, apperr.WithCode(ungerr.BadRequestError("opponent Key Pokémon must be exact published Pokémon catalog names"), apperr.CodeMatchInputRejected)
 		}
-		if !slices.Contains(keys, name) {
-			keys = append(keys, name)
-		}
 	}
-	round.OpponentKeyPokemon = keys
-	round.OpponentNameOverride = strings.TrimSpace(req.OpponentNameOverride)
+	round.OpponentKeyPokemon = req.OpponentKeyPokemon
+	round.OpponentNameOverride = req.OpponentNameOverride
 	round.FirstPlayer = req.FirstPlayer
-	if round.FirstPlayer == "" {
-		round.FirstPlayer = "unknown"
-	}
 	round.Notes, round.Result = req.Notes, req.Result
 	round.Version++
 	if round.IsZero() {

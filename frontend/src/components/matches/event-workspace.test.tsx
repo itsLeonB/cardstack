@@ -103,3 +103,56 @@ it.each(["updated record", "failed read"])(
     client.clear()
   }
 )
+
+it("waits for a successful refresh before opening a cached Round for editing", async () => {
+  let recovered = false
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) => {
+      if (String(url).endsWith("/events/event-1")) {
+        if (!recovered) throw new Error("Network unavailable")
+        return Response.json({
+          data: {
+            ...event,
+            rounds: event.rounds!.map((round) => ({
+              ...round,
+              game: { ...round.game, notes: "Fresh server notes", version: 2 },
+            })),
+          },
+        })
+      }
+      return Response.json({
+        data: [event],
+        meta: { page: 1, limit: 24, total: 1 },
+      })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  client.setQueryData(["event", clerkAuth.currentSessionVersion(), event.id], {
+    status: 200,
+    data: { data: event },
+    headers: new Headers(),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Could not reach the backend."
+  )
+  expect(screen.queryByRole("textbox", { name: "Notes (optional)" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Save Round" })).toBeNull()
+  recovered = true
+  fireEvent.click(screen.getByRole("button", { name: "Retry Event" }))
+  expect(
+    await screen.findByRole("textbox", { name: "Notes (optional)" })
+  ).toHaveProperty("value", "Fresh server notes")
+  client.clear()
+})

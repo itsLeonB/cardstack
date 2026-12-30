@@ -137,6 +137,54 @@ func TestEventRoundResumeAndFinish(t *testing.T) {
 	assert.JSONEq(t, before, inventory())
 }
 
+func TestEventRoundUpdateRetriesReturnStoredRound(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	deck := createPlayedMatchDeck(t, api, owner, deckCards(t, api, "Budew", "Dusknoir"), "")
+	for _, tc := range []struct{ name, result string }{{"in progress", ""}, {"win", "win"}, {"loss", "loss"}, {"double loss", "double_loss"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := createEventPath(t, api, owner, deck.ID)
+			round := eventData[dto.RoundSummary](t, api.Post(path+"/rounds", bearer(owner), map[string]any{"creationKey": uuid.NewString()}), http.StatusCreated)
+			updatePath := path + "/rounds/" + round.ID.String()
+			body := map[string]any{"version": 1, "opponentKeyPokemon": []string{"Budew", "Dusknoir", "Budew"}, "opponentNameOverride": " Rival build ", "notes": "Turn one"}
+			if tc.result != "" {
+				body["result"] = tc.result
+			}
+			saved := eventData[dto.RoundSummary](t, api.Put(updatePath, bearer(owner), body), http.StatusOK)
+			require.Equal(t, 2, saved.Game.Version)
+			body["opponentNameOverride"], body["firstPlayer"], body["opponentKeyPokemon"] = "Rival build", "unknown", []string{"Budew", "Budew", "Dusknoir", "Budew"}
+			for range 2 {
+				assert.Equal(t, saved, eventData[dto.RoundSummary](t, api.Put(updatePath, bearer(owner), body), http.StatusOK))
+			}
+			otherResult := "win"
+			if tc.result == "win" {
+				otherResult = "loss"
+			}
+			for field, changed := range map[string]any{"opponentNameOverride": "Other build", "opponentKeyPokemon": []string{"Dusknoir", "Budew"}, "firstPlayer": "owner", "notes": "Turn one ", "result": otherResult} {
+				t.Run(field, func(t *testing.T) {
+					original, existed := body[field]
+					body[field] = changed
+					assert.Equal(t, http.StatusConflict, api.Put(updatePath, bearer(owner), body).Code)
+					if existed {
+						body[field] = original
+					} else {
+						delete(body, field)
+					}
+				})
+			}
+			if tc.result == "" {
+				body["version"] = 2
+				saved = eventData[dto.RoundSummary](t, api.Put(updatePath, bearer(owner), body), http.StatusOK)
+				assert.Equal(t, 3, saved.Game.Version)
+				body["version"] = 1
+				assert.Equal(t, http.StatusConflict, api.Put(updatePath, bearer(owner), body).Code)
+			}
+			reloaded := eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+			assert.Equal(t, []dto.RoundSummary{saved}, reloaded.Rounds)
+		})
+	}
+}
+
 func TestEventConcurrentRoundNumbersAndRetries(t *testing.T) {
 	api := newTestAPI(t)
 	owner := api.newUserToken(t)

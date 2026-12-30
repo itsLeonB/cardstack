@@ -180,9 +180,14 @@ function RoundEditor({
   const [loaded, setLoaded] = useState<EventSummary | null>(null)
   useEffect(() => {
     // Freeze the fresh editor snapshot so background reads cannot erase a draft.
-    if (!loaded && query.isFetchedAfterMount && query.data?.status === 200)
+    if (
+      !loaded &&
+      !query.isError &&
+      query.isFetchedAfterMount &&
+      query.data?.status === 200
+    )
       setLoaded(query.data.data.data)
-  }, [loaded, query.isFetchedAfterMount, query.data])
+  }, [loaded, query.isError, query.isFetchedAfterMount, query.data])
   if (loaded) {
     const round = loaded.rounds?.find((item) => item.id === roundId)
     if (roundId && !round)
