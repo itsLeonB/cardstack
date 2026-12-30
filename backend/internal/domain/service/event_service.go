@@ -1,0 +1,203 @@
+package service
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/itsLeonB/cardstack/backend/internal/core/apperr"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/dto"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
+	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
+	"github.com/itsLeonB/ezutil/v2"
+	crud "github.com/itsLeonB/go-crud"
+	"github.com/itsLeonB/ungerr"
+)
+
+type EventService interface {
+	CreateRound(context.Context, dto.RoundCreateRequest) (dto.RoundSummary, error)
+	UpdateRound(context.Context, dto.RoundUpdateRequest) (dto.RoundSummary, error)
+	Create(context.Context, dto.EventCreateRequest) (dto.EventSummary, error)
+	Get(context.Context, dto.EventLookup) (dto.EventSummary, error)
+	List(context.Context, dto.EventListRequest) ([]dto.EventSummary, dto.PaginationMeta, error)
+}
+type eventService struct {
+	rounds   crud.Repository[entity.EventRound]
+	matches  repository.PlayedMatchRepository
+	tx       crud.Transactor
+	events   repository.EventRepository
+	decks    repository.DeckRepository
+	profiles crud.Repository[entity.UserProfile]
+}
+
+func NewEventService(tx crud.Transactor, events repository.EventRepository, decks repository.DeckRepository, profiles crud.Repository[entity.UserProfile], rounds crud.Repository[entity.EventRound], matches repository.PlayedMatchRepository) EventService {
+	return &eventService{tx: tx, events: events, decks: decks, profiles: profiles, rounds: rounds, matches: matches}
+}
+
+func (s *eventService) CreateRound(ctx context.Context, req dto.RoundCreateRequest) (dto.RoundSummary, error) {
+	var saved entity.EventRound
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		// Serialize retries and numbering on the same parent, even for an empty Event.
+		event, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
+		if err != nil {
+			return err
+		}
+		if req.CreationKey == uuid.Nil {
+			return apperr.WithCode(ungerr.BadRequestError("creationKey is required"), apperr.CodeMatchInputRejected)
+		}
+		round := entity.EventRound{EventID: event.ID, CreationKey: req.CreationKey}
+		saved, err = s.rounds.FindFirst(ctx, crud.Specification[entity.EventRound]{Model: round})
+		if err != nil || !saved.IsZero() {
+			return err
+		}
+		round.Number, err = s.events.NextRoundNumber(ctx, event.ID)
+		if err != nil {
+			return err
+		}
+		saved, err = s.saveRound(ctx, round, req.RoundRequest)
+		return err
+	})
+	if err != nil {
+		return dto.RoundSummary{}, err
+	}
+	return mapper.ToRoundSummary(saved), nil
+}
+
+func (s *eventService) UpdateRound(ctx context.Context, req dto.RoundUpdateRequest) (dto.RoundSummary, error) {
+	var saved entity.EventRound
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		event, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
+		if err != nil {
+			return err
+		}
+		if req.RoundID == uuid.Nil {
+			return ungerr.NotFoundError("round not found")
+		}
+		round, err := s.rounds.FindFirst(ctx, crud.Specification[entity.EventRound]{Model: entity.EventRound{BaseEntity: crud.BaseEntity{ID: req.RoundID}, EventID: event.ID}, ForUpdate: true})
+		if err != nil {
+			return err
+		}
+		if round.IsZero() {
+			return ungerr.NotFoundError("round not found")
+		}
+		if round.Result != "" {
+			return ungerr.ConflictError("finished rounds are read-only")
+		}
+		if round.Version != req.Version {
+			return ungerr.ConflictError("this round changed; reload it before saving")
+		}
+		saved, err = s.saveRound(ctx, round, req.RoundRequest)
+		return err
+	})
+	if err != nil {
+		return dto.RoundSummary{}, err
+	}
+	return mapper.ToRoundSummary(saved), nil
+}
+
+func (s *eventService) saveRound(ctx context.Context, round entity.EventRound, req dto.RoundRequest) (entity.EventRound, error) {
+	valid := make(map[string]bool, len(req.OpponentKeyPokemon))
+	for _, name := range round.OpponentKeyPokemon {
+		valid[name] = true
+	}
+	names, err := s.matches.FindPokemonNames(ctx, req.OpponentKeyPokemon)
+	if err != nil {
+		return entity.EventRound{}, err
+	}
+	for _, name := range names {
+		valid[name] = true
+	}
+	keys := make([]string, 0, len(req.OpponentKeyPokemon))
+	for _, name := range req.OpponentKeyPokemon {
+		if !valid[name] {
+			return entity.EventRound{}, apperr.WithCode(ungerr.BadRequestError("opponent Key Pokémon must be exact published Pokémon catalog names"), apperr.CodeMatchInputRejected)
+		}
+		if !slices.Contains(keys, name) {
+			keys = append(keys, name)
+		}
+	}
+	round.OpponentKeyPokemon = keys
+	round.OpponentNameOverride = strings.TrimSpace(req.OpponentNameOverride)
+	round.FirstPlayer = req.FirstPlayer
+	if round.FirstPlayer == "" {
+		round.FirstPlayer = "unknown"
+	}
+	round.Notes, round.Result = req.Notes, req.Result
+	round.Version++
+	if round.IsZero() {
+		return s.rounds.Insert(ctx, round)
+	}
+	return s.rounds.Update(ctx, round)
+}
+func (s *eventService) Create(ctx context.Context, req dto.EventCreateRequest) (dto.EventSummary, error) {
+	var saved entity.Event
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		if req.ProfileID == uuid.Nil {
+			return ungerr.NotFoundError("profile not found")
+		}
+		if req.CreationKey == uuid.Nil {
+			return apperr.WithCode(ungerr.BadRequestError("creationKey is required"), apperr.CodeMatchInputRejected)
+		}
+		profile, err := s.profiles.FindFirst(ctx, crud.Specification[entity.UserProfile]{Model: entity.UserProfile{BaseEntity: crud.BaseEntity{ID: req.ProfileID}}, ForUpdate: true})
+		if err != nil {
+			return err
+		}
+		if profile.IsZero() {
+			return ungerr.NotFoundError("profile not found")
+		}
+		key := entity.Event{ProfileID: req.ProfileID, CreationKey: req.CreationKey}
+		saved, err = s.events.FindFirst(ctx, crud.Specification[entity.Event]{Model: key, PreloadRelations: []string{"Rounds"}})
+		if err != nil || !saved.IsZero() {
+			return err
+		}
+		name := strings.TrimSpace(req.Name)
+		date, err := time.Parse(time.DateOnly, req.Date)
+		if err != nil || date.Year() == 0 || name == "" {
+			return apperr.WithCode(ungerr.BadRequestError("event name and date (YYYY-MM-DD) are required"), apperr.CodeMatchInputRejected)
+		}
+		// Lock before reading the Key Pokémon so an edit cannot split the snapshot.
+		if _, err := s.decks.GetOwnedDeck(ctx, req.ProfileID, req.DeckID, true); err != nil {
+			return err
+		}
+		deck, err := s.decks.GetOwnedDeck(ctx, req.ProfileID, req.DeckID, false)
+		if err != nil {
+			return err
+		}
+		snapshot := mapper.ToDeckSummary(deck, nil)
+		saved, err = s.events.Insert(ctx, entity.Event{ProfileID: req.ProfileID, CreationKey: req.CreationKey, Name: name, Date: date,
+			DeckID: deck.ID, DeckNameOverride: snapshot.NameOverride, DeckDisplayName: snapshot.DisplayName,
+			DeckKeyPokemon: ezutil.MapSlice(snapshot.KeyPokemon, func(k dto.DeckKeyPokemon) string { return k.Name })})
+		return err
+	})
+	if err != nil {
+		return dto.EventSummary{}, err
+	}
+	return mapper.ToEventSummary(saved), nil
+}
+func (s *eventService) Get(ctx context.Context, req dto.EventLookup) (dto.EventSummary, error) {
+	e, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, false)
+	if err != nil {
+		return dto.EventSummary{}, err
+	}
+	return mapper.ToEventSummary(e), nil
+}
+func (s *eventService) List(ctx context.Context, req dto.EventListRequest) ([]dto.EventSummary, dto.PaginationMeta, error) {
+	page, limit := normalizePagination(req.Page, req.Limit)
+	meta := dto.PaginationMeta{Page: page, Limit: limit}
+	if req.ProfileID == uuid.Nil {
+		return []dto.EventSummary{}, meta, nil
+	}
+	var events []entity.Event
+	err := s.decks.WithReadSnapshot(ctx, func(ctx context.Context) error {
+		var err error
+		events, meta.Total, err = s.events.FindPage(ctx, req.ProfileID, page, limit)
+		return err
+	})
+	if err != nil {
+		return nil, meta, err
+	}
+	return ezutil.MapSlice(events, mapper.ToEventSummary), meta, nil
+}

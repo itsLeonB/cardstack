@@ -1,0 +1,57 @@
+package dto
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type EventSummary struct {
+	ID        uuid.UUID       `json:"id"`
+	Name      string          `json:"name"`
+	Date      string          `json:"date" format:"date"`
+	CreatedAt time.Time       `json:"createdAt"`
+	Deck      PlayedMatchDeck `json:"deck"`
+	Rounds    []RoundSummary  `json:"rounds"`
+}
+type RoundSummary struct {
+	ID                   uuid.UUID   `json:"id"`
+	Number               int         `json:"number" minimum:"1"`
+	Status               string      `json:"status" enum:"in_progress,finished"`
+	Result               string      `json:"result,omitempty" enum:"win,loss,double_loss"`
+	OpponentNameOverride string      `json:"opponentNameOverride"`
+	OpponentKeyPokemon   []string    `json:"opponentKeyPokemon"`
+	OpponentDisplayName  string      `json:"opponentDisplayName"`
+	Game                 GameSummary `json:"game"`
+}
+type GameSummary struct {
+	ID          uuid.UUID `json:"id"`
+	Version     int       `json:"version" minimum:"1"`
+	FirstPlayer string    `json:"firstPlayer" enum:"owner,opponent,unknown"`
+	Notes       string    `json:"notes"`
+	Result      string    `json:"result,omitempty" enum:"win,loss,double_loss"`
+}
+type EventLookup struct{ ProfileID, EventID uuid.UUID }
+type EventListRequest struct {
+	ProfileID   uuid.UUID
+	Page, Limit int
+}
+type EventCreateRequest struct {
+	ProfileID, CreationKey, DeckID uuid.UUID
+	Name, Date                     string
+}
+
+type RoundRequest struct {
+	EventLookup
+	OpponentNameOverride, FirstPlayer, Notes, Result string
+	OpponentKeyPokemon                               []string
+}
+type RoundCreateRequest struct {
+	RoundRequest
+	CreationKey uuid.UUID
+}
+type RoundUpdateRequest struct {
+	RoundRequest
+	RoundID uuid.UUID
+	Version int
+}

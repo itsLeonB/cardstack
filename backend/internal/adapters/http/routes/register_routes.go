@@ -63,6 +63,7 @@ func RegisterRoutes(api huma.API, services *provider.Services, limits ratelimit.
 	endpoint.RegisterAll(api, profileHandler.Routes(), private, perUser)
 	endpoint.RegisterAll(api, collectionHandler.Routes(), private, perUser)
 	endpoint.RegisterAll(api, handler.NewDeckHandler(services.Deck).Routes(), private, perUser)
+	endpoint.RegisterAll(api, handler.NewEventHandler(services.Event).Routes(), private, perUser)
 	endpoint.RegisterAll(api, handler.NewPlayedMatchHandler(services.PlayedMatch).Routes(), private, perUser)
 	// A shared page is read by Guests too, so it is guest-allowed and limited per
 	// client address instead of per user (docs/adr/0025).
