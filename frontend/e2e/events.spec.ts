@@ -35,7 +35,7 @@ async function eventApi(
 async function chooseEventDeck(page: Page, deckName: string, index = 0) {
   await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
   const options = page.getByRole("option", {
-    name: new RegExp("^" + deckName + " · "),
+    name: new RegExp("^" + deckName + " · Build [12]$"),
   })
   await expect(options).toHaveCount(2)
   const labels = await options.allTextContents()
@@ -201,13 +201,40 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await page
       .getByLabel("Opponent Deck name (optional)")
       .fill("Dusknoir build")
-    await page.getByRole("combobox", { name: "Who went first" }).click()
-    await page.getByRole("option", { name: "Opponent", exact: true }).click()
-    await page.getByRole("combobox", { name: "Result", exact: true }).click()
+    await page.getByRole("button", { name: "Me", exact: true }).click()
     await expect(
-      page.getByRole("option", { name: "Draw", exact: true })
+      page.getByRole("button", { name: "Me", exact: true })
+    ).toHaveAttribute("aria-pressed", "true")
+    await page.getByRole("button", { name: "Opponent", exact: true }).click()
+    await expect(
+      page.getByRole("button", { name: "Me", exact: true })
+    ).toHaveAttribute("aria-pressed", "false")
+    await page.getByRole("button", { name: "Opponent", exact: true }).click()
+    await page.getByRole("button", { name: "Win", exact: true }).click()
+    await page.getByRole("button", { name: "Win", exact: true }).click()
+    await page.getByRole("button", { name: "Save Round", exact: true }).click()
+    await group
+      .getByRole("button", { name: "Round 1 · Dusknoir build", exact: true })
+      .click()
+    await page.reload()
+    await expect(
+      page.getByRole("button", { name: "Me", exact: true })
+    ).toHaveAttribute("aria-pressed", "false")
+    await expect(
+      page.getByRole("button", { name: "Opponent", exact: true })
+    ).toHaveAttribute("aria-pressed", "false")
+    await expect(
+      page.getByRole("button", { name: "Win", exact: true })
+    ).toHaveAttribute("aria-pressed", "false")
+    await page.getByRole("button", { name: "Opponent", exact: true }).focus()
+    await page.keyboard.press("Space")
+    await expect(
+      page.getByRole("button", { name: "Opponent", exact: true })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect(
+      page.getByRole("button", { name: "Draw", exact: true })
     ).toHaveCount(0)
-    await page.getByRole("option", { name: "Double Loss", exact: true }).click()
+    await page.getByRole("button", { name: "Double Loss", exact: true }).click()
     await page.getByRole("button", { name: "Save Round", exact: true }).click()
     await expect(
       group.locator("li").first().getByText("Double Loss", { exact: true })
@@ -238,12 +265,10 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await group
       .getByRole("button", { name: "Round 2 · Unknown", exact: true })
       .click()
-    await page.getByRole("combobox", { name: "Result", exact: true }).click()
-    await page.getByRole("option", { name: "Win", exact: true }).click()
+    await page.getByRole("button", { name: "Win", exact: true }).click()
     await page.getByRole("button", { name: "Save Round", exact: true }).click()
     await group.getByRole("button", { name: "Add Round", exact: true }).click()
-    await page.getByRole("combobox", { name: "Result", exact: true }).click()
-    await page.getByRole("option", { name: "Loss", exact: true }).click()
+    await page.getByRole("button", { name: "Loss", exact: true }).click()
     await page.getByRole("button", { name: "Save Round", exact: true }).click()
     await expect(
       group.locator("li").nth(1).getByText("Win", { exact: true })

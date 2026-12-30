@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import type { EventSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { EventWorkspace } from "./event-workspace"
+import userEvent from "@testing-library/user-event"
 
 const event: EventSummary = {
   id: "event-1",
@@ -154,5 +155,48 @@ it("waits for a successful refresh before opening a cached Round for editing", a
   expect(
     await screen.findByRole("textbox", { name: "Notes (optional)" })
   ).toHaveProperty("value", "Fresh server notes")
+  client.clear()
+})
+
+it("lets first-player and result chips select one option or none", async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => Response.json({ data: event }))
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const me = await screen.findByRole("button", { name: "Me" })
+  const opponent = screen.getByRole("button", { name: "Opponent" })
+  const win = screen.getByRole("button", { name: "Win" })
+  const loss = screen.getByRole("button", { name: "Loss" })
+  expect(me.getAttribute("aria-pressed")).toBe("false")
+  expect(opponent.getAttribute("aria-pressed")).toBe("false")
+  await user.click(me)
+  expect(me.getAttribute("aria-pressed")).toBe("true")
+  await user.keyboard("{ArrowRight} ")
+  expect(opponent.getAttribute("aria-pressed")).toBe("true")
+  expect(me.getAttribute("aria-pressed")).toBe("false")
+  await user.click(opponent)
+  expect(opponent.getAttribute("aria-pressed")).toBe("false")
+  await user.click(win)
+  await user.click(loss)
+  expect(win.getAttribute("aria-pressed")).toBe("false")
+  expect(loss.getAttribute("aria-pressed")).toBe("true")
+  await user.click(loss)
+  expect(loss.getAttribute("aria-pressed")).toBe("false")
+  expect(screen.getByText("Unknown", { exact: true })).toBeTruthy()
+  expect(
+    screen.getAllByText("In Progress", { exact: true }).length
+  ).toBeGreaterThan(0)
   client.clear()
 })

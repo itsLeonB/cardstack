@@ -255,7 +255,7 @@ function EventGroup({
         <span className="mt-2 flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm">
           <time dateTime={event.date}>{event.date}</time>
           <span className="min-w-0 [overflow-wrap:anywhere] break-words">
-            Recorded Deck: {event.deck.displayName} · {event.deck.id}
+            Recorded Deck: {event.deck.displayName}
           </span>
         </span>
       </summary>

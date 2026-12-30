@@ -52,12 +52,23 @@ export function EventForm({
     choices.data?.pages.flatMap((page) =>
       page.status === 200 ? (page.data.data ?? []) : []
     ) ?? []
-  const options = decks.map((deck) => ({
-    value: deck.id,
-    label: `${deck.displayName} · ${deck.id}`,
-  }))
+  const options = decks.map((deck, index) => {
+    const duplicates = decks.filter(
+      (item) => item.displayName === deck.displayName
+    )
+    const build = decks
+      .slice(0, index + 1)
+      .filter((item) => item.displayName === deck.displayName).length
+    return {
+      value: deck.id,
+      label:
+        duplicates.length > 1
+          ? `${deck.displayName} · Build ${build}`
+          : deck.displayName,
+    }
+  })
   if (deckId && !options.some((option) => option.value === deckId))
-    options.push({ value: deckId, label: `Saved Deck · ${deckId}` })
+    options.push({ value: deckId, label: "Saved Deck" })
   const choicesError =
     choices.isError || choices.data?.pages.some((page) => page.status !== 200)
 

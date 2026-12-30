@@ -13,14 +13,7 @@ import {
   FieldSet,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { createRound, updateRound } from "@/generated/endpoints/events/events"
 import {
   CreateRoundBody,
@@ -34,13 +27,9 @@ import { newSubmissionId } from "@/lib/submission-id"
 const roundSaveSchema = z.union([CreateRoundBody, UpdateRoundBody])
 const firstPlayers = [
   { value: "unknown", label: "Unknown" },
-  { value: "owner", label: "You" },
+  { value: "owner", label: "Me" },
   { value: "opponent", label: "Opponent" },
 ]
-const results: {
-  value: "in_progress" | "win" | "loss" | "double_loss"
-  label: string
-}[] = [{ value: "in_progress", label: "In Progress" }, ...matchResults]
 
 export function ResultBadge({ result }: { result?: string }) {
   return (
@@ -127,9 +116,7 @@ export function RoundForm({
         <p>
           Event date: <time dateTime={event.date}>{event.date}</time>
         </p>
-        <p className="break-words">
-          Recorded Deck: {event.deck.displayName} · {event.deck.id}
-        </p>
+        <p className="break-words">Recorded Deck: {event.deck.displayName}</p>
         <p className="break-words">
           Key Pokémon: {event.deck.keyPokemon?.join(" / ") || "Unknown"}
         </p>
@@ -246,25 +233,34 @@ export function RoundForm({
             <FieldLegend>Game 1</FieldLegend>
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="round-first">Who went first</FieldLabel>
-                <Select
-                  items={firstPlayers}
-                  value={firstPlayer}
-                  onValueChange={(value) => setFirstPlayer(value ?? "unknown")}
+                <FieldLabel id="round-first-label">Who went first</FieldLabel>
+                <ToggleGroup
+                  aria-labelledby="round-first-label"
+                  aria-describedby="round-first-help"
+                  variant="outline"
+                  size="lg"
+                  disabled={disabled}
+                  value={firstPlayer === "unknown" ? [] : [firstPlayer]}
+                  onValueChange={(values) =>
+                    setFirstPlayer(
+                      values[0] === "owner" || values[0] === "opponent"
+                        ? values[0]
+                        : "unknown"
+                    )
+                  }
                 >
-                  <SelectTrigger id="round-first" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {firstPlayers.map((player) => (
-                        <SelectItem key={player.value} value={player.value}>
-                          {player.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                  <ToggleGroupItem value="owner" type="button">
+                    Me
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="opponent" type="button">
+                    Opponent
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <FieldDescription id="round-first-help">
+                  {firstPlayer === "unknown"
+                    ? "Unknown"
+                    : "Select again to clear."}
+                </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="round-notes">Notes (optional)</FieldLabel>
@@ -278,28 +274,36 @@ export function RoundForm({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="round-result">Result</FieldLabel>
-                <Select
-                  items={results}
-                  value={result}
-                  onValueChange={(value) => setResult(value ?? "in_progress")}
+                <FieldLabel id="round-result-label">Result</FieldLabel>
+                <ToggleGroup
+                  aria-labelledby="round-result-label"
+                  aria-describedby="round-result-help"
+                  variant="outline"
+                  size="lg"
+                  className="flex-wrap"
+                  disabled={disabled}
+                  value={result === "in_progress" ? [] : [result]}
+                  onValueChange={(values) =>
+                    setResult(
+                      matchResults.find((item) => item.value === values[0])
+                        ?.value ?? "in_progress"
+                    )
+                  }
                 >
-                  <SelectTrigger id="round-result" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {results.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <FieldDescription>
-                  Saving Win, Loss or Double Loss finishes this Round and makes
-                  it read-only. Double Loss means both players lose.
+                  {matchResults.map((item) => (
+                    <ToggleGroupItem
+                      key={item.value}
+                      value={item.value}
+                      type="button"
+                    >
+                      {item.label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <FieldDescription id="round-result-help">
+                  No selection means In Progress. Select again to clear. Saving
+                  Win, Loss or Double Loss finishes this Round and makes it
+                  read-only. Double Loss means both players lose.
                 </FieldDescription>
               </Field>
               <ResultBadge
