@@ -48,11 +48,7 @@ if grep -qxE 'compose\.yaml|compose\.defaults\.env|scripts/verification/.+|\.git
 fi
 
 if [ "$shared" = 1 ] || [[ $staged == *backend/* ]]; then
-  for step in format vet lint; do
-    run scripts/verification/backend.sh "$step"
-  done
-  # Reuse the tooling already prepared by the fast checks.
-  run docker compose exec -T backend-tools bash /workspace/scripts/verification/check-generated.sh backend
+  run scripts/verification/backend.sh pre-commit
 fi
 
 # Only the packages with staged files: the Admin app is untouched by most work.
@@ -60,10 +56,7 @@ for pkg in frontend admin; do
   # The tooling image at frontend/tooling.Dockerfile builds both packages, so
   # CI's Admin workflow fires on it although the path sits under frontend/.
   if [ "$shared" = 1 ] || [[ $staged == *"$pkg"/* ]] || [[ $pkg == admin && $staged == *frontend/tooling.Dockerfile ]]; then
-    for step in lint format typecheck; do
-      run scripts/verification/frontend.sh --package "$pkg" "$step"
-    done
-    run docker compose exec -T frontend-tools bash /workspace/scripts/verification/check-generated.sh "$pkg"
+    run scripts/verification/frontend.sh --package "$pkg" pre-commit
   elif [[ $staged == *backend/openapi.json* ]]; then
     run scripts/verification/frontend.sh --package "$pkg" codegen
   fi
