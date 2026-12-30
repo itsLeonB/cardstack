@@ -21,6 +21,6 @@ export interface CreateRoundInputBody {
   opponentKeyPokemon?: string[] | null;
   /** @maxLength 200 */
   opponentNameOverride?: string;
-  /** Any result finishes the Round and makes it read-only. */
+  /** Any result finishes the Round. A finished Round cannot return to in progress. */
   result?: CreateRoundInputBodyResult;
 }

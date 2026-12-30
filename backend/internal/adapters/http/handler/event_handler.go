@@ -22,6 +22,16 @@ type createEventInput struct {
 		DeckID      uuid.UUID `json:"deckId" required:"true"`
 	}
 }
+type updateEventInput struct {
+	EventID uuid.UUID `path:"eventId"`
+	Body    struct {
+		Name    string    `json:"name" required:"true" minLength:"1" maxLength:"200"`
+		Date    string    `json:"date" required:"true" format:"date"`
+		DeckID  uuid.UUID `json:"deckId,omitempty" doc:"Omit to keep the recorded Deck details. Send to replace them."`
+		Version int       `json:"version" required:"true" minimum:"1"`
+		SaveKey uuid.UUID `json:"saveKey" required:"true" doc:"Unique identifier for this save. Reuse only when retrying the same payload."`
+	}
+}
 type getEventInput struct {
 	EventID uuid.UUID `path:"eventId"`
 }
@@ -36,6 +46,13 @@ func (h *EventHandler) create(ctx context.Context, in createEventInput) (dto.Eve
 		return dto.EventSummary{}, err
 	}
 	return h.events.Create(ctx, dto.EventCreateRequest{ProfileID: profileID, CreationKey: in.Body.CreationKey, Name: in.Body.Name, Date: in.Body.Date, DeckID: in.Body.DeckID})
+}
+func (h *EventHandler) update(ctx context.Context, in updateEventInput) (dto.EventSummary, error) {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return dto.EventSummary{}, err
+	}
+	return h.events.Update(ctx, dto.EventUpdateRequest{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, Name: in.Body.Name, Date: in.Body.Date, DeckID: in.Body.DeckID, Version: in.Body.Version, SaveKey: in.Body.SaveKey})
 }
 func (h *EventHandler) get(ctx context.Context, in getEventInput) (dto.EventSummary, error) {
 	profileID, err := requireProfileID(ctx)
@@ -57,7 +74,7 @@ type RoundBody struct {
 	OpponentKeyPokemon   []string `json:"opponentKeyPokemon,omitempty" maxItems:"100" doc:"Exact printed Pokémon names. Omit for an unknown Deck."`
 	FirstPlayer          string   `json:"firstPlayer,omitempty" enum:"owner,opponent,unknown"`
 	Notes                string   `json:"notes,omitempty" maxLength:"10000"`
-	Result               string   `json:"result,omitempty" enum:"win,loss,double_loss" doc:"Any result finishes the Round and makes it read-only."`
+	Result               string   `json:"result,omitempty" enum:"win,loss,double_loss" doc:"Any result finishes the Round. A finished Round cannot return to in progress."`
 }
 
 func (b RoundBody) toRequest(profileID, eventID uuid.UUID) dto.RoundRequest {
@@ -97,9 +114,10 @@ func (h *EventHandler) updateRound(ctx context.Context, in updateRoundInput) (dt
 func (h *EventHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
 		endpoint.New(endpoint.Endpoint[createRoundInput, dto.RoundSummary]{OperationID: "create-round", Method: http.MethodPost, Path: "/events/{eventId}/rounds", Summary: "Append one BO1 Round to an owned Event", Tags: []string{"events"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.createRound}),
-		endpoint.New(endpoint.Endpoint[updateRoundInput, dto.RoundSummary]{OperationID: "update-round", Method: http.MethodPut, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Replace the opponent and game of an in-progress Round", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.updateRound}),
+		endpoint.New(endpoint.Endpoint[updateRoundInput, dto.RoundSummary]{OperationID: "update-round", Method: http.MethodPut, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Replace the opponent and game of a Round", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.updateRound}),
 		endpoint.NewWithMeta(endpoint.EndpointWithMeta[listEventsInput, []dto.EventSummary, dto.PaginationMeta]{OperationID: "list-events", Method: http.MethodGet, Path: "/events", Summary: "List private Events by newest date and creation time", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.list}),
 		endpoint.New(endpoint.Endpoint[createEventInput, dto.EventSummary]{OperationID: "create-event", Method: http.MethodPost, Path: "/events", Summary: "Create a private Event with a Deck snapshot", Tags: []string{"events"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.create}),
+		endpoint.New(endpoint.Endpoint[updateEventInput, dto.EventSummary]{OperationID: "update-event", Method: http.MethodPut, Path: "/events/{eventId}", Summary: "Correct an owned Event's name, date and Deck", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.update}),
 		endpoint.New(endpoint.Endpoint[getEventInput, dto.EventSummary]{OperationID: "get-event", Method: http.MethodGet, Path: "/events/{eventId}", Summary: "Get an owned Event and its Rounds", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.get}),
 	}
 }

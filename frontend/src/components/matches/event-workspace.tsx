@@ -16,6 +16,7 @@ export interface EventSelection {
   newEvent?: boolean
   eventId?: string
   roundId?: string
+  editEvent?: boolean
 }
 
 export function EventWorkspace({
@@ -146,8 +147,9 @@ export function EventWorkspace({
             />
           ) : (
             selection.eventId && (
-              <RoundEditor
-                key={`${version}:${selection.eventId}:${selection.roundId ?? "new"}`}
+              <EventEditor
+                key={`${version}:${selection.eventId}:${selection.editEvent ? "event" : (selection.roundId ?? "new")}`}
+                editEvent={selection.editEvent}
                 eventId={selection.eventId}
                 roundId={selection.roundId}
                 onClose={() => onSelect({})}
@@ -161,14 +163,16 @@ export function EventWorkspace({
   )
 }
 
-function RoundEditor({
+function EventEditor({
   eventId,
   roundId,
+  editEvent,
   onClose,
   onSaved,
 }: {
   eventId: string
   roundId?: string
+  editEvent?: boolean
   onClose: () => void
   onSaved: (warning: string) => void
 }) {
@@ -185,6 +189,14 @@ function RoundEditor({
       setLoaded(query.data.data.data)
   }, [loaded, query.isError, query.isFetchedAfterMount, query.data])
   if (loaded) {
+    if (editEvent)
+      return (
+        <EventForm
+          event={loaded}
+          onClose={onClose}
+          onSaved={(_event, warning) => onSaved(warning)}
+        />
+      )
     const round = loaded.rounds?.find((item) => item.id === roundId)
     if (roundId && !round)
       return (
@@ -288,13 +300,20 @@ function EventGroup({
             ))}
           </ol>
         )}
-        <Button
-          variant="outline"
-          className="self-end"
-          onClick={() => onSelect({ eventId: event.id })}
-        >
-          Add Round
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="outline"
+            onClick={() => onSelect({ eventId: event.id, editEvent: true })}
+          >
+            Edit Event
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => onSelect({ eventId: event.id })}
+          >
+            Add Round
+          </Button>
+        </div>
       </div>
     </details>
   )

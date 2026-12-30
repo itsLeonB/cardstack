@@ -1,0 +1,5 @@
+-- +goose Up
+ALTER TABLE events ADD COLUMN save_key UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+
+-- +goose Down
+ALTER TABLE events DROP COLUMN save_key;

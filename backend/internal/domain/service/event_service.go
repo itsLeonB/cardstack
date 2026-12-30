@@ -21,6 +21,7 @@ type EventService interface {
 	CreateRound(context.Context, dto.RoundCreateRequest) (dto.RoundSummary, error)
 	UpdateRound(context.Context, dto.RoundUpdateRequest) (dto.RoundSummary, error)
 	Create(context.Context, dto.EventCreateRequest) (dto.EventSummary, error)
+	Update(context.Context, dto.EventUpdateRequest) (dto.EventSummary, error)
 	Get(context.Context, dto.EventLookup) (dto.EventSummary, error)
 	List(context.Context, dto.EventListRequest) ([]dto.EventSummary, dto.PaginationMeta, error)
 }
@@ -92,11 +93,11 @@ func (s *eventService) UpdateRound(ctx context.Context, req dto.RoundUpdateReque
 			saved = round
 			return nil
 		}
-		if round.Result != "" {
-			return ungerr.ConflictError("finished rounds are read-only")
-		}
 		if round.Version != req.Version {
 			return ungerr.ConflictError("this round changed; reload it before saving")
+		}
+		if round.Result != "" && req.Result == "" {
+			return apperr.WithCode(ungerr.BadRequestError("a finished round needs a result"), apperr.CodeMatchInputRejected)
 		}
 		saved, err = s.saveRound(ctx, round, req.RoundRequest)
 		return err
@@ -149,6 +150,72 @@ func (s *eventService) saveRound(ctx context.Context, round entity.EventRound, r
 	}
 	return s.rounds.Update(ctx, round)
 }
+
+func (s *eventService) Update(ctx context.Context, req dto.EventUpdateRequest) (dto.EventSummary, error) {
+	var saved entity.Event
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		event, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
+		if err != nil {
+			return err
+		}
+		name, date, err := parseEventDetails(req.Name, req.Date)
+		if err != nil {
+			return err
+		}
+		if req.SaveKey == uuid.Nil {
+			return apperr.WithCode(ungerr.BadRequestError("saveKey is required"), apperr.CodeMatchInputRejected)
+		}
+		alreadySaved := event.SaveKey == req.SaveKey && event.Version == req.Version+1 && event.Name == name && event.Date.Equal(date) &&
+			(req.DeckID == uuid.Nil || event.DeckID == req.DeckID)
+		if !alreadySaved {
+			if event.Version != req.Version {
+				return ungerr.ConflictError("this event changed; reload it before saving")
+			}
+			event.Name, event.Date = name, date
+			if req.DeckID != uuid.Nil {
+				if err := s.recordDeck(ctx, &event, req.DeckID); err != nil {
+					return err
+				}
+			}
+			event.Version++
+			event.SaveKey = req.SaveKey
+			if _, err := s.events.Update(ctx, event); err != nil {
+				return err
+			}
+		}
+		saved, err = s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, false)
+		return err
+	})
+	if err != nil {
+		return dto.EventSummary{}, err
+	}
+	return mapper.ToEventSummary(saved), nil
+}
+
+func parseEventDetails(rawName, rawDate string) (string, time.Time, error) {
+	name := strings.TrimSpace(rawName)
+	date, err := time.Parse(time.DateOnly, rawDate)
+	if err != nil || date.Year() == 0 || name == "" {
+		return "", time.Time{}, apperr.WithCode(ungerr.BadRequestError("event name and date (YYYY-MM-DD) are required"), apperr.CodeMatchInputRejected)
+	}
+	return name, date, nil
+}
+
+// recordDeck copies the owned Deck's current details onto the Event.
+func (s *eventService) recordDeck(ctx context.Context, event *entity.Event, deckID uuid.UUID) error {
+	// Lock before reading the Key Pokémon so an edit cannot split the snapshot.
+	if _, err := s.decks.GetOwnedDeck(ctx, event.ProfileID, deckID, true); err != nil {
+		return err
+	}
+	deck, err := s.decks.GetOwnedDeck(ctx, event.ProfileID, deckID, false)
+	if err != nil {
+		return err
+	}
+	snapshot := mapper.ToDeckSummary(deck, nil)
+	event.DeckID, event.DeckNameOverride, event.DeckDisplayName = deck.ID, snapshot.NameOverride, snapshot.DisplayName
+	event.DeckKeyPokemon = ezutil.MapSlice(snapshot.KeyPokemon, func(k dto.DeckKeyPokemon) string { return k.Name })
+	return nil
+}
 func (s *eventService) Create(ctx context.Context, req dto.EventCreateRequest) (dto.EventSummary, error) {
 	var saved entity.Event
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -170,23 +237,15 @@ func (s *eventService) Create(ctx context.Context, req dto.EventCreateRequest) (
 		if err != nil || !saved.IsZero() {
 			return err
 		}
-		name := strings.TrimSpace(req.Name)
-		date, err := time.Parse(time.DateOnly, req.Date)
-		if err != nil || date.Year() == 0 || name == "" {
-			return apperr.WithCode(ungerr.BadRequestError("event name and date (YYYY-MM-DD) are required"), apperr.CodeMatchInputRejected)
-		}
-		// Lock before reading the Key Pokémon so an edit cannot split the snapshot.
-		if _, err := s.decks.GetOwnedDeck(ctx, req.ProfileID, req.DeckID, true); err != nil {
-			return err
-		}
-		deck, err := s.decks.GetOwnedDeck(ctx, req.ProfileID, req.DeckID, false)
+		name, date, err := parseEventDetails(req.Name, req.Date)
 		if err != nil {
 			return err
 		}
-		snapshot := mapper.ToDeckSummary(deck, nil)
-		saved, err = s.events.Insert(ctx, entity.Event{ProfileID: req.ProfileID, CreationKey: req.CreationKey, Name: name, Date: date,
-			DeckID: deck.ID, DeckNameOverride: snapshot.NameOverride, DeckDisplayName: snapshot.DisplayName,
-			DeckKeyPokemon: ezutil.MapSlice(snapshot.KeyPokemon, func(k dto.DeckKeyPokemon) string { return k.Name })})
+		event := entity.Event{ProfileID: req.ProfileID, CreationKey: req.CreationKey, Name: name, Date: date, Version: 1}
+		if err := s.recordDeck(ctx, &event, req.DeckID); err != nil {
+			return err
+		}
+		saved, err = s.events.Insert(ctx, event)
 		return err
 	})
 	if err != nil {

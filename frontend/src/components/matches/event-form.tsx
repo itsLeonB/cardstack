@@ -1,5 +1,15 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -18,33 +28,51 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { createEvent } from "@/generated/endpoints/events/events"
-import { CreateEventBody } from "@/generated/endpoints/events/events.zod"
+import { createEvent, updateEvent } from "@/generated/endpoints/events/events"
+import {
+  CreateEventBody,
+  UpdateEventBody,
+} from "@/generated/endpoints/events/events.zod"
 import type { EventSummary } from "@/generated/models"
+import { z } from "zod"
 import { useMatchDeckChoices } from "@/lib/played-matches"
 import { useEventSave } from "@/lib/use-event-save"
 import { newSubmissionId } from "@/lib/submission-id"
 
+const eventSaveSchema = z.union([CreateEventBody, UpdateEventBody])
+const keepDeck = "keep"
+
 export function EventForm({
+  event,
   onSaved,
   onClose,
 }: {
+  event?: EventSummary
   onSaved: (event: EventSummary, warning: string) => void
   onClose: () => void
 }) {
   const save = useEventSave({
-    name: "new-event",
-    schema: CreateEventBody,
-    request: createEvent,
+    name: event ? `${event.id}:event` : "new-event",
+    schema: eventSaveSchema,
+    request: async (input) =>
+      "creationKey" in input
+        ? await createEvent(input)
+        : await updateEvent(event!.id, input),
     onSaved: (response, warning) => {
-      if (response.status === 201) onSaved(response.data.data, warning)
+      if (
+        (response.status === 200 || response.status === 201) &&
+        "data" in response.data
+      )
+        onSaved(response.data.data, warning)
     },
   })
-  const [name, setName] = useState(save.restored?.name ?? "")
+  const [confirming, setConfirming] = useState(false)
+  const [version] = useState(event?.version ?? 1)
+  const [name, setName] = useState(save.restored?.name ?? event?.name ?? "")
   const [date, setDate] = useState(() => {
     const today = new Date()
     const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
-    return save.restored?.date ?? localDate
+    return save.restored?.date ?? event?.date ?? localDate
   })
   const [deckId, setDeckId] = useState(save.restored?.deckId ?? "")
   const choices = useMatchDeckChoices()
@@ -69,24 +97,42 @@ export function EventForm({
   })
   if (deckId && !options.some((option) => option.value === deckId))
     options.push({ value: deckId, label: "Saved Deck" })
+  // Editing keeps the recorded details unless the player picks a Deck.
+  if (event)
+    options.unshift({
+      value: keepDeck,
+      label: `Keep recorded: ${event.deck.displayName}`,
+    })
   const choicesError =
     choices.isError || choices.data?.pages.some((page) => page.status !== 200)
+
+  function send() {
+    const details = { name: name.trim(), date }
+    void save.save(
+      event
+        ? {
+            ...details,
+            version,
+            deckId: deckId || undefined,
+            saveKey: newSubmissionId(),
+          }
+        : { ...details, creationKey: newSubmissionId(), deckId }
+    )
+  }
 
   return (
     <form
       className="flex min-w-0 flex-col gap-6"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!deckId) return
-        void save.save({
-          creationKey: newSubmissionId(),
-          name: name.trim(),
-          date,
-          deckId,
-        })
+      onSubmit={(submitEvent) => {
+        submitEvent.preventDefault()
+        if (!event && !deckId) return
+        if (deckId && event?.rounds?.length) setConfirming(true)
+        else send()
       }}
     >
-      <h2 className="text-xl font-semibold">New Event</h2>
+      <h2 className="text-xl font-semibold">
+        {event ? "Edit Event" : "New Event"}
+      </h2>
       <FieldSet disabled={save.locked || save.busy || save.blocked}>
         <FieldLegend className="sr-only">Event details</FieldLegend>
         <FieldGroup>
@@ -97,7 +143,7 @@ export function EventForm({
               value={name}
               required
               maxLength={200}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(change) => setName(change.target.value)}
             />
           </Field>
           <Field>
@@ -107,16 +153,18 @@ export function EventForm({
               type="date"
               value={date}
               required
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(change) => setDate(change.target.value)}
             />
           </Field>
           <Field>
             <FieldLabel htmlFor="event-deck">Your Deck</FieldLabel>
             <Select
               items={options}
-              value={deckId || null}
+              value={deckId || (event ? keepDeck : null)}
               required
-              onValueChange={(value) => setDeckId(value ?? "")}
+              onValueChange={(value) =>
+                setDeckId(value === keepDeck ? "" : (value ?? ""))
+              }
             >
               <SelectTrigger id="event-deck" className="w-full">
                 <SelectValue
@@ -140,7 +188,7 @@ export function EventForm({
               </SelectContent>
             </Select>
             <FieldDescription>
-              The date and saved Deck stay fixed for all Rounds in this Event.
+              The date and Deck apply to all Rounds in this Event.
             </FieldDescription>
             {!choices.isPending && !choicesError && decks.length === 0 && (
               <FieldDescription>
@@ -178,7 +226,33 @@ export function EventForm({
           </Field>
         </FieldGroup>
       </FieldSet>
-      <SaveActions save={save} label="Save Event" onClose={onClose} />
+      <SaveActions
+        save={save}
+        label={event ? "Save changes" : "Save Event"}
+        onClose={onClose}
+      />
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace the Event Deck?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This changes your Deck for every Round and Played Game already
+              recorded in this Event.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirming(false)
+                send()
+              }}
+            >
+              Replace Deck
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   )
 }

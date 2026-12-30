@@ -23,6 +23,7 @@ export const Route = createFileRoute("/_authenticated/matches")({
     newEvent: z.boolean().optional().catch(undefined),
     eventId: z.string().optional().catch(undefined),
     roundId: z.string().optional().catch(undefined),
+    editEvent: z.boolean().optional().catch(undefined),
   }).parse,
 })
 

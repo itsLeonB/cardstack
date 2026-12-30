@@ -177,6 +177,7 @@ export * from './tradeSlug.ts';
 export * from './tradeSummary.ts';
 export * from './tradeView.ts';
 export * from './updateEntryInputBody.ts';
+export * from './updateEventInputBody.ts';
 export * from './updatePlayedMatchInputBody.ts';
 export * from './updatePlayedMatchInputBodyFirstPlayer.ts';
 export * from './updateRoundInputBody.ts';

@@ -7,7 +7,7 @@
  */
 
 /**
- * Any result finishes the Round and makes it read-only.
+ * Any result finishes the Round. A finished Round cannot return to in progress.
  */
 export type CreateRoundInputBodyResult = typeof CreateRoundInputBodyResult[keyof typeof CreateRoundInputBodyResult];
 

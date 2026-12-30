@@ -26,6 +26,7 @@ packages:
       CollectionRepository:
       EmbeddingRepository:
       ExpansionSetRepository:
+      EventRepository:
       InventoryRepository:
       MatchRepository:
       ScanReviewRepository:

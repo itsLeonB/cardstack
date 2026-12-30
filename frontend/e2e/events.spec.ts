@@ -248,22 +248,98 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await group
       .getByRole("button", { name: "Round 1 · Dusknoir build", exact: true })
       .click()
-    await expect(
-      page.getByRole("region", { name: "Event editor" })
-    ).toContainText("finished and read-only")
-    await expect(
-      page.getByRole("region", { name: "Event editor" })
-    ).toContainText("Opponent")
-    await expect(
-      page.getByRole("region", { name: "Event editor" })
-    ).toContainText("E2E Dusknoir")
-    await expect(
-      page.getByRole("button", { name: "Save Round", exact: true })
-    ).toHaveCount(0)
-    await expect(page.getByRole("button", { name: /Finish/ })).toHaveCount(0)
+    // Correct the finished Round and verify the saved details after reload.
+    await page.getByRole("button", { name: "Win", exact: true }).click()
+    await page.getByLabel("Notes (optional)").fill("Corrected after review.")
     await page
-      .getByRole("button", { name: "Back to Events", exact: true })
+      .getByLabel("Opponent Deck name (optional)")
+      .fill("Corrected build")
+    await page.getByRole("button", { name: "Save Round", exact: true }).click()
+    await group
+      .getByRole("button", { name: "Round 1 · Corrected build", exact: true })
       .click()
+    await page.reload()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Corrected after review."
+    )
+    await expect(
+      page.getByRole("button", { name: "Win", exact: true })
+    ).toHaveAttribute("aria-pressed", "true")
+    await page.getByRole("button", { name: "Double Loss", exact: true }).click()
+    await page.getByRole("button", { name: "Save Round", exact: true }).click()
+
+    // Editing the saved Deck must not change what the Event recorded.
+    const decksResponse = await eventApi(page, "/decks?limit=100")
+    const builds = z
+      .object({
+        data: z.array(z.object({ id: z.string(), displayName: z.string() })),
+      })
+      .parse(decksResponse.body)
+      .data.filter((deck) => deck.displayName === deckName)
+    expect(builds).toHaveLength(2)
+    const editedName = "Edited " + randomUUID()
+    for (const build of builds) {
+      const response = await eventApi(page, "/decks/" + build.id, "PUT", {
+        nameOverride: editedName,
+        keyPokemonCardIds: [card!.id],
+      })
+      expect(response.status).toBe(200)
+    }
+    const renamed = "Renamed " + randomUUID()
+    await group.getByRole("button", { name: "Edit Event", exact: true }).click()
+    await page.getByLabel("Event name", { exact: true }).fill(renamed)
+    await page.getByLabel("Event date", { exact: true }).fill("2099-01-03")
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    const renamedGroup = eventGroup(page, renamed)
+    await expect(renamedGroup.locator("summary")).toContainText(
+      "Played with " + deckName
+    )
+    await expect(renamedGroup.locator("summary")).toContainText("2099-01-03")
+
+    await renamedGroup
+      .getByRole("button", { name: "Edit Event", exact: true })
+      .click()
+    await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
+    await page
+      .getByRole("option", { name: editedName + " · Build 1", exact: true })
+      .click()
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await page.getByRole("button", { name: "Cancel", exact: true }).click()
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await page
+      .getByRole("button", { name: "Replace Deck", exact: true })
+      .click()
+    await expect(
+      page.getByRole("region", { name: "Event editor" })
+    ).toHaveCount(0)
+    await page.reload()
+    await expect(renamedGroup.locator("summary")).toContainText(
+      "Played with " + editedName
+    )
+
+    // Restore the names the rest of this flow looks for.
+    await renamedGroup
+      .getByRole("button", { name: "Edit Event", exact: true })
+      .click()
+    await page.getByLabel("Event name", { exact: true }).fill(name)
+    await page.getByLabel("Event date", { exact: true }).fill("2099-01-02")
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await expect(group).toBeVisible()
+    for (const build of builds) {
+      const response = await eventApi(page, "/decks/" + build.id, "PUT", {
+        nameOverride: deckName,
+        keyPokemonCardIds: [card!.id],
+      })
+      expect(response.status).toBe(200)
+    }
 
     await group
       .getByRole("button", { name: "Round 2 · Unknown", exact: true })
@@ -292,7 +368,7 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       "red"
     )
     await expect(group.locator("li").getByRole("button")).toHaveText([
-      "Round 1 · Dusknoir build",
+      "Round 1 · Corrected build",
       "Round 2 · Unknown",
       "Round 3 · Unknown",
     ])
