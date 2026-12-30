@@ -25,6 +25,7 @@ import (
 	"github.com/itsLeonB/cardstack/backend/internal/domain/mapper"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/repository"
 	"github.com/itsLeonB/cardstack/backend/internal/domain/service"
+	"github.com/itsLeonB/cardstack/backend/internal/mocks"
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/pgvector/pgvector-go"
 	"github.com/stretchr/testify/assert"
@@ -360,6 +361,91 @@ func TestCatalogDuplicateReviewReusesSavedImageVectorsWithoutDownloads(t *testin
 	records := sourceEvidence(t, api, c.bearerHeader, c.set.ID)
 	require.Len(t, records[1].Candidates, 1)
 	assert.Equal(t, "saved-embedding", records[1].Candidates[0].Method)
+}
+
+func TestCatalogDuplicateReviewCachesIncomingVectorsByVersion(t *testing.T) {
+	for _, scenario := range []struct {
+		name           string
+		incomingModel  string
+		otherModel     string
+		refreshVersion bool
+		method         string
+		candidates     int
+	}{
+		{"saved vectors", "model-a", "model-a", false, "saved-embedding", 2},
+		{"no incoming vectors", "", "", false, "rgb-12x18-v1", 2},
+		{"different models", "model-a", "model-b", false, "rgb-12x18-v1", 2},
+		{"version changes during fallback", "", "model-a", true, "saved-embedding", 1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			api := catalogTestAPI(t)
+			c := api.seedAdminCatalog(t)
+			local := make(datatypes.JSONSlice[float32], 12*18*3)
+			for i := range local {
+				local[i] = 0.5
+			}
+			for i := range 2 {
+				card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: fmt.Sprintf("%03d", i+1), Name: "Existing", Category: "Energi", CreatedBy: entity.SourcePokemonAsia, UpdatedBy: entity.SourcePokemonAsia, ImageVersion: "candidate-v1"}
+				require.NoError(t, api.db.Create(&card).Error)
+				source := entity.CardSourceRecord{Source: entity.SourcePokemonAsia, UpstreamID: card.LocalID, ExpansionSetID: c.set.ID, Number: card.LocalID, CardID: &card.ID, AcceptedNumber: card.LocalID, AcceptedExpansionSetID: &c.set.ID, ImageState: "validated", ValidatedImageVersion: "candidate-v1", LocalImageVersion: "rgb-12x18-v1:candidate-v1", LocalImageEvidence: local}
+				require.NoError(t, api.db.Create(&source).Error)
+			}
+			incoming := entity.CardSourceRecord{Source: entity.SourceTCGCollector, UpstreamID: "incoming", ExpansionSetID: c.set.ID, Number: "100", ImageURL: "https://static.tcgcollector.com/incoming.png", ImageState: "validated", ValidatedImageVersion: "incoming-v1", LocalImageVersion: "rgb-12x18-v1:incoming-v1", LocalImageEvidence: local}
+			if scenario.refreshVersion {
+				incoming.LocalImageVersion, incoming.LocalImageEvidence = "", nil
+			}
+			require.NoError(t, api.db.Create(&incoming).Error)
+			body := reviewPNG(t, 20)
+			var downloads atomic.Int32
+			readinessImages(t, func(w http.ResponseWriter, r *http.Request) {
+				downloads.Add(1)
+				assert.Equal(t, "/incoming.png", r.URL.Path)
+				_, err := w.Write(body)
+				assert.NoError(t, err)
+			})
+			embeddings := mocks.NewMockRepository[entity.CardEmbedding](t)
+			vector := make([]float32, 1536)
+			vector[0] = 1
+			var incomingVectors []entity.CardEmbedding
+			if scenario.incomingModel != "" {
+				incomingVectors = []entity.CardEmbedding{{Model: scenario.incomingModel, Source: "catalog", ImageVersion: incoming.ValidatedImageVersion, Embedding: pgvector.NewVector(vector)}}
+			}
+			embeddings.EXPECT().FindAll(mock.Anything, crud.Specification[entity.CardEmbedding]{Model: entity.CardEmbedding{Source: "catalog", ImageVersion: incoming.ValidatedImageVersion}}).Return(incomingVectors, nil).Once()
+			if scenario.refreshVersion {
+				version := fmt.Sprintf("%x", sha256.Sum256(body))
+				embeddings.EXPECT().FindAll(mock.Anything, crud.Specification[entity.CardEmbedding]{Model: entity.CardEmbedding{Source: "catalog", ImageVersion: version}}).Return([]entity.CardEmbedding{{Model: scenario.otherModel, Source: "catalog", ImageVersion: version, Embedding: pgvector.NewVector(vector)}}, nil).Once()
+			}
+			if scenario.otherModel != "" {
+				reads := 2
+				if scenario.refreshVersion {
+					reads = 1
+				}
+				embeddings.EXPECT().FindAll(mock.Anything, crud.Specification[entity.CardEmbedding]{Model: entity.CardEmbedding{Source: "catalog", ImageVersion: "candidate-v1"}}).Return([]entity.CardEmbedding{{Model: scenario.otherModel, Source: "catalog", ImageVersion: "candidate-v1", Embedding: pgvector.NewVector(vector)}}, nil).Times(reads)
+			}
+			ingestion := service.NewCardIngestionService(crud.NewTransactor(api.db), crud.NewRepository[entity.ExpansionSet](api.db), repository.NewCardRepository(crud.NewRepository[entity.Card](api.db)), repository.NewCardSourceRepository(crud.NewRepository[entity.CardSourceRecord](api.db)), pokemonasia.NewCardImageReader(0), embeddings, api.store, mapper.ImageHost{})
+			card := entity.Card{ExpansionSetID: c.set.ID, RarityID: c.promoRarity.ID, LocalID: incoming.Number, Name: "Incoming", Category: "Energi", SourceImageURL: incoming.ImageURL}
+			result, err := ingestion.Save(t.Context(), dto.IngestCardRequest{Card: card, Observation: dto.CardSourceObservation{Source: incoming.Source, UpstreamID: incoming.UpstreamID, Number: incoming.Number}})
+			require.NoError(t, err)
+			assert.Equal(t, "held", result.State)
+			assert.Equal(t, "likely-duplicate", result.Reason)
+			require.NoError(t, api.db.First(&incoming, "id = ?", incoming.ID).Error)
+			require.Len(t, incoming.Candidates, scenario.candidates)
+			for _, candidate := range incoming.Candidates {
+				assert.Equal(t, scenario.method, candidate.Method)
+				assert.Equal(t, "similar-image", candidate.Reason)
+				assert.Equal(t, "candidate-v1", candidate.ComparedImageVersion)
+				require.NotNil(t, candidate.Similarity)
+				assert.InDelta(t, 1, *candidate.Similarity, 0.00001)
+			}
+			if scenario.refreshVersion {
+				assert.Equal(t, int32(1), downloads.Load())
+				assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(body)), incoming.ValidatedImageVersion)
+				assert.Equal(t, incoming.ValidatedImageVersion, incoming.Candidates[0].ImageVersion)
+			} else {
+				assert.Zero(t, downloads.Load())
+			}
+		})
+	}
 }
 
 func TestCatalogDuplicateReviewDistinctRealPromoDesignsNeverAutoLink(t *testing.T) {
