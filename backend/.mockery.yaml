@@ -20,6 +20,7 @@ packages:
       BinderLeafRepository:
       BinderSlotRepository:
       CardRepository:
+      CardSourceRepository:
       CatalogRepository:
       CatalogRunRepository:
       CollectionRepository:

@@ -18,6 +18,7 @@ type CardSourceRepository interface {
 	ListNumberIdentities(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	crud.Repository[entity.CardSourceRecord]
 	ListForSet(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
+	ListForComparison(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	ListForCard(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 	ListCollectorObservations(context.Context, uuid.UUID) ([]entity.CardSourceRecord, error)
 }
@@ -169,6 +170,24 @@ func (r *cardSourceRepository) ListForSet(ctx context.Context, setID uuid.UUID) 
 		return db.Omit("Raw")
 	}).Where("expansion_set_id = ? OR accepted_expansion_set_id = ?", setID, setID).Order("source, upstream_id").Find(&records).Error; err != nil {
 		return nil, ungerr.Wrap(err, "reading Card source records")
+	}
+	return records, nil
+}
+
+// ListForComparison omits review payloads and loads only the selected Card image version.
+func (r *cardSourceRepository) ListForComparison(ctx context.Context, setID uuid.UUID) ([]entity.CardSourceRecord, error) {
+	if setID == uuid.Nil {
+		return nil, ungerr.ValidationError("Source records require an Expansion Set")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var records []entity.CardSourceRecord
+	if err := db.Omit("ObservedCard", "DecisionHistory", "Candidates").Preload("Card", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id", "image_version")
+	}).Where("expansion_set_id = ? OR accepted_expansion_set_id = ?", setID, setID).Order("source, upstream_id").Find(&records).Error; err != nil {
+		return nil, ungerr.Wrap(err, "reading Card comparison records")
 	}
 	return records, nil
 }

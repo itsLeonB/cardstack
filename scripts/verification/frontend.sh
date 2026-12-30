@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies the frontend components, the user app (frontend/) and the Admin app
 # (admin/), in the compose stack's tooling container.
-# Usage: frontend.sh [--package frontend|admin] [install|codegen|lint|format|typecheck|test|build|e2e] [runner arguments]
+# Usage: frontend.sh [--package frontend|admin] [install|codegen|lint|format|typecheck|test|build|e2e|pre-commit] [runner arguments]
 # With no step it runs every step in order and stops at the first failure; with
 # no package, both. Every step but e2e needs no API, so it starts only the
 # tooling container and runs against the bind-mounted source, with no rebuild.
@@ -20,7 +20,7 @@ if [ "${1:-}" = --package ]; then
 fi
 
 install() {
-  up frontend-tools
+  up frontend-tools || return $?
   RUN_DIR=$pkg run bun install --frozen-lockfile
 }
 
@@ -75,9 +75,9 @@ step_e2e() {
 steps=(codegen lint format typecheck test build)
 step=${1:-all}
 case "$step" in
-  all | e2e | install | codegen | lint | format | typecheck | test | build) ;;
+  all | e2e | install | codegen | lint | format | typecheck | test | build | pre-commit) ;;
   *)
-    echo "usage: $0 [--package frontend|admin] [${steps[*]// /|}|e2e]" >&2
+    echo "usage: $0 [--package frontend|admin] [${steps[*]// /|}|e2e|pre-commit]" >&2
     exit 2
     ;;
 esac
@@ -87,10 +87,23 @@ if [ "$step" = e2e ] && [ "${packages[*]}" = admin ]; then
   exit 2
 fi
 
+failed=0
 for pkg in "${packages[@]}"; do
   # admin/ is absent in worktrees cut before the Admin app existed.
   [ -d "$root/$pkg" ] || continue
   [ "$step" = e2e ] && continue
+  if [ "$step" = pre-commit ]; then
+    # A failed setup must not run checks with stale dependencies.
+    if ! install; then
+      echo "pre-commit: FAILED: $pkg setup" >&2
+      failed=1
+      continue
+    fi
+    for s in lint format typecheck codegen; do
+      "step_$s" || { echo "pre-commit: FAILED: $pkg $s" >&2; failed=1; }
+    done
+    continue
+  fi
   install
   if [ "$step" = install ]; then
     continue
@@ -108,3 +121,4 @@ if [ "$step" = e2e ] || { [ "$step" = all ] && [[ " ${packages[*]} " == *" front
   trap 'kill -TERM "$e2e_pid" 2>/dev/null || true; wait "$e2e_pid" || true; exit 143' TERM
   wait "$e2e_pid"
 fi
+exit "$failed"

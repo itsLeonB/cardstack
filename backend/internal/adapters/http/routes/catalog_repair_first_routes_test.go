@@ -542,7 +542,11 @@ func TestCatalogWorkerSharesDiscoveryAndRepairsBeforeCreates(t *testing.T) {
 			}
 			for request, count := range requests {
 				if strings.Contains(request, "pageNo=") {
-					assert.Equal(t, 4, count, fmt.Sprintf("one shared listing pass per run: %s", request))
+					wantPasses := 4
+					if strings.Contains(request, "rarity%5B%5D=") && tc.mode != "fallback" && tc.mode != "asia-missing" {
+						wantPasses = 1
+					}
+					assert.Equal(t, wantPasses, count, "general discovery repeats each run; rarity sweeps need unfinished detail work: %s", request)
 				}
 			}
 		})

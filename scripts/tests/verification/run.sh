@@ -43,6 +43,7 @@ BUN
 cat > "$scratch/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 printf '%s|%s\n' "${COMPOSE_PROJECT_NAME:-worktree}" "$*" >> "$TRACE"
+if [ -n "${FAIL_MATCH:-}" ] && [[ "$*" == *"$FAIL_MATCH"* ]]; then exit 7; fi
 if [ "${FAIL_CHECK:-}" = 1 ] && [[ "$*" == *check-generated.sh* ]]; then exit 7; fi
 if [ "${FAIL_SHARD:-}" = 1 ] && [[ "$*" == *backend-test-shard.py* ]]; then exit 7; fi
 if [ "${FAIL_E2E:-}" = outer-signal ] && [[ "$*" == *' up '* && "$*" == *catalog-fixture* ]]; then
@@ -114,6 +115,7 @@ echo 'PASS: drift, missing/extra files, generator failures and cleanup; working 
 
 : > "$TRACE"
 pass bash "$fixture/scripts/verification/backend.sh" test
+grep -F -- '--wait db backend-tools' "$TRACE" >/dev/null
 grep -F -- 'go test' "$TRACE" >/dev/null
 grep -F -- '-count=1' "$TRACE" >/dev/null || { echo 'FAIL: backend test results can come from cache' >&2; exit 1; }
 grep -F -- '-timeout=20m' "$TRACE" >/dev/null || { echo 'FAIL: backend tests lack the 20-minute limit' >&2; exit 1; }
@@ -130,7 +132,16 @@ echo 'PASS: frontend test arguments reach the package runner exactly once'
 
 : > "$TRACE"
 pass bash "$fixture/scripts/verification/backend.sh"
-grep -F -- 'check-generated.sh backend' "$TRACE" >/dev/null
+for command in 'check-generated.sh backend' 'go build ./...' 'go vet ./...' 'gofmt -l .' 'golangci-lint run' 'go test -race'; do
+  grep -F -- "$command" "$TRACE" >/dev/null
+done
+test "$(grep -c ' up ' "$TRACE")" -eq 2
+grep -F -- '--wait backend-tools' "$TRACE" >/dev/null
+grep -F -- '--wait db' "$TRACE" >/dev/null
+: > "$TRACE"
+fail env FAIL_CHECK=1 bash "$fixture/scripts/verification/backend.sh"
+fail grep -F -- 'go build' "$TRACE"
+fail grep -F -- '--wait db' "$TRACE"
 for pkg in frontend admin; do
   : > "$TRACE"
   pass bash "$fixture/scripts/verification/frontend.sh" --package "$pkg" codegen
@@ -152,6 +163,7 @@ for outcome in pass fail signal; do
   else
     fail env COMPOSE_PROJECT_NAME=worktree-case FAIL_E2E="$outcome" bash "$fixture/scripts/verification/frontend.sh" e2e
   fi
+  grep -F -- '--wait api-ready web admin frontend-tools catalog-fixture' "$TRACE" >/dev/null
   if grep -v '^e2e-worktree-case|' "$TRACE" >/dev/null; then
     echo 'FAIL: e2e changed the ordinary worktree stack' >&2
     exit 1
@@ -185,10 +197,37 @@ if grep -F 'bunx playwright test' "$TRACE" >/dev/null; then
 fi
 echo 'PASS: outer TERM reaches e2e and waits for cleanup before exit 143'
 
-for staged in backend/example.go backend/openapi.json frontend/src/example.ts admin/src/example.ts; do
+for staged in backend/example.go backend/openapi.json frontend/src/example.ts admin/src/example.ts frontend/tooling.Dockerfile compose.yaml compose.defaults.env scripts/verification/lib.sh .githooks/pre-commit; do
   : > "$TRACE"
   export STAGED="$staged"
   pass bash "$fixture/.githooks/pre-commit"
+  backend_checks=0
+  frontend_checks=0
+  admin_checks=0
+  case "$staged" in
+    backend/example.go) backend_checks=1 ;;
+    backend/openapi.json) backend_checks=1 ;;
+    frontend/tooling.Dockerfile) frontend_checks=1; admin_checks=1 ;;
+    frontend/*) frontend_checks=1 ;;
+    admin/*) admin_checks=1 ;;
+    *) backend_checks=1; frontend_checks=1; admin_checks=1 ;;
+  esac
+  test "$(grep -c 'go vet' "$TRACE" || :)" -eq "$backend_checks"
+  test "$(grep -c 'gofmt -l' "$TRACE" || :)" -eq "$backend_checks"
+  test "$(grep -c 'golangci-lint run' "$TRACE" || :)" -eq "$backend_checks"
+  for pkg in frontend admin; do
+    expected=$frontend_checks
+    [ "$pkg" != admin ] || expected=$admin_checks
+    for command in lint check typecheck; do
+      test "$(grep -cF -- "-w /workspace/$pkg frontend-tools bun run $command" "$TRACE" || :)" -eq "$expected"
+    done
+    if [ "$staged" = backend/openapi.json ]; then expected=1; fi
+    test "$(grep -cF -- "-w /workspace/$pkg frontend-tools bun install --frozen-lockfile" "$TRACE" || :)" -eq "$expected"
+    test "$(grep -cF -- "check-generated.sh $pkg" "$TRACE" || :)" -eq "$expected"
+  done
+  expected=$((backend_checks + frontend_checks + admin_checks))
+  [ "$staged" != backend/openapi.json ] || expected=3
+  test "$(grep -c ' up ' "$TRACE")" -eq "$expected"
   case "$staged" in
     backend/example.go)
       grep -F -- 'check-generated.sh backend' "$TRACE" >/dev/null
@@ -213,10 +252,53 @@ for staged in backend/example.go backend/openapi.json frontend/src/example.ts ad
   esac
 done
 fail env FAIL_CHECK=1 bash "$fixture/.githooks/pre-commit"
-echo 'PASS: pre-commit enforces affected generators and both clients on schema changes'
+echo 'PASS: hook selectors preserve every check with one setup/install per selected package'
+
+# The hook must collect check failures, but must not use failed setup.
+export STAGED=scripts/verification/lib.sh
+for command in 'gofmt -l' 'go vet' 'golangci-lint run' 'check-generated.sh backend' 'bun run lint' 'bun run check' 'bun run typecheck' 'check-generated.sh frontend'; do
+  : > "$TRACE"
+  fail env FAIL_MATCH="$command" bash "$fixture/.githooks/pre-commit"
+  for last in 'check-generated.sh backend' 'check-generated.sh frontend' 'check-generated.sh admin'; do
+    grep -F -- "$last" "$TRACE" >/dev/null
+  done
+  for check in 'gofmt -l' 'go vet' 'golangci-lint run'; do
+    test "$(grep -cF -- "$check" "$TRACE")" -eq 1
+  done
+  for check in 'bun run lint' 'bun run check' 'bun run typecheck'; do
+    test "$(grep -cF -- "$check" "$TRACE")" -eq 2
+  done
+done
+for command in '--wait backend-tools' '--wait frontend-tools' 'bun install --frozen-lockfile'; do
+  : > "$TRACE"
+  fail env FAIL_MATCH="$command" bash "$fixture/.githooks/pre-commit"
+  if [ "$command" = '--wait backend-tools' ]; then
+    fail grep -F -- 'backend-tools go vet' "$TRACE"
+    fail grep -F -- 'check-generated.sh backend' "$TRACE"
+    grep -F -- 'check-generated.sh admin' "$TRACE" >/dev/null
+  else
+    fail grep -F -- 'bun run lint' "$TRACE"
+    fail grep -F -- 'check-generated.sh frontend' "$TRACE"
+    fail grep -F -- 'check-generated.sh admin' "$TRACE"
+    grep -F -- 'check-generated.sh backend' "$TRACE" >/dev/null
+    test "$(grep -c -- '--wait frontend-tools' "$TRACE")" -eq 2
+  fi
+done
+for command in '--wait backend-tools' '--wait db'; do
+  : > "$TRACE"
+  fail env FAIL_MATCH="$command" bash "$fixture/scripts/verification/backend.sh"
+  fail grep -F -- 'go test' "$TRACE"
+done
+for command in '--wait frontend-tools' 'bun install --frozen-lockfile' 'bun run lint'; do
+  : > "$TRACE"
+  fail env FAIL_MATCH="$command" bash "$fixture/scripts/verification/frontend.sh" --package admin
+  fail grep -F -- 'bun run check' "$TRACE"
+done
+echo 'PASS: hook collects check failures; setup failures block dependent checks; full gates stop early'
 
 : > "$TRACE"
 pass bash "$fixture/scripts/verification/backend.sh" test-shard 2 4
+grep -F -- '--wait db backend-tools' "$TRACE" >/dev/null
 grep -F -- 'python3 /workspace/scripts/verification/backend-test-shard.py 2 4' "$TRACE" >/dev/null
 fail env FAIL_SHARD=1 bash "$fixture/scripts/verification/backend.sh" test-shard 2 4
 echo 'PASS: backend shard arguments and failures reach the verification caller'

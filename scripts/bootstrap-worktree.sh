@@ -38,6 +38,6 @@ fi
 
 cd "$root"
 source scripts/verification/lib.sh
-up backend-tools frontend-tools db
+up backend-tools frontend-tools
 # Installs both frontend packages' dependencies in the tooling container.
 scripts/verification/frontend.sh install

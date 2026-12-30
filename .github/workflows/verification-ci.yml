@@ -14,6 +14,8 @@ on:
       - ".githooks/**"
       - ".github/actions/compose-images/**"
       - ".github/workflows/verification-ci.yml"
+      - "scripts/bootstrap-worktree.sh"
+      - "scripts/tests/bootstrap-worktree/**"
   pull_request:
     branches: [main]
     paths:
@@ -27,9 +29,17 @@ on:
       - ".githooks/**"
       - ".github/actions/compose-images/**"
       - ".github/workflows/verification-ci.yml"
+      - "scripts/bootstrap-worktree.sh"
+      - "scripts/tests/bootstrap-worktree/**"
 
 permissions:
   contents: read
+
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{
+    github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FRONTEND_TOOLS_TARGET: lean
@@ -43,6 +53,8 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/tests/verification/run.sh
+      - run: bash .github/actions/compose-images/test.sh
+      - run: bash scripts/tests/bootstrap-worktree/run.sh
 
   generated:
     name: Generated contracts (${{ matrix.component }})
@@ -55,14 +67,10 @@ jobs:
             service: backend-tools
             cache: go
             lockfile: backend/go.sum
-          - component: frontend
+          - component: clients
             service: frontend-tools
             cache: bun
-            lockfile: frontend/bun.lock
-          - component: admin
-            service: frontend-tools
-            cache: bun
-            lockfile: admin/bun.lock
+            lockfile: "**/bun.lock"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,8 +84,6 @@ jobs:
       - name: Check OpenAPI
         if: matrix.component == 'backend'
         run: scripts/verification/backend.sh codegen
-      - name: Check client
-        if: matrix.component != 'backend'
-        run: >-
-          scripts/verification/frontend.sh
-          --package ${{ matrix.component }} codegen
+      - name: Check both clients
+        if: matrix.component == 'clients'
+        run: scripts/verification/frontend.sh codegen

@@ -36,7 +36,7 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 	if len(comparisons) == 0 {
 		return record, "", nil
 	}
-	records, err := s.sources.ListForSet(ctx, record.ExpansionSetID)
+	records, err := s.sources.ListForComparison(ctx, record.ExpansionSetID)
 	if err != nil {
 		return record, "", err
 	}
@@ -146,6 +146,7 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 		return record, "comparison-image-unavailable", nil
 	}
 	unavailable := false
+	vectorsByVersion := make(map[string][]entity.CardEmbedding)
 	for _, card := range comparisons {
 		existing, found := byCard[card.ID]
 		if !found {
@@ -156,12 +157,17 @@ func (s *cardIngestionService) checkDuplicates(ctx context.Context, req dto.Card
 			existing.Name = card.Name
 		}
 		candidate := entity.CardDuplicateCandidate{CardID: &card.ID, SourceRecordID: &existing.ID, Source: existing.Source, UpstreamID: existing.UpstreamID, Number: existing.Number, Name: existing.Name, ImageURL: existing.ImageURL, ReferenceURL: existing.ReferenceURL, ImageVersion: record.ValidatedImageVersion, ComparedImageVersion: existing.ValidatedImageVersion}
-		vectors, err := s.embeddings.FindAll(ctx, crud.Specification[entity.CardEmbedding]{Model: entity.CardEmbedding{ImageVersion: record.ValidatedImageVersion, Source: "catalog"}})
-		if err != nil {
-			return record, "", err
+		// Local evidence can change the incoming version during this loop.
+		vectors, loaded := vectorsByVersion[record.ValidatedImageVersion]
+		if !loaded {
+			vectors, err = s.embeddings.FindAll(ctx, crud.Specification[entity.CardEmbedding]{Model: entity.CardEmbedding{ImageVersion: record.ValidatedImageVersion, Source: "catalog"}})
+			if err != nil {
+				return record, "", err
+			}
+			vectorsByVersion[record.ValidatedImageVersion] = vectors
 		}
 		otherVectors := []entity.CardEmbedding(nil)
-		if existing.ValidatedImageVersion != "" && (existing.ImageState == "validated" || existing.ImageState == "hosted") {
+		if len(vectors) > 0 && existing.ValidatedImageVersion != "" && (existing.ImageState == "validated" || existing.ImageState == "hosted") {
 			otherVectors, err = s.embeddings.FindAll(ctx, crud.Specification[entity.CardEmbedding]{Model: entity.CardEmbedding{ImageVersion: existing.ValidatedImageVersion, Source: "catalog"}})
 			if err != nil {
 				return record, "", err
