@@ -66,14 +66,10 @@ jobs:
             service: backend-tools
             cache: go
             lockfile: backend/go.sum
-          - component: frontend
+          - component: clients
             service: frontend-tools
             cache: bun
-            lockfile: frontend/bun.lock
-          - component: admin
-            service: frontend-tools
-            cache: bun
-            lockfile: admin/bun.lock
+            lockfile: "**/bun.lock"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,8 +83,6 @@ jobs:
       - name: Check OpenAPI
         if: matrix.component == 'backend'
         run: scripts/verification/backend.sh codegen
-      - name: Check client
-        if: matrix.component != 'backend'
-        run: >-
-          scripts/verification/frontend.sh
-          --package ${{ matrix.component }} codegen
+      - name: Check both clients
+        if: matrix.component == 'clients'
+        run: scripts/verification/frontend.sh codegen
