@@ -159,6 +159,9 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(group).toHaveCount(1)
     await expect(group).toHaveAttribute("open", "")
     await expect(group).toContainText("No Rounds yet")
+    await expect(
+      page.locator("[data-sonner-toast]").filter({ hasText: "Saved." })
+    ).toBeVisible()
 
     await group.getByRole("button", { name: "Add Round", exact: true }).click()
     await page

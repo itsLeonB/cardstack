@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { VirtualGrid } from "@/components/catalog/virtual-grid"
 import { useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
+import { toast } from "sonner"
 import { EventForm } from "@/components/matches/event-form"
 import { ResultBadge, RoundForm } from "@/components/matches/round-form"
 import { Button } from "@/components/ui/button"
@@ -28,7 +29,6 @@ export function EventWorkspace({
     {}
   )
   const [keyboardFocus, setKeyboardFocus] = useState(false)
-  const [notice, setNotice] = useState("")
   const version = useDeckSessionVersion()
   const client = useQueryClient()
   const query = useInfiniteEvents()
@@ -41,7 +41,8 @@ export function EventWorkspace({
   }
 
   function saved(warning: string) {
-    setNotice(warning || "Saved.")
+    if (warning) toast.warning(warning, { duration: Infinity })
+    else toast.success("Saved.")
     void client.invalidateQueries({ queryKey: ["infinite", "events", version] })
     void client.invalidateQueries({ queryKey: ["event", version] })
     onSelect({})
@@ -68,11 +69,6 @@ export function EventWorkspace({
           editing ? "hidden lg:flex" : "flex"
         )}
       >
-        {notice && (
-          <p role="status" className="text-sm">
-            {notice}
-          </p>
-        )}
         {query.isPending && (
           <div
             aria-busy="true"
@@ -255,7 +251,7 @@ function EventGroup({
         <span className="mt-2 flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm">
           <time dateTime={event.date}>{event.date}</time>
           <span className="min-w-0 [overflow-wrap:anywhere] break-words">
-            Recorded Deck: {event.deck.displayName}
+            Played with {event.deck.displayName}
           </span>
         </span>
       </summary>
@@ -294,7 +290,7 @@ function EventGroup({
         )}
         <Button
           variant="outline"
-          className="self-start"
+          className="self-end"
           onClick={() => onSelect({ eventId: event.id })}
         >
           Add Round

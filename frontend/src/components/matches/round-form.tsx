@@ -116,7 +116,7 @@ export function RoundForm({
         <p>
           Event date: <time dateTime={event.date}>{event.date}</time>
         </p>
-        <p className="break-words">Recorded Deck: {event.deck.displayName}</p>
+        <p className="break-words">Played with {event.deck.displayName}</p>
         <p className="break-words">
           Key Pokémon: {event.deck.keyPokemon?.join(" / ") || "Unknown"}
         </p>
