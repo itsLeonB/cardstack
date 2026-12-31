@@ -40,13 +40,18 @@ export function DeckActions({ deck }: { deck: DeckSummary }) {
     onSuccess: async () => {
       if (version !== clerkAuth.currentSessionVersion()) return
       setOpen(false)
+      client.removeQueries({
+        queryKey: ["decks", version, "choices"],
+        type: "inactive",
+      })
       await client.invalidateQueries({ queryKey: ["decks", version] })
     },
   })
   return (
-    <div className="relative z-10 flex flex-col items-start gap-2">
+    <div className="flex flex-col items-start gap-2">
       <div className="flex flex-wrap gap-2">
         <Button
+          className="relative z-10"
           variant="outline"
           size="sm"
           disabled={mutation.isPending}
@@ -69,6 +74,7 @@ export function DeckActions({ deck }: { deck: DeckSummary }) {
           <AlertDialogTrigger
             render={
               <Button
+                className="relative z-10"
                 variant="outline"
                 size="sm"
                 disabled={mutation.isPending}
