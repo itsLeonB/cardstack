@@ -132,6 +132,9 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       deckId: deck.id,
     })
     expect(created.status).toBe(201)
+    const eventId = z
+      .object({ data: z.object({ id: z.string() }) })
+      .parse(created.body).data.id
 
     await page.goto("/matches")
     await page.getByRole("link", { name: "New Event", exact: true }).click()
@@ -301,6 +304,15 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(unused).toHaveCount(0)
     await page.reload()
     await expect(unused).toHaveCount(0)
+    expect(
+      (
+        await eventApi(
+          page,
+          `/events/${eventId}?roundCount=1&playedGameCount=1`,
+          "DELETE"
+        )
+      ).status
+    ).toBe(204)
   })
 
   test("defaults a new Event to the player's local date", async ({ page }) => {
