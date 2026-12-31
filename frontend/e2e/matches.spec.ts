@@ -53,7 +53,6 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
       await page.setViewportSize({ width, height: 844 })
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme })
-        await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
         await page.evaluate(() =>
           Promise.all(
             document

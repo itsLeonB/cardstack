@@ -434,7 +434,6 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                   value={deckId || null}
                   onValueChange={(value) => {
                     field.handleChange(value ?? "")
-                    setSaved(false)
                   }}
                 >
                   <SelectTrigger
@@ -637,7 +636,10 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                     ? undefined
                     : "opponent-pokemon-error"
                 }
-                onBlur={field.handleBlur}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget))
+                    field.handleBlur()
+                }}
               >
                 <div className="flex min-w-0 flex-col gap-3">
                   <div>
@@ -664,7 +666,6 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                             field.handleChange(
                               opponentPokemon.filter((item) => item !== name)
                             )
-                            setSaved(false)
                           }}
                         >
                           <span className="break-words whitespace-normal">
@@ -682,7 +683,15 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                 <details
                   onToggle={(event) => setSearchOpen(event.currentTarget.open)}
                 >
-                  <summary className="cursor-pointer py-2 text-sm font-medium underline underline-offset-4">
+                  <summary
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      field.state.meta.isValid
+                        ? undefined
+                        : "opponent-pokemon-error"
+                    }
+                    className="cursor-pointer rounded-sm border border-transparent px-2 py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring aria-invalid:border-destructive"
+                  >
                     Choose opponent Key Pokémon
                   </summary>
                   {searchOpen && (
@@ -698,7 +707,6 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                               )
                             : [...opponentPokemon, card.name]
                         )
-                        setSaved(false)
                       }}
                     />
                   )}
@@ -729,7 +737,6 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                   value={firstPlayer}
                   onValueChange={(value) => {
                     field.handleChange(value ?? "unknown")
-                    setSaved(false)
                   }}
                 >
                   <SelectTrigger

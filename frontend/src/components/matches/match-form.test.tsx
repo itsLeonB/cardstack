@@ -21,6 +21,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { createPlayedMatch } from "@/generated/endpoints/matches/matches"
 import type { PlayedMatchSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { stubGridLayout } from "@/test-grid-layout"
 import { playedMatchKeys, usePlayedMatch } from "@/lib/played-matches"
 import { MatchForm } from "./match-form"
 
@@ -58,6 +59,84 @@ afterEach(() => {
   sessionStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it("validates opponent Key Pokémon only after leaving the picker and clears its error on correction", async () => {
+  stubGridLayout()
+  const match = createdMatch({
+    creationKey: "picker-fixture",
+    deckId: "deck-1",
+    opponentKeyPokemon: Array.from({ length: 100 }, (_, i) => `Pokémon ${i}`),
+  })
+  const card = {
+    id: "extra-card",
+    name: "Extra Pokémon",
+    category: "Pokémon",
+    localId: "001",
+    illustrator: "",
+    imageUrl: "",
+    tags: [],
+    rarity: { id: "rare", code: "RR", name: "Double Rare" },
+    expansionSet: { id: "set", code: "SET", name: "Set", imageUrl: "" },
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) =>
+      Response.json({
+        data: String(url).includes("/decks/key-pokemon") ? [card] : [],
+        meta: {
+          total: String(url).includes("/decks/key-pokemon") ? 1 : 0,
+          page: 1,
+          limit: 60,
+        },
+      })
+    )
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const root = createRootRoute({ component: Outlet })
+  const editor = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: () => <MatchForm match={match} />,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([editor]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  await router.load()
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  const picker = await screen.findByText("Choose opponent Key Pokémon")
+  await user.click(picker)
+  await user.click(
+    await screen.findByRole("searchbox", {
+      name: "Search opponent Key Pokémon",
+    })
+  )
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Select Extra Pokémon",
+    })
+  )
+  expect(screen.queryByRole("alert")).toBeNull()
+  await user.click(screen.getByLabelText("Notes (optional)"))
+  await waitFor(() => expect(picker.getAttribute("aria-invalid")).toBe("true"))
+  expect(
+    screen.getByRole("group", {
+      name: "Opponent Key Pokémon",
+      description: /100/,
+    })
+  ).not.toBeNull()
+  await user.click(screen.getByRole("button", { name: "Remove Extra Pokémon" }))
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  expect(picker.getAttribute("aria-invalid")).toBe("false")
+  client.clear()
 })
 
 it.each(["save", "finish", "failed finish", "delayed read during finish"])(
@@ -468,12 +547,12 @@ it.each([
         await waitFor(() =>
           expect(notes.getAttribute("aria-invalid")).toBe("true")
         )
-        expect(notes.getAttribute("aria-describedby")).toBe("match-notes-error")
         expect(
-          screen.getByText(
-            "Too big: expected string to have <=10000 characters"
-          )
-        ).not.toBeNull()
+          screen.getByRole("textbox", {
+            name: "Notes (optional)",
+            description: /10000/,
+          })
+        ).toBe(notes)
         expect(requests).toHaveLength(2)
         expect(sessionStorage.length).toBe(0)
         expect(notes.closest("fieldset")?.disabled).toBe(false)
