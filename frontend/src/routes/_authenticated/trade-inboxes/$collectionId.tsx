@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react"
-import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { useForm, useStore } from "@tanstack/react-form"
 import { Field, FieldError, FieldGroup } from "@/components/ui/field"
 import { MoveCollectionEntriesBody } from "@/generated/endpoints/inventory/inventory.zod"
 import {
+  blurValidationLogic,
+  focusFirstInvalidField,
   revalidateBlurredField,
   submitValidatedForm,
 } from "@/lib/form-validation"
@@ -119,16 +121,9 @@ function TradeInboxPage() {
   const { shape: fields } = MoveCollectionEntriesBody
   const form = useForm({
     defaultValues: { destinationId: "" },
-    validationLogic: revalidateLogic({
-      mode: "blur",
-      modeAfterSubmission: "change",
-    }),
+    validationLogic: blurValidationLogic,
     listeners: { onChange: () => setFileError(null) },
-    onSubmitInvalid: () => {
-      formElement.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus()
-    },
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
     onSubmit: async ({ value }) => {
       if (!filing) await fileCard(value.destinationId)
     },
@@ -289,7 +284,10 @@ function TradeInboxPage() {
                 listeners={{ onChange: revalidateBlurredField }}
               >
                 {(field) => (
-                  <Field data-invalid={!field.state.meta.isValid}>
+                  <Field
+                    data-invalid={!field.state.meta.isValid}
+                    data-disabled={filing}
+                  >
                     <Select
                       value={
                         field.state.value === "" ? null : field.state.value

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { useForm, useStore } from "@tanstack/react-form"
 import { MoveCollectionEntriesBody } from "@/generated/endpoints/inventory/inventory.zod"
-import { FieldError } from "@/components/ui/field"
+import { Field, FieldError } from "@/components/ui/field"
 import {
+  blurValidationLogic,
   revalidateBlurredField,
   submitValidatedForm,
 } from "@/lib/form-validation"
@@ -124,10 +125,7 @@ export function CollectionMoveBar({
   const { shape: fields } = MoveCollectionEntriesBody
   const form = useForm({
     defaultValues,
-    validationLogic: revalidateLogic({
-      mode: "blur",
-      modeAfterSubmission: "change",
-    }),
+    validationLogic: blurValidationLogic,
     onSubmit: async ({ value }) => {
       if (value.destination && !moving) await confirm(value.destination)
     },
@@ -384,25 +382,32 @@ export function CollectionMoveBar({
                   {error ?? countError}
                 </p>
               )}
-              <FieldError
-                id="move-destination-error"
-                errors={field.state.meta.errors}
-              />
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={moving}>Cancel</AlertDialogCancel>
-                <Button
-                  disabled={moving || !shown}
-                  aria-invalid={!field.state.meta.isValid}
-                  aria-describedby={
-                    !field.state.meta.isValid
-                      ? "move-destination-error"
-                      : undefined
-                  }
-                  onClick={() => void submitValidatedForm(form)}
-                >
-                  {moving ? "Moving…" : "Move"}
-                </Button>
-              </AlertDialogFooter>
+              <Field
+                data-invalid={!field.state.meta.isValid}
+                data-disabled={moving || !shown}
+              >
+                <FieldError
+                  id="move-destination-error"
+                  errors={field.state.meta.errors}
+                />
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={moving}>
+                    Cancel
+                  </AlertDialogCancel>
+                  <Button
+                    disabled={moving || !shown}
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      !field.state.meta.isValid
+                        ? "move-destination-error"
+                        : undefined
+                    }
+                    onClick={() => void submitValidatedForm(form)}
+                  >
+                    {moving ? "Moving…" : "Move"}
+                  </Button>
+                </AlertDialogFooter>
+              </Field>
             </AlertDialogContent>
           </AlertDialog>
         </>

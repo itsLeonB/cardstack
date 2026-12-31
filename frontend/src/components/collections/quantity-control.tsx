@@ -1,12 +1,15 @@
 import { useEffect, useId } from "react"
-import { revalidateLogic, useForm } from "@tanstack/react-form"
+import { useForm } from "@tanstack/react-form"
 import { z } from "zod"
 import {
   BulkUpdateCollectionEntriesBody,
   bulkUpdateCollectionEntriesBodyItemsItemQuantityMax as MAX_QUANTITY,
 } from "@/generated/endpoints/inventory/inventory.zod"
-import { revalidateBlurredField } from "@/lib/form-validation"
-import { FieldError } from "@/components/ui/field"
+import {
+  blurValidationLogic,
+  revalidateBlurredField,
+} from "@/lib/form-validation"
+import { Field, FieldError } from "@/components/ui/field"
 import { RiAddLine, RiSubtractLine } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -35,10 +38,7 @@ export function QuantityControl({
   const errorId = useId()
   const form = useForm({
     defaultValues: { quantity: value.toString() },
-    validationLogic: revalidateLogic({
-      mode: "blur",
-      modeAfterSubmission: "change",
-    }),
+    validationLogic: blurValidationLogic,
   })
   useEffect(() => {
     // Batch rollback must replace a stale typed quantity.
@@ -59,7 +59,7 @@ export function QuantityControl({
           if (parsed.success) onChange(parsed.data)
         }
         return (
-          <div className="flex flex-col gap-1">
+          <Field data-invalid={invalid} className="gap-1">
             <div className="flex items-center gap-1">
               <Button
                 type="button"
@@ -97,14 +97,10 @@ export function QuantityControl({
                 <RiAddLine />
               </Button>
             </div>
-            <FieldError
-              id={errorId}
-              className="text-xs"
-              errors={field.state.meta.errors}
-            >
-              {error}
+            <FieldError id={errorId} errors={field.state.meta.errors}>
+              {field.state.meta.isValid ? error : undefined}
             </FieldError>
-          </div>
+          </Field>
         )
       }}
     </form.Field>

@@ -66,12 +66,13 @@ async function renderInbox(
           status === 200
             ? { data: { id: "inbox", title: "Received cards", binder: null } }
             : { detail: "Could not load this Trade Inbox." }
-      } else if (path.endsWith("/entries"))
+      } else if (path.endsWith("/entries")) {
+        await new Promise((resolve) => setTimeout(resolve, 1))
         body = {
           data: [{ card: catalogCard("pika", "Pikachu", "001"), quantity: 2 }],
           meta: { total: 1, page: 1, limit: 100 },
         }
-      else status = 500
+      } else status = 500
       return new Response(JSON.stringify(body), {
         status,
         headers: { "Content-Type": "application/json" },

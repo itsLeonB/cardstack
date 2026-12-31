@@ -233,7 +233,8 @@ describe("CollectionForm", () => {
     })
   })
 
-  it("pre-fills fields from initialValues (edit mode)", () => {
+  it("pre-fills edit fields and clears an existing capacity on submission", async () => {
+    const onSubmit = vi.fn()
     render(
       <CollectionForm
         initialValues={{
@@ -244,7 +245,7 @@ describe("CollectionForm", () => {
         submitLabel="Save changes"
         pendingLabel="Saving..."
         isPending={false}
-        onSubmit={vi.fn()}
+        onSubmit={onSubmit}
       />
     )
 
@@ -260,5 +261,16 @@ describe("CollectionForm", () => {
     expect(
       (screen.getByLabelText("Max card count") as HTMLInputElement).value
     ).toBe("50")
+    fireEvent.change(screen.getByLabelText("Max card count"), {
+      target: { value: "" },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    })
+    expect(onSubmit).toHaveBeenCalledWith({
+      title: "Vintage binder",
+      description: "Base Set only",
+      maxCardCount: 0,
+    })
   })
 })

@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { revalidateLogic, useForm } from "@tanstack/react-form"
+import { useForm } from "@tanstack/react-form"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -16,6 +16,8 @@ import {
   createCollectionBodyMaxCardCountMax,
 } from "@/generated/endpoints/collections/collections.zod"
 import {
+  blurValidationLogic,
+  focusFirstInvalidField,
   revalidateBlurredField,
   submitValidatedForm,
 } from "@/lib/form-validation"
@@ -58,15 +60,8 @@ export function CollectionForm({
   const formElement = useRef<HTMLFormElement>(null)
   const form = useForm({
     defaultValues: initialValues ?? emptyCollectionFormValues,
-    validationLogic: revalidateLogic({
-      mode: "blur",
-      modeAfterSubmission: "change",
-    }),
-    onSubmitInvalid: () => {
-      formElement.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus()
-    },
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
     onSubmit: ({ value }) => {
       if (isPending) return
       onSubmit(
