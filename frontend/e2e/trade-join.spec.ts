@@ -524,6 +524,7 @@ test.describe("Trade item picker", { tag: SIGNED_IN_TAG }, () => {
   })
 
   test("names the cause when the API refuses an add", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 700 })
     const { posts } = await stubPicker(page, {
       refusal: { status: 409, detail: "trade item already exists" },
     })
@@ -537,11 +538,35 @@ test.describe("Trade item picker", { tag: SIGNED_IN_TAG }, () => {
     await page.getByLabel("Quantity", { exact: true }).fill("0")
     await page.getByRole("button", { name: "Add Card", exact: true }).click()
     await expect(page.getByRole("alert")).toContainText(
-      "Quantity must be at least 1"
+      "Enter a whole quantity from 1 to 2,147,483,647."
     )
     expect(posts).toEqual([])
+    await expect(page.getByLabel("Quantity", { exact: true })).toBeFocused()
+    await expect(page.getByLabel("Quantity", { exact: true })).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+    for (const theme of ["Light", "Dark"]) {
+      await page
+        .getByRole("banner")
+        .getByRole("button", { name: "Theme" })
+        .click()
+      await page.getByRole("menuitemradio", { name: theme }).click()
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("menu")).toBeHidden()
+      const { violations } = await new AxeBuilder({ page })
+        .include('form[aria-label="Offer a Card"]')
+        .analyze()
+      expect(violations).toEqual([])
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+    }
 
     await page.getByLabel("Quantity", { exact: true }).fill("1")
+    await expect(page.getByRole("alert")).toHaveCount(0)
     await page.getByRole("button", { name: "Add Card", exact: true }).click()
     await expect(page.getByRole("alert")).toContainText(
       "trade item already exists"
