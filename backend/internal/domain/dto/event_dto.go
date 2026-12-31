@@ -7,15 +7,18 @@ import (
 )
 
 type EventSummary struct {
-	ID        uuid.UUID       `json:"id"`
-	Name      string          `json:"name"`
-	Date      string          `json:"date" format:"date"`
-	CreatedAt time.Time       `json:"createdAt"`
-	Version   int             `json:"version" minimum:"1"`
-	Deck      PlayedMatchDeck `json:"deck"`
-	Rounds    []RoundSummary  `json:"rounds"`
+	RoundCount      int             `json:"roundCount" minimum:"0" doc:"Total Rounds, including those hidden by filters."`
+	PlayedGameCount int             `json:"playedGameCount" minimum:"0" doc:"Total Played Games, including those hidden by filters."`
+	ID              uuid.UUID       `json:"id"`
+	Name            string          `json:"name"`
+	Date            string          `json:"date" format:"date"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	Version         int             `json:"version" minimum:"1"`
+	Deck            PlayedMatchDeck `json:"deck"`
+	Rounds          []RoundSummary  `json:"rounds"`
 }
 type RoundSummary struct {
+	PlayedGameCount      int               `json:"playedGameCount" minimum:"1"`
 	ID                   uuid.UUID         `json:"id"`
 	Number               int               `json:"number" minimum:"1"`
 	Status               string            `json:"status" enum:"in_progress,finished"`
@@ -33,9 +36,15 @@ type PlayedGameSummary struct {
 	Result      string    `json:"result,omitempty" enum:"win,loss,double_loss"`
 }
 type EventLookup struct{ ProfileID, EventID uuid.UUID }
+
+type RoundLookup struct {
+	EventLookup
+	RoundID uuid.UUID
+}
 type EventListRequest struct {
-	ProfileID   uuid.UUID
-	Page, Limit int
+	ProfileID, DeckID uuid.UUID
+	Status            string
+	Page, Limit       int
 }
 type EventCreateRequest struct {
 	ProfileID, CreationKey, DeckID uuid.UUID

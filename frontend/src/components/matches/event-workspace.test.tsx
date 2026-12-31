@@ -13,6 +13,8 @@ const event: EventSummary = {
   date: "2026-06-01",
   createdAt: "2026-06-01T12:00:00Z",
   version: 1,
+  roundCount: 1,
+  playedGameCount: 1,
   deck: {
     id: "deck-1",
     displayName: "Dragapult ex",
@@ -23,6 +25,7 @@ const event: EventSummary = {
     {
       id: "round-1",
       number: 1,
+      playedGameCount: 1,
       status: "in_progress",
       opponentDisplayName: "",
       opponentNameOverride: "",

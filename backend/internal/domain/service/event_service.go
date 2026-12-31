@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -18,6 +19,8 @@ import (
 )
 
 type EventService interface {
+	Delete(context.Context, dto.EventLookup) error
+	DeleteRound(context.Context, dto.RoundLookup) error
 	CreateRound(context.Context, dto.RoundCreateRequest) (dto.RoundSummary, error)
 	UpdateRound(context.Context, dto.RoundUpdateRequest) (dto.RoundSummary, error)
 	Create(context.Context, dto.EventCreateRequest) (dto.EventSummary, error)
@@ -269,11 +272,60 @@ func (s *eventService) List(ctx context.Context, req dto.EventListRequest) ([]dt
 	var events []entity.Event
 	err := s.decks.WithReadSnapshot(ctx, func(ctx context.Context) error {
 		var err error
-		events, meta.Total, err = s.events.FindPage(ctx, req.ProfileID, page, limit)
+		req.Page, req.Limit = page, limit
+		events, meta.Total, err = s.events.FindPage(ctx, req)
 		return err
 	})
 	if err != nil {
 		return nil, meta, err
 	}
 	return ezutil.MapSlice(events, mapper.ToEventSummary), meta, nil
+}
+
+func (s *eventService) DeleteRound(ctx context.Context, req dto.RoundLookup) error {
+	return s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		event, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
+		if err != nil {
+			return err
+		}
+		if req.RoundID == uuid.Nil {
+			return ungerr.NotFoundError("round not found")
+		}
+		round, err := s.rounds.FindFirst(ctx, crud.Specification[entity.EventRound]{Model: entity.EventRound{BaseEntity: crud.BaseEntity{ID: req.RoundID}, EventID: event.ID}})
+		if err != nil {
+			return err
+		}
+		if round.IsZero() {
+			return ungerr.NotFoundError("round not found")
+		}
+		if err := s.rounds.Delete(ctx, round); err != nil {
+			return err
+		}
+		remaining, err := s.rounds.FindAll(ctx, crud.Specification[entity.EventRound]{Model: entity.EventRound{EventID: event.ID}})
+		if err != nil {
+			return err
+		}
+		// Update in ascending order to leave each unique number free for the next Round.
+		slices.SortFunc(remaining, func(a, b entity.EventRound) int { return cmp.Compare(a.Number, b.Number) })
+		for i, round := range remaining {
+			if round.Number == i+1 {
+				continue
+			}
+			round.Number = i + 1
+			if _, err := s.rounds.Update(ctx, round); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *eventService) Delete(ctx context.Context, req dto.EventLookup) error {
+	return s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		event, err := s.events.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
+		if err != nil {
+			return err
+		}
+		return s.events.Delete(ctx, event)
+	})
 }

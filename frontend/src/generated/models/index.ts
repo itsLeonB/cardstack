@@ -115,6 +115,7 @@ export * from './listCollectionEntriesParams.ts';
 export * from './listCollectionFacetsParams.ts';
 export * from './listDecksParams.ts';
 export * from './listEventsParams.ts';
+export * from './listEventsStatus.ts';
 export * from './listMasterInventoryFacetsParams.ts';
 export * from './listMasterInventoryParams.ts';
 export * from './listPlayedMatchesParams.ts';

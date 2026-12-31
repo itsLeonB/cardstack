@@ -14,6 +14,16 @@ export interface EventSummary {
   deck: PlayedMatchDeck;
   id: string;
   name: string;
+  /**
+     * Total Played Games, including those hidden by filters.
+     * @minimum 0
+     */
+  playedGameCount: number;
+  /**
+     * Total Rounds, including those hidden by filters.
+     * @minimum 0
+     */
+  roundCount: number;
   /** @nullable */
   rounds: RoundSummary[] | null;
   /** @minimum 1 */

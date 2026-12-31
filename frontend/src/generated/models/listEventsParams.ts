@@ -5,8 +5,14 @@
  * A handler that returns a deadline error before the response starts receives a redacted 503 Service Unavailable response. Deadlines are cooperative: late success stays successful, and a disconnect or socket timeout can prevent delivery.
  * OpenAPI spec version: 1.0
  */
+import type { ListEventsStatus } from './listEventsStatus.ts';
 
 export type ListEventsParams = {
+/**
+ * Saved personal Deck identity, including archived Decks.
+ */
+deckId?: string;
+status?: ListEventsStatus;
 /**
  * @minimum 1
  */

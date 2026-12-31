@@ -18,6 +18,8 @@ export interface RoundSummary {
   /** @nullable */
   opponentKeyPokemon: string[] | null;
   opponentNameOverride: string;
+  /** @minimum 1 */
+  playedGameCount: number;
   result?: RoundSummaryResult;
   status: RoundSummaryStatus;
 }

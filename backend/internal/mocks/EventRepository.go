@@ -5,8 +5,10 @@ package mocks
 import (
 	context "context"
 
-	entity "github.com/itsLeonB/cardstack/backend/internal/domain/entity"
+	dto "github.com/itsLeonB/cardstack/backend/internal/domain/dto"
 	crud "github.com/itsLeonB/go-crud"
+
+	entity "github.com/itsLeonB/cardstack/backend/internal/domain/entity"
 
 	gorm "gorm.io/gorm"
 
@@ -238,9 +240,9 @@ func (_c *MockEventRepository_FindFirst_Call) RunAndReturn(run func(context.Cont
 	return _c
 }
 
-// FindPage provides a mock function with given fields: _a0, _a1, _a2, _a3
-func (_m *MockEventRepository) FindPage(_a0 context.Context, _a1 uuid.UUID, _a2 int, _a3 int) ([]entity.Event, int, error) {
-	ret := _m.Called(_a0, _a1, _a2, _a3)
+// FindPage provides a mock function with given fields: _a0, _a1
+func (_m *MockEventRepository) FindPage(_a0 context.Context, _a1 dto.EventListRequest) ([]entity.Event, int, error) {
+	ret := _m.Called(_a0, _a1)
 
 	if len(ret) == 0 {
 		panic("no return value specified for FindPage")
@@ -249,25 +251,25 @@ func (_m *MockEventRepository) FindPage(_a0 context.Context, _a1 uuid.UUID, _a2 
 	var r0 []entity.Event
 	var r1 int
 	var r2 error
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, int, int) ([]entity.Event, int, error)); ok {
-		return rf(_a0, _a1, _a2, _a3)
+	if rf, ok := ret.Get(0).(func(context.Context, dto.EventListRequest) ([]entity.Event, int, error)); ok {
+		return rf(_a0, _a1)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, uuid.UUID, int, int) []entity.Event); ok {
-		r0 = rf(_a0, _a1, _a2, _a3)
+	if rf, ok := ret.Get(0).(func(context.Context, dto.EventListRequest) []entity.Event); ok {
+		r0 = rf(_a0, _a1)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]entity.Event)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, uuid.UUID, int, int) int); ok {
-		r1 = rf(_a0, _a1, _a2, _a3)
+	if rf, ok := ret.Get(1).(func(context.Context, dto.EventListRequest) int); ok {
+		r1 = rf(_a0, _a1)
 	} else {
 		r1 = ret.Get(1).(int)
 	}
 
-	if rf, ok := ret.Get(2).(func(context.Context, uuid.UUID, int, int) error); ok {
-		r2 = rf(_a0, _a1, _a2, _a3)
+	if rf, ok := ret.Get(2).(func(context.Context, dto.EventListRequest) error); ok {
+		r2 = rf(_a0, _a1)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -282,16 +284,14 @@ type MockEventRepository_FindPage_Call struct {
 
 // FindPage is a helper method to define mock.On call
 //   - _a0 context.Context
-//   - _a1 uuid.UUID
-//   - _a2 int
-//   - _a3 int
-func (_e *MockEventRepository_Expecter) FindPage(_a0 interface{}, _a1 interface{}, _a2 interface{}, _a3 interface{}) *MockEventRepository_FindPage_Call {
-	return &MockEventRepository_FindPage_Call{Call: _e.mock.On("FindPage", _a0, _a1, _a2, _a3)}
+//   - _a1 dto.EventListRequest
+func (_e *MockEventRepository_Expecter) FindPage(_a0 interface{}, _a1 interface{}) *MockEventRepository_FindPage_Call {
+	return &MockEventRepository_FindPage_Call{Call: _e.mock.On("FindPage", _a0, _a1)}
 }
 
-func (_c *MockEventRepository_FindPage_Call) Run(run func(_a0 context.Context, _a1 uuid.UUID, _a2 int, _a3 int)) *MockEventRepository_FindPage_Call {
+func (_c *MockEventRepository_FindPage_Call) Run(run func(_a0 context.Context, _a1 dto.EventListRequest)) *MockEventRepository_FindPage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(uuid.UUID), args[2].(int), args[3].(int))
+		run(args[0].(context.Context), args[1].(dto.EventListRequest))
 	})
 	return _c
 }
@@ -301,7 +301,7 @@ func (_c *MockEventRepository_FindPage_Call) Return(_a0 []entity.Event, _a1 int,
 	return _c
 }
 
-func (_c *MockEventRepository_FindPage_Call) RunAndReturn(run func(context.Context, uuid.UUID, int, int) ([]entity.Event, int, error)) *MockEventRepository_FindPage_Call {
+func (_c *MockEventRepository_FindPage_Call) RunAndReturn(run func(context.Context, dto.EventListRequest) ([]entity.Event, int, error)) *MockEventRepository_FindPage_Call {
 	_c.Call.Return(run)
 	return _c
 }

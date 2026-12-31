@@ -19,9 +19,16 @@ export const listEventsQueryLimitMax = 100;
 
 
 export const ListEventsQueryParams = zod.object({
+  "deckId": zod.string().optional().describe('Saved personal Deck identity, including archived Decks.'),
+  "status": zod.enum(['in_progress', 'finished']).optional(),
   "page": zod.int().min(1).default(listEventsQueryPageDefault),
   "limit": zod.int().min(1).max(listEventsQueryLimitMax).default(listEventsQueryLimitDefault)
 })
+
+export const listEventsResponseDataItemPlayedGameCountMin = 0;
+
+export const listEventsResponseDataItemRoundCountMin = 0;
+
 
 
 
@@ -40,6 +47,8 @@ export const ListEventsResponse = zod.object({
 }),
   "id": zod.string(),
   "name": zod.string(),
+  "playedGameCount": zod.int().min(listEventsResponseDataItemPlayedGameCountMin).describe('Total Played Games, including those hidden by filters.'),
+  "roundCount": zod.int().min(listEventsResponseDataItemRoundCountMin).describe('Total Rounds, including those hidden by filters.'),
   "rounds": zod.array(zod.object({
   "game": zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
@@ -53,6 +62,7 @@ export const ListEventsResponse = zod.object({
   "opponentDisplayName": zod.string(),
   "opponentKeyPokemon": zod.array(zod.string()).nullable(),
   "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
 })).nullable(),
@@ -79,6 +89,11 @@ export const CreateEventBody = zod.object({
   "name": zod.string().min(1).max(createEventBodyNameMax)
 })
 
+export const createEventResponseDataPlayedGameCountMin = 0;
+
+export const createEventResponseDataRoundCountMin = 0;
+
+
 
 
 
@@ -96,6 +111,8 @@ export const CreateEventResponse = zod.object({
 }),
   "id": zod.string(),
   "name": zod.string(),
+  "playedGameCount": zod.int().min(createEventResponseDataPlayedGameCountMin).describe('Total Played Games, including those hidden by filters.'),
+  "roundCount": zod.int().min(createEventResponseDataRoundCountMin).describe('Total Rounds, including those hidden by filters.'),
   "rounds": zod.array(zod.object({
   "game": zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
@@ -109,6 +126,7 @@ export const CreateEventResponse = zod.object({
   "opponentDisplayName": zod.string(),
   "opponentKeyPokemon": zod.array(zod.string()).nullable(),
   "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
 })).nullable(),
@@ -117,11 +135,25 @@ export const CreateEventResponse = zod.object({
 })
 
 /**
+ * @summary Delete an owned Event, all its Rounds and Played Games
+ */
+export const DeleteEventParams = zod.object({
+  "eventId": zod.string()
+})
+
+export const DeleteEventResponse = zod.void()
+
+/**
  * @summary Get an owned Event and its Rounds
  */
 export const GetEventParams = zod.object({
   "eventId": zod.string()
 })
+
+export const getEventResponseDataPlayedGameCountMin = 0;
+
+export const getEventResponseDataRoundCountMin = 0;
+
 
 
 
@@ -140,6 +172,8 @@ export const GetEventResponse = zod.object({
 }),
   "id": zod.string(),
   "name": zod.string(),
+  "playedGameCount": zod.int().min(getEventResponseDataPlayedGameCountMin).describe('Total Played Games, including those hidden by filters.'),
+  "roundCount": zod.int().min(getEventResponseDataRoundCountMin).describe('Total Rounds, including those hidden by filters.'),
   "rounds": zod.array(zod.object({
   "game": zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
@@ -153,6 +187,7 @@ export const GetEventResponse = zod.object({
   "opponentDisplayName": zod.string(),
   "opponentKeyPokemon": zod.array(zod.string()).nullable(),
   "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
 })).nullable(),
@@ -180,6 +215,11 @@ export const UpdateEventBody = zod.object({
   "version": zod.int().min(1)
 })
 
+export const updateEventResponseDataPlayedGameCountMin = 0;
+
+export const updateEventResponseDataRoundCountMin = 0;
+
+
 
 
 
@@ -197,6 +237,8 @@ export const UpdateEventResponse = zod.object({
 }),
   "id": zod.string(),
   "name": zod.string(),
+  "playedGameCount": zod.int().min(updateEventResponseDataPlayedGameCountMin).describe('Total Played Games, including those hidden by filters.'),
+  "roundCount": zod.int().min(updateEventResponseDataRoundCountMin).describe('Total Rounds, including those hidden by filters.'),
   "rounds": zod.array(zod.object({
   "game": zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
@@ -210,6 +252,7 @@ export const UpdateEventResponse = zod.object({
   "opponentDisplayName": zod.string(),
   "opponentKeyPokemon": zod.array(zod.string()).nullable(),
   "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
 })).nullable(),
@@ -245,6 +288,7 @@ export const CreateRoundBody = zod.object({
 
 
 
+
 export const CreateRoundResponse = zod.object({
   "data": zod.object({
   "game": zod.object({
@@ -259,10 +303,21 @@ export const CreateRoundResponse = zod.object({
   "opponentDisplayName": zod.string(),
   "opponentKeyPokemon": zod.array(zod.string()).nullable(),
   "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
 })
 })
+
+/**
+ * @summary Delete an owned Round and its Played Game, then renumber later Rounds
+ */
+export const DeleteRoundParams = zod.object({
+  "eventId": zod.string(),
+  "roundId": zod.string()
+})
+
+export const DeleteRoundResponse = zod.void()
 
 /**
  * @summary Replace the opponent and game of a Round
@@ -294,6 +349,7 @@ export const UpdateRoundBody = zod.object({
 
 
 
+
 export const UpdateRoundResponse = zod.object({
   "data": zod.object({
   "game": zod.object({
@@ -308,6 +364,7 @@ export const UpdateRoundResponse = zod.object({
   "opponentDisplayName": zod.string(),
   "opponentKeyPokemon": zod.array(zod.string()).nullable(),
   "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "status": zod.enum(['in_progress', 'finished'])
 })

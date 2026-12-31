@@ -24,6 +24,8 @@ export const Route = createFileRoute("/_authenticated/matches")({
     eventId: z.string().optional().catch(undefined),
     roundId: z.string().optional().catch(undefined),
     editEvent: z.boolean().optional().catch(undefined),
+    deckId: z.uuid().optional().catch(undefined),
+    status: z.enum(["in_progress", "finished"]).optional().catch(undefined),
   }).parse,
 })
 
