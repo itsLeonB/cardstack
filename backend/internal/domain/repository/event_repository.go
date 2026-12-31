@@ -87,9 +87,9 @@ func (r *eventRepository) FindPage(ctx context.Context, req dto.EventListRequest
 	rounds := func(q *gorm.DB) *gorm.DB {
 		switch req.Status {
 		case "in_progress":
-			return q.Where("result = ?", "")
+			return q.Where("round_result = ?", "")
 		case "finished":
-			return q.Where("result <> ?", "")
+			return q.Where("round_result <> ?", "")
 		}
 		return q
 	}
@@ -102,7 +102,9 @@ func (r *eventRepository) FindPage(ctx context.Context, req dto.EventListRequest
 	}
 	events := []entity.Event{}
 	if !pastLastPage(total, req.Page, req.Limit) {
-		if err := query.Select("events.*, (SELECT COUNT(*) FROM event_rounds WHERE event_id = events.id) AS round_count").Order("date DESC, created_at DESC, id DESC").Offset((req.Page-1)*req.Limit).Limit(req.Limit).Preload("Rounds", rounds).Find(&events).Error; err != nil {
+		if err := query.Select(`events.*,
+ (SELECT COUNT(*) FROM event_rounds WHERE event_id = events.id) AS round_count,
+ (SELECT COALESCE(SUM(1 + jsonb_array_length(extra_games)), 0) FROM event_rounds WHERE event_id = events.id) AS played_game_count`).Order("date DESC, created_at DESC, id DESC").Offset((req.Page-1)*req.Limit).Limit(req.Limit).Preload("Rounds", rounds).Find(&events).Error; err != nil {
 			return nil, 0, ungerr.Wrap(err, "listing events")
 		}
 	}

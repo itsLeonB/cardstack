@@ -7,6 +7,13 @@ import { clerkAuth } from "@/lib/clerk-auth"
 import { EventWorkspace } from "./event-workspace"
 import userEvent from "@testing-library/user-event"
 
+const firstGame = {
+  id: "game-1",
+  number: 1,
+  version: 1,
+  firstPlayer: "unknown" as const,
+  notes: "Saved notes",
+}
 const event: EventSummary = {
   id: "event-1",
   name: "League",
@@ -30,12 +37,8 @@ const event: EventSummary = {
       opponentDisplayName: "",
       opponentNameOverride: "",
       opponentKeyPokemon: [],
-      game: {
-        id: "game-1",
-        version: 1,
-        firstPlayer: "unknown",
-        notes: "Saved notes",
-      },
+      game: firstGame,
+      games: [firstGame],
     },
   ],
 }
@@ -64,6 +67,14 @@ it.each(["updated record", "failed read"])(
                   ...round,
                   status: "finished",
                   result: "win",
+                  games: [
+                    {
+                      ...round.game,
+                      notes: "Remote notes",
+                      result: "win",
+                      version: 2,
+                    },
+                  ],
                   game: {
                     ...round.game,
                     notes: "Remote notes",
@@ -106,6 +117,10 @@ it.each(["updated record", "failed read"])(
       screen.getByRole("textbox", { name: "Notes (optional)" })
     ).toHaveProperty("value", "My unsaved draft")
     expect(screen.getByRole("button", { name: "Save Round" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Add Game" })).toHaveProperty(
+      "disabled",
+      true
+    )
     client.clear()
   }
 )
@@ -123,6 +138,9 @@ it("waits for a successful refresh before opening a cached Round for editing", a
             rounds: event.rounds!.map((round) => ({
               ...round,
               game: { ...round.game, notes: "Fresh server notes", version: 2 },
+              games: [
+                { ...round.game, notes: "Fresh server notes", version: 2 },
+              ],
             })),
           },
         })
@@ -172,6 +190,7 @@ it("corrects a finished Round without letting it return to In Progress", async (
       status: "finished",
       result: "win",
       game: { ...round.game, result: "win" },
+      games: [{ ...round.game, result: "win" }],
     })),
   }
   vi.stubGlobal(

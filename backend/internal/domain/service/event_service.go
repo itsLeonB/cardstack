@@ -19,6 +19,8 @@ import (
 )
 
 type EventService interface {
+	DeletePlayedGame(context.Context, dto.DeletePlayedGameRequest) (dto.RoundSummary, error)
+	AddPlayedGame(context.Context, dto.AddPlayedGameRequest) (dto.RoundSummary, error)
 	Delete(context.Context, dto.EventDeleteRequest) error
 	DeleteRound(context.Context, dto.RoundLookup) error
 	CreateRound(context.Context, dto.RoundCreateRequest) (dto.RoundSummary, error)
@@ -62,7 +64,75 @@ func (s *eventService) CreateRound(ctx context.Context, req dto.RoundCreateReque
 		if err != nil {
 			return err
 		}
+		round.PlayedGame = entity.PlayedGame{FirstPlayer: req.FirstPlayer, Notes: req.Notes, Result: req.Result}
 		saved, err = s.saveRound(ctx, round, req.RoundRequest)
+		return err
+	})
+	if err != nil {
+		return dto.RoundSummary{}, err
+	}
+	return mapper.ToRoundSummary(saved), nil
+}
+
+func (s *eventService) AddPlayedGame(ctx context.Context, req dto.AddPlayedGameRequest) (dto.RoundSummary, error) {
+	var saved entity.EventRound
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		round, err := s.events.GetOwnedRound(ctx, req.RoundLookup)
+		if err != nil {
+			return err
+		}
+		if req.CreationKey == uuid.Nil {
+			return apperr.WithCode(ungerr.BadRequestError("creationKey is required"), apperr.CodeMatchInputRejected)
+		}
+		if round.GameCreationKey == req.CreationKey || slices.ContainsFunc(round.ExtraGames, func(g entity.PlayedGame) bool { return g.GameCreationKey == req.CreationKey }) {
+			saved = round
+			return nil
+		}
+		if req.Version != round.Version {
+			return ungerr.ConflictError("this round changed; reload it before saving")
+		}
+		if round.Result == "double_loss" {
+			return apperr.WithCode(ungerr.BadRequestError("correct the Double Loss before adding game 2"), apperr.CodeMatchInputRejected)
+		}
+		if len(round.ExtraGames) > 0 && round.RoundResult != "" {
+			return apperr.WithCode(ungerr.BadRequestError("this round is already decided"), apperr.CodeMatchInputRejected)
+		}
+		if len(round.ExtraGames) == 2 {
+			return apperr.WithCode(ungerr.BadRequestError("a round can have at most three games"), apperr.CodeMatchInputRejected)
+		}
+		round.ExtraGames = append(round.ExtraGames, entity.PlayedGame{GameID: uuid.New(), GameCreationKey: req.CreationKey, FirstPlayer: "unknown"})
+		saved, err = s.writeRound(ctx, round)
+		return err
+	})
+	if err != nil {
+		return dto.RoundSummary{}, err
+	}
+	return mapper.ToRoundSummary(saved), nil
+}
+
+func (s *eventService) DeletePlayedGame(ctx context.Context, req dto.DeletePlayedGameRequest) (dto.RoundSummary, error) {
+	var saved entity.EventRound
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		round, err := s.events.GetOwnedRound(ctx, req.RoundLookup)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(round.ExtraGames, func(g entity.PlayedGame) bool { return g.GameID == req.GameID })
+		if i < 0 && round.GameID != req.GameID {
+			return ungerr.NotFoundError("played game not found")
+		}
+		if round.Version != req.Version {
+			return ungerr.ConflictError("this round changed; reload it before saving")
+		}
+		if len(round.ExtraGames) == 0 {
+			return apperr.WithCode(ungerr.BadRequestError("a round must keep at least one game"), apperr.CodeMatchInputRejected)
+		}
+		if i < 0 {
+			round.PlayedGame = round.ExtraGames[0]
+			i = 0
+		}
+		round.ExtraGames = slices.Delete(round.ExtraGames, i, i+1)
+		saved, err = s.writeRound(ctx, round)
 		return err
 	})
 	if err != nil {
@@ -79,18 +149,33 @@ func (s *eventService) UpdateRound(ctx context.Context, req dto.RoundUpdateReque
 		if err != nil {
 			return err
 		}
+		game := &round.PlayedGame
+		if req.GameID != nil && *req.GameID != round.GameID {
+			i := slices.IndexFunc(round.ExtraGames, func(g entity.PlayedGame) bool { return g.GameID == *req.GameID })
+			if i < 0 {
+				return ungerr.NotFoundError("played game not found")
+			}
+			game = &round.ExtraGames[i]
+		}
 		if round.Version == req.Version+1 &&
 			round.OpponentNameOverride == req.OpponentNameOverride &&
 			slices.Equal(round.OpponentKeyPokemon, req.OpponentKeyPokemon) &&
-			round.FirstPlayer == req.FirstPlayer && round.Notes == req.Notes && round.Result == req.Result {
+			game.FirstPlayer == req.FirstPlayer && game.Notes == req.Notes && game.Result == req.Result {
 			saved = round
 			return nil
 		}
 		if round.Version != req.Version {
 			return ungerr.ConflictError("this round changed; reload it before saving")
 		}
-		if round.Result != "" && req.Result == "" {
-			return apperr.WithCode(ungerr.BadRequestError("a finished round needs a result"), apperr.CodeMatchInputRejected)
+		if game.Result != "" && req.Result == "" {
+			return apperr.WithCode(ungerr.BadRequestError("a finished game needs a result"), apperr.CodeMatchInputRejected)
+		}
+		if len(round.ExtraGames) > 0 && req.Result == "double_loss" {
+			return apperr.WithCode(ungerr.BadRequestError("BO3 games only allow Win or Loss"), apperr.CodeMatchInputRejected)
+		}
+		game.FirstPlayer, game.Notes, game.Result = req.FirstPlayer, req.Notes, req.Result
+		if len(round.ExtraGames) == 2 && round.Result != "" && round.Result == round.ExtraGames[0].Result {
+			return apperr.WithCode(ungerr.BadRequestError("this would decide the round in two games; delete game 3 first"), apperr.CodeMatchInputRejected)
 		}
 		saved, err = s.saveRound(ctx, round, req.RoundRequest)
 		return err
@@ -116,6 +201,23 @@ func normalizeRoundRequest(req dto.RoundRequest) dto.RoundRequest {
 	return req
 }
 
+func roundResult(round entity.EventRound) string {
+	if len(round.ExtraGames) == 0 {
+		return round.Result
+	}
+	second := round.ExtraGames[0].Result
+	if round.Result == "" || second == "" {
+		return ""
+	}
+	if round.Result == second {
+		return round.Result
+	}
+	if len(round.ExtraGames) == 2 {
+		return round.ExtraGames[1].Result
+	}
+	return ""
+}
+
 func (s *eventService) saveRound(ctx context.Context, round entity.EventRound, req dto.RoundRequest) (entity.EventRound, error) {
 	valid := make(map[string]bool, len(req.OpponentKeyPokemon))
 	for _, name := range round.OpponentKeyPokemon {
@@ -135,10 +237,14 @@ func (s *eventService) saveRound(ctx context.Context, round entity.EventRound, r
 	}
 	round.OpponentKeyPokemon = req.OpponentKeyPokemon
 	round.OpponentNameOverride = req.OpponentNameOverride
-	round.FirstPlayer = req.FirstPlayer
-	round.Notes, round.Result = req.Notes, req.Result
+	return s.writeRound(ctx, round)
+}
+
+func (s *eventService) writeRound(ctx context.Context, round entity.EventRound) (entity.EventRound, error) {
+	round.RoundResult = roundResult(round)
 	round.Version++
 	if round.IsZero() {
+		round.ExtraGames = []entity.PlayedGame{}
 		return s.rounds.Insert(ctx, round)
 	}
 	return s.rounds.Update(ctx, round)
@@ -313,7 +419,11 @@ func (s *eventService) Delete(ctx context.Context, req dto.EventDeleteRequest) e
 		if err != nil {
 			return err
 		}
-		if req.RoundCount != len(rounds) || req.PlayedGameCount != len(rounds) {
+		gameCount := len(rounds)
+		for _, round := range rounds {
+			gameCount += len(round.ExtraGames)
+		}
+		if req.RoundCount != len(rounds) || req.PlayedGameCount != gameCount {
 			return ungerr.ConflictError("this event changed; review the counts and confirm deletion again")
 		}
 		return s.events.Delete(ctx, event)

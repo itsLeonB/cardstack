@@ -1,8 +1,20 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { z } from "zod"
 import { KeyPokemonSearch } from "@/components/decks/key-pokemon-search"
 import { SaveActions } from "@/components/matches/event-form"
 import { Badge } from "@/components/ui/badge"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -14,12 +26,26 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { createRound, updateRound } from "@/generated/endpoints/events/events"
 import {
+  addPlayedGame,
+  createRound,
+  deletePlayedGame,
+  updateRound,
+} from "@/generated/endpoints/events/events"
+import {
+  AddPlayedGameBody,
   CreateRoundBody,
   UpdateRoundBody,
 } from "@/generated/endpoints/events/events.zod"
-import type { EventSummary, RoundSummary } from "@/generated/models"
+import type {
+  EventSummary,
+  PlayedGameSummary,
+  RoundSummary,
+} from "@/generated/models"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { errorDetail } from "@/lib/collections"
+import { useDeckSessionVersion } from "@/lib/decks"
+import { readInSession } from "@/lib/session"
 import { matchResults } from "@/lib/played-matches"
 import { useEventSave } from "@/lib/use-event-save"
 import { newSubmissionId } from "@/lib/submission-id"
@@ -46,8 +72,65 @@ export function RoundForm({
   onSaved: (round: RoundSummary, warning: string) => void
   onClose: () => void
 }) {
+  const [record, setRecord] = useState(round)
+  const [selectedId, setSelectedId] = useState(round?.game.id)
+  const [focusGame, setFocusGame] = useState(false)
+  const client = useQueryClient()
+  const sessionVersion = useDeckSessionVersion()
+  const game =
+    record?.games?.find((item) => item.id === selectedId) ?? record?.game
+  return (
+    <RoundEditor
+      key={`${game?.id ?? "new"}:${record?.game.version ?? 1}`}
+      event={event}
+      round={record && { ...record, number: round?.number ?? record.number }}
+      game={game}
+      focusGame={focusGame}
+      onSelectGame={(id) => {
+        setSelectedId(id)
+        setFocusGame(true)
+      }}
+      onRoundChanged={(next, nextSelected, warning) => {
+        setRecord(next)
+        setSelectedId(nextSelected)
+        setFocusGame(true)
+        void client.invalidateQueries({
+          queryKey: ["infinite", "events", sessionVersion],
+        })
+        void client.invalidateQueries({ queryKey: ["event", sessionVersion] })
+        if (warning) toast.warning(warning, { duration: Infinity })
+      }}
+      onSaved={onSaved}
+      onClose={onClose}
+    />
+  )
+}
+
+function RoundEditor({
+  event,
+  round,
+  onSaved,
+  onClose,
+  game,
+  focusGame,
+  onSelectGame,
+  onRoundChanged,
+}: {
+  event: EventSummary
+  round?: RoundSummary
+  game?: PlayedGameSummary
+  focusGame: boolean
+  onSelectGame: (id: string) => void
+  onRoundChanged: (
+    round: RoundSummary,
+    selectedId: string,
+    warning?: string
+  ) => void
+  onSaved: (round: RoundSummary, warning: string) => void
+  onClose: () => void
+}) {
   const save = useEventSave({
-    name: `${event.id}:${round?.id ?? "new-round"}`,
+    name: `${event.id}:${round?.id ?? "new-round"}${game && round?.playedGameCount !== 1 ? `:${game.id}` : ""}`,
     schema: roundSaveSchema,
     request: async (input) =>
       "creationKey" in input
@@ -61,6 +144,10 @@ export function RoundForm({
         onSaved(response.data.data, warning)
     },
   })
+  const selectedGame = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (focusGame) selectedGame.current?.focus()
+  }, [focusGame])
   const initial = save.restored
   const [opponentName, setOpponentName] = useState(
     initial?.opponentNameOverride ?? round?.opponentNameOverride ?? ""
@@ -69,22 +156,82 @@ export function RoundForm({
     initial?.opponentKeyPokemon ?? round?.opponentKeyPokemon ?? []
   )
   const [firstPlayer, setFirstPlayer] = useState(
-    initial?.firstPlayer ?? round?.game.firstPlayer ?? "unknown"
+    initial?.firstPlayer ?? game?.firstPlayer ?? "unknown"
   )
-  const [notes, setNotes] = useState(initial?.notes ?? round?.game.notes ?? "")
+  const [notes, setNotes] = useState(initial?.notes ?? game?.notes ?? "")
   const [result, setResult] = useState<
     "in_progress" | "win" | "loss" | "double_loss"
-  >(initial?.result ?? round?.game.result ?? "in_progress")
+  >(initial?.result ?? game?.result ?? "in_progress")
   const [searchOpen, setSearchOpen] = useState(false)
   const [version] = useState(round?.game.version ?? 1)
-  const finished = round?.status === "finished"
-  const disabled = save.locked || save.busy || save.blocked
+  const finished = Boolean(game?.result)
+  const sessionVersion = useDeckSessionVersion()
+  const [deleting, setDeleting] = useState(false)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const add = useEventSave({
+    name: `${event.id}:${round?.id ?? "new-round"}:add-game`,
+    schema: AddPlayedGameBody,
+    request: (input) => addPlayedGame(event.id, round!.id, input),
+    onSaved: (response, warning) => {
+      if (
+        (response.status === 200 || response.status === 201) &&
+        "data" in response.data
+      ) {
+        const next = response.data.data
+        onRoundChanged(next, next.games?.at(-1)?.id ?? next.game.id, warning)
+      }
+    },
+  })
+  const deletion = useMutation({
+    mutationFn: () =>
+      readInSession(
+        sessionVersion,
+        clerkAuth.currentSessionVersion,
+        async () => {
+          const response = await deletePlayedGame(
+            event.id,
+            round!.id,
+            game!.id,
+            { version }
+          )
+          if (response.status !== 200)
+            throw new Error(
+              errorDetail(response, "Could not delete this Played Game.")
+            )
+          return response.data.data
+        }
+      ),
+  })
+  const disabled =
+    save.locked ||
+    save.busy ||
+    save.blocked ||
+    add.locked ||
+    add.busy ||
+    add.blocked ||
+    deletion.isPending
+  const dirty = Boolean(
+    round &&
+    (opponentName !== round.opponentNameOverride ||
+      JSON.stringify(pokemon) !== JSON.stringify(round.opponentKeyPokemon) ||
+      firstPlayer !== game?.firstPlayer ||
+      notes !== game?.notes ||
+      result !== (game?.result ?? "in_progress"))
+  )
+  const games = round?.games ?? []
+  const wins = games.filter((item) => item.result === "win").length
+  const losses = games.filter((item) => item.result === "loss").length
+  const canAdd =
+    games.length === 1
+      ? game?.result !== "double_loss"
+      : games.length === 2 && wins === 1 && losses === 1
 
   return (
     <form
       className="flex min-w-0 flex-col gap-6"
       onSubmit={(submitEvent) => {
         submitEvent.preventDefault()
+        if (add.locked || add.busy || add.blocked || deletion.isPending) return
         const details = {
           opponentNameOverride: opponentName.trim(),
           opponentKeyPokemon: pokemon,
@@ -94,7 +241,7 @@ export function RoundForm({
         }
         void save.save(
           round
-            ? { ...details, version }
+            ? { ...details, version, gameId: game?.id }
             : { ...details, creationKey: newSubmissionId() }
         )
       }}
@@ -115,6 +262,103 @@ export function RoundForm({
           Key Pokémon: {event.deck.keyPokemon?.join(" / ") || "Unknown"}
         </p>
       </div>
+      {round && game && (
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="text-sm font-medium tabular-nums">
+            {games.length === 1 ? "BO1" : "BO3"} · {wins}–{losses}
+          </p>
+          <ToggleGroup
+            aria-label="Played Game"
+            variant="outline"
+            size="lg"
+            className="flex-wrap"
+            disabled={disabled || dirty}
+            value={[game.id]}
+            onValueChange={(values) => {
+              if (values[0]) onSelectGame(values[0])
+            }}
+          >
+            {games.map((item) => (
+              <ToggleGroupItem
+                key={item.id}
+                ref={item.id === game.id ? selectedGame : undefined}
+                value={item.id}
+                type="button"
+              >
+                Game {item.number} ·{" "}
+                {matchResults.find((choice) => choice.value === item.result)
+                  ?.label ?? "In Progress"}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                add.busy ||
+                add.blocked ||
+                add.conflict ||
+                save.locked ||
+                save.busy ||
+                save.blocked ||
+                deletion.isPending ||
+                dirty ||
+                (!add.locked && !canAdd)
+              }
+              onClick={() =>
+                void add.save({ version, creationKey: newSubmissionId() })
+              }
+            >
+              {add.busy
+                ? "Adding…"
+                : add.locked
+                  ? "Retry Add Game"
+                  : "Add Game"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled || dirty || games.length === 1}
+              onClick={() => setDeleting(true)}
+            >
+              Delete Game {game.number}
+            </Button>
+          </div>
+          {dirty && (
+            <p className="text-sm text-muted-foreground">
+              Save Round before switching, adding or deleting games.
+            </p>
+          )}
+          {games.length === 1 && game.result === "double_loss" && (
+            <p className="text-sm">
+              Correct Game 1’s Double Loss to Win or Loss and save before adding
+              Game 2.
+            </p>
+          )}
+          {games.length === 2 && !canAdd && (
+            <p className="text-sm text-muted-foreground">
+              {round.status === "finished"
+                ? "This Round is decided. No more games can be added."
+                : "Game 3 is available after a 1–1 score."}
+            </p>
+          )}
+          {add.error && (
+            <p role="alert" className="text-sm font-medium">
+              {add.error}
+            </p>
+          )}
+          {add.conflict && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => add.discard(onClose)}
+            >
+              Discard Add Game draft
+            </Button>
+          )}
+        </div>
+      )}
       <FieldSet disabled={disabled}>
         <FieldLegend>Opponent Deck</FieldLegend>
         <FieldDescription>
@@ -181,7 +425,7 @@ export function RoundForm({
         </FieldGroup>
       </FieldSet>
       <FieldSet disabled={disabled}>
-        <FieldLegend>Game 1</FieldLegend>
+        <FieldLegend>Game {game?.number ?? 1}</FieldLegend>
         <FieldGroup>
           <Field>
             <FieldLabel id="round-first-label">Who went first</FieldLabel>
@@ -236,31 +480,101 @@ export function RoundForm({
                 const next = matchResults.find(
                   (item) => item.value === values[0]
                 )?.value
-                // A finished Round can change its result but not lose it.
+                // A finished Played Game can change its result but not lose it.
                 if (next || !finished) setResult(next ?? "in_progress")
               }}
             >
-              {matchResults.map((item) => (
-                <ToggleGroupItem
-                  key={item.value}
-                  value={item.value}
-                  type="button"
-                >
-                  {item.label}
-                </ToggleGroupItem>
-              ))}
+              {matchResults
+                .filter(
+                  (item) => games.length < 2 || item.value !== "double_loss"
+                )
+                .map((item) => (
+                  <ToggleGroupItem
+                    key={item.value}
+                    value={item.value}
+                    type="button"
+                  >
+                    {item.label}
+                  </ToggleGroupItem>
+                ))}
             </ToggleGroup>
             <FieldDescription id="round-result-help">
               {finished
-                ? "Choose another result to correct this Round."
-                : "No selection means In Progress. Select again to clear. Saving a result finishes this Round."}{" "}
-              Double Loss means both players lose.
+                ? "Choose another result to correct this Played Game."
+                : games.length < 2
+                  ? "No selection means In Progress. Select again to clear. Saving a result finishes this Round."
+                  : "No selection means this Played Game is In Progress. Select again to clear."}{" "}
+              {games.length < 2
+                ? "Double Loss means both players lose."
+                : "BO3 accepts Win and Loss only. The Round finishes at two wins with no unfinished game."}
             </FieldDescription>
           </Field>
           <ResultBadge result={result === "in_progress" ? undefined : result} />
         </FieldGroup>
       </FieldSet>
-      <SaveActions save={save} label="Save Round" onClose={onClose} />
+      <SaveActions
+        save={{
+          ...save,
+          blocked:
+            save.blocked ||
+            add.locked ||
+            add.busy ||
+            add.blocked ||
+            deletion.isPending,
+        }}
+        label="Save Round"
+        onClose={onClose}
+      />
+      {round && game && deleting && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !deletion.isPending) setDeleting(false)
+          }}
+        >
+          <AlertDialogContent initialFocus={cancel}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete Game {game.number}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This permanently removes only Game {game.number}, including its
+                notes and result. Remaining games will be renumbered and the
+                Round result will update.
+                {games.length === 2 ? " The Round will return to BO1." : ""} The
+                Event and Decks will stay. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {deletion.isError && <p role="alert">{deletion.error.message}</p>}
+            <AlertDialogFooter>
+              <AlertDialogCancel ref={cancel} disabled={deletion.isPending}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={deletion.isPending}
+                onClick={() =>
+                  deletion.mutate(undefined, {
+                    onSuccess: (next) => {
+                      if (
+                        sessionVersion === clerkAuth.currentSessionVersion()
+                      ) {
+                        const remaining = next.games ?? [next.game]
+                        onRoundChanged(
+                          next,
+                          remaining[
+                            Math.min(game.number - 1, remaining.length - 1)
+                          ].id
+                        )
+                      }
+                    },
+                  })
+                }
+              >
+                {deletion.isPending ? "Deleting…" : "Delete Game"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       <p className="max-w-prose text-sm text-muted-foreground">
         For personal tracking, not tournament rulings. Follow event staff rules
         on phone use during play.

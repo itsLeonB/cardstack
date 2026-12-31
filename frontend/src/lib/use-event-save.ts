@@ -111,7 +111,12 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         try {
           removeAttempt(payload)
           setAttempt(null)
-          setError("The details were rejected. Correct them and save again.")
+          const rejected = z
+            .object({ detail: z.string() })
+            .safeParse(response.data)
+          setError(
+            `${rejected.success ? rejected.data.detail : "The details were rejected."} Correct them and save again.`
+          )
         } catch {
           setError(
             "The details were rejected, but the retry could not be cleared. Restore browser storage and retry before correcting them."

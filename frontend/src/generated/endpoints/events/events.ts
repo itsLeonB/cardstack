@@ -25,9 +25,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddPlayedGameInputBody,
   CreateEventInputBody,
   CreateRoundInputBody,
   DeleteEventParams,
+  DeletePlayedGameParams,
   EnvelopeEventSummary,
   EnvelopeRoundSummary,
   EnvelopeWithMetaListEventSummaryPaginationMeta,
@@ -796,7 +798,7 @@ export const getDeleteRoundUrl = (eventId: string,
 }
 
 /**
- * @summary Delete an owned Round and its Played Game, then renumber later Rounds
+ * @summary Delete an owned Round and its Played Games, then renumber later Rounds
  */
 export const deleteRound = async (eventId: string,
     roundId: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteRoundResponse> => {
@@ -849,7 +851,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteRoundMutationVariables = {eventId: string;roundId: string}
 
     /**
- * @summary Delete an owned Round and its Played Game, then renumber later Rounds
+ * @summary Delete an owned Round and its Played Games, then renumber later Rounds
  */
 export const useDeleteRound = <TError = ErrorModel,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteRound>>, TError,DeleteRoundMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -895,7 +897,7 @@ export const getUpdateRoundUrl = (eventId: string,
 }
 
 /**
- * @summary Replace the opponent and game of a Round
+ * @summary Update the opponent and one Played Game of a Round
  */
 export const updateRound = async (eventId: string,
     roundId: string,
@@ -963,7 +965,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateRoundMutationVariables = {eventId: string;roundId: string;data: UpdateRoundInputBody}
 
     /**
- * @summary Replace the opponent and game of a Round
+ * @summary Update the opponent and one Played Game of a Round
  */
 export const useUpdateRound = <TError = ErrorModel,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,UpdateRoundMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -974,4 +976,228 @@ export const useUpdateRound = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getUpdateRoundMutationOptions(options), queryClient);
+    }
+    export type addPlayedGameResponse201 = {
+  data: EnvelopeRoundSummary
+  status: 201
+}
+
+export type addPlayedGameResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type addPlayedGameResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201 | 503>
+}
+
+export type addPlayedGameResponseSuccess = (addPlayedGameResponse201) & {
+  headers: Headers;
+};
+export type addPlayedGameResponseError = (addPlayedGameResponse503 | addPlayedGameResponseDefault) & {
+  headers: Headers;
+};
+
+export type addPlayedGameResponse = (addPlayedGameResponseSuccess | addPlayedGameResponseError)
+
+export const getAddPlayedGameUrl = (eventId: string,
+    roundId: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}/rounds/${roundId}/games`
+}
+
+/**
+ * @summary Append a blank Played Game to a Round
+ */
+export const addPlayedGame = async (eventId: string,
+    roundId: string,
+    addPlayedGameInputBody: AddPlayedGameInputBody, options?: Parameters<typeof customFetch>[1]): Promise<addPlayedGameResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<addPlayedGameResponse>(getAddPlayedGameUrl(eventId,roundId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(addPlayedGameInputBody)
+  }
+);}
+
+
+
+
+
+export const getAddPlayedGameMutationKey = () => ['addPlayedGame'] as const;
+
+export const getAddPlayedGameMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addPlayedGame>>, TError,AddPlayedGameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addPlayedGame>>, TError,AddPlayedGameMutationVariables, TContext> => {
+
+const mutationKey = getAddPlayedGameMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addPlayedGame>>, AddPlayedGameMutationVariables> = (props) => {
+          const {eventId,roundId,data} = props ?? {};
+
+          return  addPlayedGame(eventId,roundId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddPlayedGameMutationResult = NonNullable<Awaited<ReturnType<typeof addPlayedGame>>>
+    export type AddPlayedGameMutationBody = AddPlayedGameInputBody
+    export type AddPlayedGameMutationError = ErrorModel
+    export type AddPlayedGameMutationVariables = {eventId: string;roundId: string;data: AddPlayedGameInputBody}
+
+    /**
+ * @summary Append a blank Played Game to a Round
+ */
+export const useAddPlayedGame = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addPlayedGame>>, TError,AddPlayedGameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addPlayedGame>>,
+        TError,
+        AddPlayedGameMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddPlayedGameMutationOptions(options), queryClient);
+    }
+    export type deletePlayedGameResponse200 = {
+  data: EnvelopeRoundSummary
+  status: 200
+}
+
+export type deletePlayedGameResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type deletePlayedGameResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200 | 503>
+}
+
+export type deletePlayedGameResponseSuccess = (deletePlayedGameResponse200) & {
+  headers: Headers;
+};
+export type deletePlayedGameResponseError = (deletePlayedGameResponse503 | deletePlayedGameResponseDefault) & {
+  headers: Headers;
+};
+
+export type deletePlayedGameResponse = (deletePlayedGameResponseSuccess | deletePlayedGameResponseError)
+
+export const getDeletePlayedGameUrl = (eventId: string,
+    roundId: string,
+    gameId: string,
+    params: DeletePlayedGameParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}/rounds/${roundId}/games/${gameId}?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}/rounds/${roundId}/games/${gameId}`
+}
+
+/**
+ * @summary Delete a Played Game and renumber later games
+ */
+export const deletePlayedGame = async (eventId: string,
+    roundId: string,
+    gameId: string,
+    params: DeletePlayedGameParams, options?: Parameters<typeof customFetch>[1]): Promise<deletePlayedGameResponse> => {
+
+  return customFetch<deletePlayedGameResponse>(getDeletePlayedGameUrl(eventId,roundId,gameId,params),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeletePlayedGameMutationKey = () => ['deletePlayedGame'] as const;
+
+export const getDeletePlayedGameMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePlayedGame>>, TError,DeletePlayedGameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deletePlayedGame>>, TError,DeletePlayedGameMutationVariables, TContext> => {
+
+const mutationKey = getDeletePlayedGameMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePlayedGame>>, DeletePlayedGameMutationVariables> = (props) => {
+          const {eventId,roundId,gameId,params} = props ?? {};
+
+          return  deletePlayedGame(eventId,roundId,gameId,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeletePlayedGameMutationResult = NonNullable<Awaited<ReturnType<typeof deletePlayedGame>>>
+
+    export type DeletePlayedGameMutationError = ErrorModel
+    export type DeletePlayedGameMutationVariables = {eventId: string;roundId: string;gameId: string;params: DeletePlayedGameParams}
+
+    /**
+ * @summary Delete a Played Game and renumber later games
+ */
+export const useDeletePlayedGame = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePlayedGame>>, TError,DeletePlayedGameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deletePlayedGame>>,
+        TError,
+        DeletePlayedGameMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeletePlayedGameMutationOptions(options), queryClient);
     }

@@ -351,8 +351,16 @@ function EventGroup({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Game 1</span>
-                  <ResultBadge result={round.game.result} />
+                  <span>{round.playedGameCount === 1 ? "BO1" : "BO3"}</span>
+                  {round.games?.map((game) => (
+                    <span
+                      key={game.id}
+                      className="inline-flex items-center gap-2"
+                    >
+                      <span>Game {game.number}</span>
+                      <ResultBadge result={game.result} />
+                    </span>
+                  ))}
                 </div>
               </li>
             ))}

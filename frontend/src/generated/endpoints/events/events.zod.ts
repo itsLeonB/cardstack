@@ -29,6 +29,13 @@ export const listEventsResponseDataItemPlayedGameCountMin = 0;
 
 export const listEventsResponseDataItemRoundCountMin = 0;
 
+export const listEventsResponseDataItemRoundsItemGameNumberMax = 3;
+
+
+export const listEventsResponseDataItemRoundsItemGamesItemNumberMax = 3;
+
+
+export const listEventsResponseDataItemRoundsItemGamesMax = 3;
 
 
 
@@ -54,9 +61,18 @@ export const ListEventsResponse = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),
   "notes": zod.string(),
+  "number": zod.int().min(1).max(listEventsResponseDataItemRoundsItemGameNumberMax),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "version": zod.int().min(1)
 }),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(listEventsResponseDataItemRoundsItemGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(listEventsResponseDataItemRoundsItemGamesMax).nullable(),
   "id": zod.string(),
   "number": zod.int().min(1),
   "opponentDisplayName": zod.string(),
@@ -93,6 +109,13 @@ export const createEventResponseDataPlayedGameCountMin = 0;
 
 export const createEventResponseDataRoundCountMin = 0;
 
+export const createEventResponseDataRoundsItemGameNumberMax = 3;
+
+
+export const createEventResponseDataRoundsItemGamesItemNumberMax = 3;
+
+
+export const createEventResponseDataRoundsItemGamesMax = 3;
 
 
 
@@ -118,9 +141,18 @@ export const CreateEventResponse = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),
   "notes": zod.string(),
+  "number": zod.int().min(1).max(createEventResponseDataRoundsItemGameNumberMax),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "version": zod.int().min(1)
 }),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(createEventResponseDataRoundsItemGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(createEventResponseDataRoundsItemGamesMax).nullable(),
   "id": zod.string(),
   "number": zod.int().min(1),
   "opponentDisplayName": zod.string(),
@@ -165,6 +197,13 @@ export const getEventResponseDataPlayedGameCountMin = 0;
 
 export const getEventResponseDataRoundCountMin = 0;
 
+export const getEventResponseDataRoundsItemGameNumberMax = 3;
+
+
+export const getEventResponseDataRoundsItemGamesItemNumberMax = 3;
+
+
+export const getEventResponseDataRoundsItemGamesMax = 3;
 
 
 
@@ -190,9 +229,18 @@ export const GetEventResponse = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),
   "notes": zod.string(),
+  "number": zod.int().min(1).max(getEventResponseDataRoundsItemGameNumberMax),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "version": zod.int().min(1)
 }),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(getEventResponseDataRoundsItemGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(getEventResponseDataRoundsItemGamesMax).nullable(),
   "id": zod.string(),
   "number": zod.int().min(1),
   "opponentDisplayName": zod.string(),
@@ -230,6 +278,13 @@ export const updateEventResponseDataPlayedGameCountMin = 0;
 
 export const updateEventResponseDataRoundCountMin = 0;
 
+export const updateEventResponseDataRoundsItemGameNumberMax = 3;
+
+
+export const updateEventResponseDataRoundsItemGamesItemNumberMax = 3;
+
+
+export const updateEventResponseDataRoundsItemGamesMax = 3;
 
 
 
@@ -255,9 +310,18 @@ export const UpdateEventResponse = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),
   "notes": zod.string(),
+  "number": zod.int().min(1).max(updateEventResponseDataRoundsItemGameNumberMax),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "version": zod.int().min(1)
 }),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(updateEventResponseDataRoundsItemGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(updateEventResponseDataRoundsItemGamesMax).nullable(),
   "id": zod.string(),
   "number": zod.int().min(1),
   "opponentDisplayName": zod.string(),
@@ -292,9 +356,16 @@ export const CreateRoundBody = zod.object({
   "notes": zod.string().max(createRoundBodyNotesMax).optional(),
   "opponentKeyPokemon": zod.array(zod.string()).max(createRoundBodyOpponentKeyPokemonMax).nullish().describe('Exact printed Pokémon names. Omit for an unknown Deck.'),
   "opponentNameOverride": zod.string().max(createRoundBodyOpponentNameOverrideMax).optional(),
-  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Any result finishes the Round. A finished Round cannot return to in progress.')
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Double Loss is only valid in BO1. BO3 requires two wins and no unfinished games.')
 })
 
+export const createRoundResponseDataGameNumberMax = 3;
+
+
+export const createRoundResponseDataGamesItemNumberMax = 3;
+
+
+export const createRoundResponseDataGamesMax = 3;
 
 
 
@@ -306,9 +377,18 @@ export const CreateRoundResponse = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),
   "notes": zod.string(),
+  "number": zod.int().min(1).max(createRoundResponseDataGameNumberMax),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "version": zod.int().min(1)
 }),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(createRoundResponseDataGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(createRoundResponseDataGamesMax).nullable(),
   "id": zod.string(),
   "number": zod.int().min(1),
   "opponentDisplayName": zod.string(),
@@ -321,7 +401,7 @@ export const CreateRoundResponse = zod.object({
 })
 
 /**
- * @summary Delete an owned Round and its Played Game, then renumber later Rounds
+ * @summary Delete an owned Round and its Played Games, then renumber later Rounds
  */
 export const DeleteRoundParams = zod.object({
   "eventId": zod.string(),
@@ -331,7 +411,7 @@ export const DeleteRoundParams = zod.object({
 export const DeleteRoundResponse = zod.void()
 
 /**
- * @summary Replace the opponent and game of a Round
+ * @summary Update the opponent and one Played Game of a Round
  */
 export const UpdateRoundParams = zod.object({
   "eventId": zod.string(),
@@ -349,13 +429,21 @@ export const updateRoundBodyOpponentNameOverrideMax = 200;
 
 export const UpdateRoundBody = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']).optional(),
+  "gameId": zod.string().optional().describe('Defaults to the first Played Game.'),
   "notes": zod.string().max(updateRoundBodyNotesMax).optional(),
   "opponentKeyPokemon": zod.array(zod.string()).max(updateRoundBodyOpponentKeyPokemonMax).nullish().describe('Exact printed Pokémon names. Omit for an unknown Deck.'),
   "opponentNameOverride": zod.string().max(updateRoundBodyOpponentNameOverrideMax).optional(),
-  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Any result finishes the Round. A finished Round cannot return to in progress.'),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional().describe('Double Loss is only valid in BO1. BO3 requires two wins and no unfinished games.'),
   "version": zod.int().min(1)
 })
 
+export const updateRoundResponseDataGameNumberMax = 3;
+
+
+export const updateRoundResponseDataGamesItemNumberMax = 3;
+
+
+export const updateRoundResponseDataGamesMax = 3;
 
 
 
@@ -367,9 +455,132 @@ export const UpdateRoundResponse = zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),
   "notes": zod.string(),
+  "number": zod.int().min(1).max(updateRoundResponseDataGameNumberMax),
   "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
   "version": zod.int().min(1)
 }),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(updateRoundResponseDataGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(updateRoundResponseDataGamesMax).nullable(),
+  "id": zod.string(),
+  "number": zod.int().min(1),
+  "opponentDisplayName": zod.string(),
+  "opponentKeyPokemon": zod.array(zod.string()).nullable(),
+  "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "status": zod.enum(['in_progress', 'finished'])
+})
+})
+
+/**
+ * @summary Append a blank Played Game to a Round
+ */
+export const AddPlayedGameParams = zod.object({
+  "eventId": zod.string(),
+  "roundId": zod.string()
+})
+
+
+
+
+export const AddPlayedGameBody = zod.object({
+  "creationKey": zod.string(),
+  "version": zod.int().min(1)
+})
+
+export const addPlayedGameResponseDataGameNumberMax = 3;
+
+
+export const addPlayedGameResponseDataGamesItemNumberMax = 3;
+
+
+export const addPlayedGameResponseDataGamesMax = 3;
+
+
+
+
+
+export const AddPlayedGameResponse = zod.object({
+  "data": zod.object({
+  "game": zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(addPlayedGameResponseDataGameNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+}),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(addPlayedGameResponseDataGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(addPlayedGameResponseDataGamesMax).nullable(),
+  "id": zod.string(),
+  "number": zod.int().min(1),
+  "opponentDisplayName": zod.string(),
+  "opponentKeyPokemon": zod.array(zod.string()).nullable(),
+  "opponentNameOverride": zod.string(),
+  "playedGameCount": zod.int().min(1),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "status": zod.enum(['in_progress', 'finished'])
+})
+})
+
+/**
+ * @summary Delete a Played Game and renumber later games
+ */
+export const DeletePlayedGameParams = zod.object({
+  "eventId": zod.string(),
+  "roundId": zod.string(),
+  "gameId": zod.string()
+})
+
+
+
+
+export const DeletePlayedGameQueryParams = zod.object({
+  "version": zod.int().min(1)
+})
+
+export const deletePlayedGameResponseDataGameNumberMax = 3;
+
+
+export const deletePlayedGameResponseDataGamesItemNumberMax = 3;
+
+
+export const deletePlayedGameResponseDataGamesMax = 3;
+
+
+
+
+
+export const DeletePlayedGameResponse = zod.object({
+  "data": zod.object({
+  "game": zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(deletePlayedGameResponseDataGameNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+}),
+  "games": zod.array(zod.object({
+  "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
+  "id": zod.string(),
+  "notes": zod.string(),
+  "number": zod.int().min(1).max(deletePlayedGameResponseDataGamesItemNumberMax),
+  "result": zod.enum(['win', 'loss', 'double_loss']).optional(),
+  "version": zod.int().min(1)
+})).min(1).max(deletePlayedGameResponseDataGamesMax).nullable(),
   "id": zod.string(),
   "number": zod.int().min(1),
   "opponentDisplayName": zod.string(),

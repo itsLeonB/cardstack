@@ -22,6 +22,24 @@
         ],
         "type": "object"
       },
+      "AddPlayedGameInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "creationKey": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "creationKey",
+          "version"
+        ],
+        "type": "object"
+      },
       "AdminCard": {
         "additionalProperties": false,
         "properties": {
@@ -2891,7 +2909,7 @@
             "type": "string"
           },
           "result": {
-            "description": "Any result finishes the Round. A finished Round cannot return to in progress.",
+            "description": "Double Loss is only valid in BO1. BO3 requires two wins and no unfinished games.",
             "enum": [
               "win",
               "loss",
@@ -4449,6 +4467,12 @@
           "notes": {
             "type": "string"
           },
+          "number": {
+            "format": "int64",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
           "result": {
             "enum": [
               "win",
@@ -4464,6 +4488,7 @@
           }
         },
         "required": [
+          "number",
           "id",
           "version",
           "firstPlayer",
@@ -4976,6 +5001,17 @@
           "game": {
             "$ref": "#/components/schemas/PlayedGameSummary"
           },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/PlayedGameSummary"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -5028,6 +5064,7 @@
           "opponentNameOverride",
           "opponentKeyPokemon",
           "opponentDisplayName",
+          "games",
           "game"
         ],
         "type": "object"
@@ -5731,6 +5768,10 @@
             ],
             "type": "string"
           },
+          "gameId": {
+            "description": "Defaults to the first Played Game.",
+            "type": "string"
+          },
           "notes": {
             "maxLength": 10000,
             "type": "string"
@@ -5751,7 +5792,7 @@
             "type": "string"
           },
           "result": {
-            "description": "Any result finishes the Round. A finished Round cannot return to in progress.",
+            "description": "Double Loss is only valid in BO1. BO3 requires two wins and no unfinished games.",
             "enum": [
               "win",
               "loss",
@@ -11173,7 +11214,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Delete an owned Round and its Played Game, then renumber later Rounds",
+        "summary": "Delete an owned Round and its Played Games, then renumber later Rounds",
         "tags": [
           "events"
         ]
@@ -11245,7 +11286,164 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Replace the opponent and game of a Round",
+        "summary": "Update the opponent and one Played Game of a Round",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/events/{eventId}/rounds/{roundId}/games": {
+      "post": {
+        "operationId": "add-played-game",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "roundId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPlayedGameInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeRoundSummary"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Append a blank Played Game to a Round",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/events/{eventId}/rounds/{roundId}/games/{gameId}": {
+      "delete": {
+        "operationId": "delete-played-game",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "roundId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gameId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeRoundSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete a Played Game and renumber later games",
         "tags": [
           "events"
         ]

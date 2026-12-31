@@ -21,6 +21,6 @@ export interface CreateRoundInputBody {
   opponentKeyPokemon?: string[] | null;
   /** @maxLength 200 */
   opponentNameOverride?: string;
-  /** Any result finishes the Round. A finished Round cannot return to in progress. */
+  /** Double Loss is only valid in BO1. BO3 requires two wins and no unfinished games. */
   result?: CreateRoundInputBodyResult;
 }

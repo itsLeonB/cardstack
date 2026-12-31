@@ -74,9 +74,15 @@ it("permits a new payload and key only after a confirmed input rejection", async
   const hook = setup()
   hook.request.mockResolvedValueOnce({
     status: 400,
-    data: { code: "match_input_rejected" },
+    data: {
+      code: "match_input_rejected",
+      detail: "Delete Game 3 before correcting this result.",
+    },
   })
   await act(() => hook.result.current.save(original))
+  expect(hook.result.current.error).toContain(
+    "Delete Game 3 before correcting this result."
+  )
   expect(hook.result.current.locked).toBe(false)
   expect(sessionStorage.getItem(storageKey)).toBeNull()
   hook.request.mockResolvedValueOnce({ status: 201, data: {} })

@@ -7,6 +7,7 @@
  */
 
 export * from './addEntryInputBody.ts';
+export * from './addPlayedGameInputBody.ts';
 export * from './archiveDeckInputBody.ts';
 export * from './binderGridBody.ts';
 export * from './binderHeader.ts';
@@ -54,6 +55,7 @@ export * from './deckBody.ts';
 export * from './deckKeyPokemon.ts';
 export * from './deckSummary.ts';
 export * from './deleteEventParams.ts';
+export * from './deletePlayedGameParams.ts';
 export * from './envelopeBinderLayout.ts';
 export * from './envelopeBinderPage.ts';
 export * from './envelopeBinderPageConfirmationResult.ts';
