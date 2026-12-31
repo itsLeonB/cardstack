@@ -48,7 +48,7 @@ export function DeletePlayDialog({
                 playedGameCount: target.event.playedGameCount,
               })
       )
-      if (response.status === 409) onChanged()
+      if (response.status === 404 || response.status === 409) onChanged()
       if (response.status !== 204)
         throw new Error(errorDetail(response, "Could not delete this record."))
       return response

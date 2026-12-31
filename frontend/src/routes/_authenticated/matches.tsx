@@ -45,8 +45,13 @@ function MatchesWorkspace() {
         description="Record started games as BO1 Rounds, grouped by Event. Each Event keeps its date and saved Deck."
         actions={
           <Link
+            from={Route.fullPath}
             to="/matches"
-            search={{ newEvent: true }}
+            search={({ deckId, status }) => ({
+              deckId,
+              status,
+              newEvent: true,
+            })}
             className={buttonVariants()}
           >
             New Event

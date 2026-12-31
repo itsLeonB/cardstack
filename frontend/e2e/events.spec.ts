@@ -527,6 +527,14 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(page.getByLabel("Notes (optional)")).toHaveValue(
       "Saved game 2"
     )
+    await page.getByRole("link", { name: "New Event", exact: true }).click()
+    await expect(page.getByLabel("Event name", { exact: true })).toBeVisible()
+    const newEventSearch = new URL(page.url()).searchParams
+    expect(newEventSearch.get("deckId")).toBe(deckIds[0])
+    expect(newEventSearch.get("status")).toBe("in_progress")
+    expect(newEventSearch.get("newEvent")).toBe("true")
+    for (const key of ["eventId", "roundId", "editEvent"])
+      expect(newEventSearch.has(key)).toBe(false)
     await page
       .getByRole("button", { name: "Back to Events", exact: true })
       .click()

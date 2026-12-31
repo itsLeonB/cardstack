@@ -257,51 +257,71 @@ it("confirms a pending Deck replacement when Rounds now exist and keeps its payl
   client.clear()
 })
 
-it("invalidates the owner's filtered histories and Event details after deletion only", async () => {
-  const user = userEvent.setup()
-  const version = clerkAuth.currentSessionVersion()
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  const filteredKeys = [
-    ["infinite", "events", version, { deckId: "deck-1" }],
-    ["infinite", "events", version, { status: "finished" }],
-  ]
-  const detailKey = ["event", version, event.id]
-  const otherList = ["infinite", "events", version + 1, { status: "finished" }]
-  const otherDetail = ["event", version + 1, event.id]
-  for (const key of [...filteredKeys, otherList])
-    client.setQueryData(key, { pages: [], pageParams: [] })
-  for (const key of [detailKey, otherDetail])
-    client.setQueryData(key, { status: 200, data: { data: event } })
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof fetch>(async (_url, init) =>
-      init?.method === "DELETE"
-        ? new Response(null, { status: 204 })
-        : Response.json({
-            data: [event],
-            meta: { page: 1, limit: 24, total: 1 },
-          })
+it.each([
+  { status: 204, invalidated: true },
+  { status: 404, invalidated: true },
+  { status: 409, invalidated: true },
+  { status: 503, invalidated: false },
+])(
+  "refreshes only the owner's Event queries after deletion returns $status",
+  async ({ status, invalidated }) => {
+    const user = userEvent.setup()
+    const version = clerkAuth.currentSessionVersion()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const filteredKeys = [
+      ["infinite", "events", version, { deckId: "deck-1" }],
+      ["infinite", "events", version, { status: "finished" }],
+    ]
+    const detailKey = ["event", version, event.id]
+    const otherList = [
+      "infinite",
+      "events",
+      version + 1,
+      { status: "finished" },
+    ]
+    const otherDetail = ["event", version + 1, event.id]
+    for (const key of [...filteredKeys, otherList])
+      client.setQueryData(key, { pages: [], pageParams: [] })
+    for (const key of [detailKey, otherDetail])
+      client.setQueryData(key, { status: 200, data: { data: event } })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_url, init) =>
+        init?.method === "DELETE"
+          ? status === 204
+            ? new Response(null, { status })
+            : Response.json({ detail: "Deletion unavailable" }, { status })
+          : Response.json({
+              data: [event],
+              meta: { page: 1, limit: 24, total: 1 },
+            })
+      )
     )
-  )
-  render(
-    <QueryClientProvider client={client}>
-      <EventWorkspace selection={{}} onSelect={vi.fn()} />
-    </QueryClientProvider>
-  )
-  await user.click(
-    await screen.findByRole("button", { name: "Delete Round 1" })
-  )
-  await user.click(screen.getByRole("button", { name: "Delete Round" }))
-  await vi.waitFor(() => {
-    for (const key of [...filteredKeys, detailKey])
-      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-  })
-  for (const key of [otherList, otherDetail])
-    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
-  client.clear()
-})
+    render(
+      <QueryClientProvider client={client}>
+        <EventWorkspace selection={{}} onSelect={vi.fn()} />
+      </QueryClientProvider>
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Round 1" })
+    )
+    await user.click(screen.getByRole("button", { name: "Delete Round" }))
+    if (status !== 204)
+      expect(await screen.findByRole("alert")).toHaveProperty(
+        "textContent",
+        "Deletion unavailable"
+      )
+    await vi.waitFor(() => {
+      for (const key of [...filteredKeys, detailKey])
+        expect(client.getQueryState(key)?.isInvalidated).toBe(invalidated)
+    })
+    for (const key of [otherList, otherDetail])
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+    client.clear()
+  }
+)
 
 it("lets first-player and result chips select one option or none", async () => {
   const user = userEvent.setup()
