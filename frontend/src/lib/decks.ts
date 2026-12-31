@@ -48,7 +48,7 @@ export function useDecks(page = 1) {
     queryKey: ["decks", version, "list", page],
     queryFn: ({ signal }) =>
       readInSession(version, clerkAuth.currentSessionVersion, () =>
-        listDecks({ page, limit: 24 }, { signal })
+        listDecks({ page, limit: 24, includeArchived: true }, { signal })
       ),
   })
 }

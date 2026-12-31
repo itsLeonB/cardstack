@@ -25,6 +25,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ArchiveDeckInputBody,
   DeckBody,
   EnvelopeDeckSummary,
   EnvelopeWithMetaListCardSummaryPaginationMeta,
@@ -436,7 +437,104 @@ export function useSearchDeckKeyPokemon<TData = Awaited<ReturnType<typeof search
 
 
 
-export type getDeckResponse200 = {
+export type deleteDeckResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteDeckResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type deleteDeckResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204 | 503>
+}
+
+export type deleteDeckResponseSuccess = (deleteDeckResponse204) & {
+  headers: Headers;
+};
+export type deleteDeckResponseError = (deleteDeckResponse503 | deleteDeckResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteDeckResponse = (deleteDeckResponseSuccess | deleteDeckResponseError)
+
+export const getDeleteDeckUrl = (id: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks/${id}`
+}
+
+/**
+ * @summary Permanently delete an owned Deck only when no Event or legacy Match uses it
+ */
+export const deleteDeck = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteDeckResponse> => {
+
+  return customFetch<deleteDeckResponse>(getDeleteDeckUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteDeckMutationKey = () => ['deleteDeck'] as const;
+
+export const getDeleteDeckMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDeck>>, TError,DeleteDeckMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteDeck>>, TError,DeleteDeckMutationVariables, TContext> => {
+
+const mutationKey = getDeleteDeckMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteDeck>>, DeleteDeckMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteDeck(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteDeckMutationResult = NonNullable<Awaited<ReturnType<typeof deleteDeck>>>
+
+    export type DeleteDeckMutationError = ErrorModel
+    export type DeleteDeckMutationVariables = {id: string}
+
+    /**
+ * @summary Permanently delete an owned Deck only when no Event or legacy Match uses it
+ */
+export const useDeleteDeck = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDeck>>, TError,DeleteDeckMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteDeck>>,
+        TError,
+        DeleteDeckMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteDeckMutationOptions(options), queryClient);
+    }
+    export type getDeckResponse200 = {
   data: EnvelopeDeckSummary
   status: 200
 }
@@ -671,4 +769,116 @@ export const useUpdateDeck = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getUpdateDeckMutationOptions(options), queryClient);
+    }
+    export type setDeckArchivedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type setDeckArchivedResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type setDeckArchivedResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204 | 503>
+}
+
+export type setDeckArchivedResponseSuccess = (setDeckArchivedResponse204) & {
+  headers: Headers;
+};
+export type setDeckArchivedResponseError = (setDeckArchivedResponse503 | setDeckArchivedResponseDefault) & {
+  headers: Headers;
+};
+
+export type setDeckArchivedResponse = (setDeckArchivedResponseSuccess | setDeckArchivedResponseError)
+
+export const getSetDeckArchivedUrl = (id: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/decks/${id}/archive`
+}
+
+/**
+ * @summary Archive or restore an owned Deck without changing play history
+ */
+export const setDeckArchived = async (id: string,
+    archiveDeckInputBody: ArchiveDeckInputBody, options?: Parameters<typeof customFetch>[1]): Promise<setDeckArchivedResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<setDeckArchivedResponse>(getSetDeckArchivedUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(archiveDeckInputBody)
+  }
+);}
+
+
+
+
+
+export const getSetDeckArchivedMutationKey = () => ['setDeckArchived'] as const;
+
+export const getSetDeckArchivedMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDeckArchived>>, TError,SetDeckArchivedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setDeckArchived>>, TError,SetDeckArchivedMutationVariables, TContext> => {
+
+const mutationKey = getSetDeckArchivedMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setDeckArchived>>, SetDeckArchivedMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setDeckArchived(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetDeckArchivedMutationResult = NonNullable<Awaited<ReturnType<typeof setDeckArchived>>>
+    export type SetDeckArchivedMutationBody = ArchiveDeckInputBody
+    export type SetDeckArchivedMutationError = ErrorModel
+    export type SetDeckArchivedMutationVariables = {id: string;data: ArchiveDeckInputBody}
+
+    /**
+ * @summary Archive or restore an owned Deck without changing play history
+ */
+export const useSetDeckArchived = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDeckArchived>>, TError,SetDeckArchivedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setDeckArchived>>,
+        TError,
+        SetDeckArchivedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetDeckArchivedMutationOptions(options), queryClient);
     }

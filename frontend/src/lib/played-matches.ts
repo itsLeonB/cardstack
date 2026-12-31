@@ -51,14 +51,14 @@ export function usePlayedMatch(id: string) {
   })
 }
 
-export function useMatchDeckChoices() {
+export function useMatchDeckChoices(includeArchived = false) {
   const version = useDeckSessionVersion()
   return useInfiniteQuery({
-    queryKey: ["decks", version, "choices"],
+    queryKey: ["decks", version, "choices", includeArchived],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
       readInSession(version, clerkAuth.currentSessionVersion, () =>
-        listDecks({ page: pageParam, limit: 100 }, { signal })
+        listDecks({ page: pageParam, limit: 100, includeArchived }, { signal })
       ),
     getNextPageParam: (last) =>
       last.status === 200 &&

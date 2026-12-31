@@ -8,6 +8,7 @@ import (
 type Deck struct {
 	crud.BaseEntity
 	ProfileID    uuid.UUID        `gorm:"type:uuid;not null;index"`
+	Archived     bool             `gorm:"not null;default:false"`
 	NameOverride string           `gorm:"not null;default:''"`
 	KeyPokemon   []DeckKeyPokemon `gorm:"foreignKey:DeckID"`
 }

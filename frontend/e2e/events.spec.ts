@@ -91,6 +91,154 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
   test.describe.configure({ mode: "default" })
   test.use({ timezoneId: "America/Los_Angeles" })
 
+  test("archives and restores Decks without losing Event play", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await signInAsTestUser(page)
+    const catalog = await eventApi(
+      page,
+      "/catalog/cards?search=E2E%20Dragapult%20ex&limit=24"
+    )
+    expect(catalog.status).toBe(200)
+    const card = z
+      .object({ data: z.array(z.object({ id: z.string(), name: z.string() })) })
+      .parse(catalog.body)
+      .data.find((item) => item.name === "E2E Dragapult ex")
+    expect(card).toBeDefined()
+    const deckName = "Lifecycle " + randomUUID()
+    const deckResponse = await eventApi(page, "/decks", "POST", {
+      nameOverride: deckName,
+      keyPokemonCardIds: [card!.id],
+    })
+    expect(deckResponse.status).toBe(201)
+    const deck = z
+      .object({ data: z.object({ id: z.string() }) })
+      .parse(deckResponse.body).data
+    const name = "Archived play " + randomUUID()
+    const created = await eventApi(page, "/events", "POST", {
+      creationKey: randomUUID(),
+      name,
+      date: "2099-02-01",
+      deckId: deck.id,
+    })
+    expect(created.status).toBe(201)
+
+    await page.goto("/decks")
+    const row = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("link", { name: deckName, exact: true }) })
+    await row.getByRole("button", { name: "Archive", exact: true }).click()
+    await expect(row.getByText("Archived", { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(
+      row.getByRole("button", { name: "Restore", exact: true })
+    ).toBeVisible()
+    await row.getByRole("button", { name: "Delete", exact: true }).click()
+    const dialog = page.getByRole("alertdialog")
+    await expect(
+      dialog.getByRole("button", { name: "Cancel", exact: true })
+    ).toBeFocused()
+    await dialog
+      .getByRole("button", { name: "Delete Deck", exact: true })
+      .click()
+    await expect(dialog.getByRole("alert")).toContainText("archive it instead")
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+
+    await page.goto("/matches")
+    await page.getByRole("link", { name: "New Event", exact: true }).click()
+    await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
+    await expect(
+      page.getByRole("option", { name: deckName, exact: true })
+    ).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await page
+      .getByRole("button", { name: "Back to Events", exact: true })
+      .click()
+    const group = eventGroup(page, name)
+    await expect(group).toContainText(deckName)
+    await group.getByRole("button", { name: "Add Round", exact: true }).click()
+    await page
+      .getByLabel("Notes (optional)")
+      .fill("Played with the recorded archived Deck")
+    await page.getByRole("button", { name: "Save Round", exact: true }).click()
+    await page.reload()
+    await group
+      .getByRole("button", { name: "Round 1 · Unknown", exact: true })
+      .click()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Played with the recorded archived Deck"
+    )
+    await page.getByLabel("Notes (optional)").fill("Corrected archived play")
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click()
+    await group
+      .getByRole("button", { name: "Round 1 · Unknown", exact: true })
+      .click()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Corrected archived play"
+    )
+    await page
+      .getByRole("button", { name: "Back to Events", exact: true })
+      .click()
+    await group.getByRole("button", { name: "Edit Event", exact: true }).click()
+    await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
+    await expect(
+      page.getByRole("option", {
+        name: "Keep recorded: " + deckName,
+        exact: true,
+      })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("option", { name: deckName, exact: true })
+    ).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await page
+      .getByRole("button", { name: "Back to Events", exact: true })
+      .click()
+
+    await page.goto("/decks")
+    await row.getByRole("button", { name: "Restore", exact: true }).click()
+    await expect(
+      row.getByRole("button", { name: "Archive", exact: true })
+    ).toBeVisible()
+    await page.goto("/matches")
+    await page.getByRole("link", { name: "New Event", exact: true }).click()
+    await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
+    await expect(
+      page.getByRole("option", { name: deckName, exact: true })
+    ).toBeVisible()
+    await page.keyboard.press("Escape")
+    await page
+      .getByRole("button", { name: "Back to Events", exact: true })
+      .click()
+
+    const unusedName = "Unused " + randomUUID()
+    expect(
+      (
+        await eventApi(page, "/decks", "POST", {
+          nameOverride: unusedName,
+          keyPokemonCardIds: [card!.id],
+        })
+      ).status
+    ).toBe(201)
+    await page.goto("/decks")
+    const unused = page.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: unusedName, exact: true }),
+    })
+    await unused.getByRole("button", { name: "Delete", exact: true }).click()
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+    await expect(unused).toBeVisible()
+    await unused.getByRole("button", { name: "Delete", exact: true }).click()
+    await dialog
+      .getByRole("button", { name: "Delete Deck", exact: true })
+      .click()
+    await expect(unused).toHaveCount(0)
+    await page.reload()
+    await expect(unused).toHaveCount(0)
+  })
+
   test("defaults a new Event to the player's local date", async ({ page }) => {
     await signInAsTestUser(page)
     await page.goto("/matches")

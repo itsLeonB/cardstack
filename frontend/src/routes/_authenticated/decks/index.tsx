@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { RiStackLine } from "@remixicon/react"
+import { DeckActions } from "@/components/decks/deck-actions"
+import { Badge } from "@/components/ui/badge"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -100,6 +102,7 @@ function DecksPage() {
                     {deck.displayName}
                   </Link>
                 </h2>
+                {deck.archived && <Badge variant="secondary">Archived</Badge>}
                 {deck.nameOverride && (
                   <p className="text-sm break-words text-muted-foreground">
                     {(deck.keyPokemon ?? [])
@@ -107,6 +110,7 @@ function DecksPage() {
                       .join(" / ")}
                   </p>
                 )}
+                <DeckActions deck={deck} />
               </li>
             ))}
           </ul>

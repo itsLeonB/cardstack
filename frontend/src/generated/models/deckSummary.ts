@@ -8,6 +8,7 @@
 import type { DeckKeyPokemon } from './deckKeyPokemon.ts';
 
 export interface DeckSummary {
+  archived: boolean;
   displayName: string;
   id: string;
   /** @nullable */

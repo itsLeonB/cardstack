@@ -15,6 +15,8 @@ import (
 )
 
 type DeckService interface {
+	SetArchived(context.Context, dto.DeckArchiveRequest) error
+	Delete(context.Context, dto.DeckLookup) error
 	Create(context.Context, dto.DeckRequest) (dto.DeckSummary, error)
 	Update(context.Context, dto.DeckRequest) (dto.DeckSummary, error)
 	Get(context.Context, dto.DeckLookup) (dto.DeckSummary, error)
@@ -30,6 +32,36 @@ type deckService struct {
 
 func NewDeckService(tx crud.Transactor, repo repository.DeckRepository, images mapper.ImageHost) DeckService {
 	return &deckService{transactor: tx, repo: repo, images: images}
+}
+
+func (s *deckService) SetArchived(ctx context.Context, req dto.DeckArchiveRequest) error {
+	return s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+		deck, err := s.repo.GetOwnedDeck(ctx, req.ProfileID, req.ID, true)
+		if err != nil {
+			return err
+		}
+		deck.Archived = req.Archived
+		_, err = s.repo.Update(ctx, deck)
+		return err
+	})
+}
+
+func (s *deckService) Delete(ctx context.Context, req dto.DeckLookup) error {
+	return s.transactor.WithinTransaction(ctx, func(ctx context.Context) error {
+		// Event and legacy Match writers lock this Deck before recording a reference.
+		deck, err := s.repo.GetOwnedDeck(ctx, req.ProfileID, req.ID, true)
+		if err != nil {
+			return err
+		}
+		used, err := s.repo.HasPlayHistory(ctx, deck.ID)
+		if err != nil {
+			return err
+		}
+		if used {
+			return ungerr.ConflictError("this Deck is used by an Event or legacy Match; archive it instead")
+		}
+		return s.repo.Delete(ctx, deck)
+	})
 }
 
 func (s *deckService) Create(ctx context.Context, req dto.DeckRequest) (dto.DeckSummary, error) {
@@ -123,7 +155,7 @@ func (s *deckService) List(ctx context.Context, req dto.DeckListRequest) ([]dto.
 		return summaries, meta, nil
 	}
 	err := s.repo.WithReadSnapshot(ctx, func(ctx context.Context) error {
-		decks, total, err := s.repo.FindPage(ctx, req.ProfileID, page, limit)
+		decks, total, err := s.repo.FindPage(ctx, req.ProfileID, page, limit, req.IncludeArchived)
 		if err != nil {
 			return err
 		}
