@@ -278,17 +278,18 @@ export function useJoinTradeAction(slug: string) {
 function participationResultHandlers(
   sync: ReturnType<typeof useTradeParticipationSync>,
   slug: string,
-  errorMessage: string
+  errorMessage: string,
+  reportError: (message: string) => void
 ) {
   return {
     onSuccess: (response: acceptTradeResponse | confirmTradeResponse) => {
       if (!sync.current()) return
       if (response.status !== 200)
-        toast.error(response.data.detail ?? errorMessage)
+        reportError(response.data.detail ?? errorMessage)
       void sync.refresh(slug)
     },
     onError: () => {
-      if (sync.current()) toast.error(NETWORK_ERROR)
+      if (sync.current()) reportError(NETWORK_ERROR)
     },
   }
 }
@@ -304,7 +305,8 @@ export function useAcceptTradeAction(trade: TradeView) {
         participationResultHandlers(
           sync,
           trade.slug,
-          "Could not accept the Trade."
+          "Could not accept the Trade.",
+          toast.error
         )
       )
     },
@@ -314,19 +316,20 @@ export function useAcceptTradeAction(trade: TradeView) {
 export function useConfirmTradeAction(slug: string) {
   const sync = useTradeParticipationSync()
   const mutation = useConfirmTrade()
+  const [error, setError] = useState<string | null>(null)
   return {
     pending: mutation.isPending,
-    error:
-      mutation.data?.status && mutation.data.status !== 200
-        ? (mutation.data.data.detail ?? "Could not confirm the handover.")
-        : null,
+    error,
     confirm() {
+      if (mutation.isPending) return
+      setError(null)
       mutation.mutate(
         { slug },
         participationResultHandlers(
           sync,
           slug,
-          "Could not confirm the handover."
+          "Could not confirm the handover.",
+          setError
         )
       )
     },
