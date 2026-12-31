@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import { CollectionForm } from "./collection-form"
 
 afterEach(() => cleanup())
 
-function fillAndSubmit({
+async function fillAndSubmit({
   title,
   description,
   maxCardCount,
@@ -28,11 +35,52 @@ function fillAndSubmit({
       target: { value: maxCardCount },
     })
   }
-  fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  })
 }
 
 describe("CollectionForm", () => {
-  it("submits the trimmed title/description and a parsed maxCardCount", () => {
+  it("validates on blur, checks all fields on submit, and clears corrected errors", async () => {
+    const onSubmit = vi.fn()
+    render(
+      <CollectionForm
+        submitLabel="Save"
+        pendingLabel="Saving..."
+        isPending={false}
+        onSubmit={onSubmit}
+      />
+    )
+    const title = screen.getByLabelText("Title")
+    const capacity = screen.getByLabelText("Max card count")
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.change(capacity, { target: { value: "-1" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.blur(capacity)
+    await waitFor(() =>
+      expect(capacity.getAttribute("aria-invalid")).toBe("true")
+    )
+    expect(
+      document.getElementById(capacity.getAttribute("aria-describedby")!)
+        ?.textContent
+    ).toContain("non-negative whole number")
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(title.getAttribute("aria-invalid")).toBe("true"))
+    expect(document.activeElement).toBe(title)
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.change(title, { target: { value: "  Box  " } })
+    fireEvent.change(capacity, { target: { value: "" } })
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        title: "Box",
+        description: undefined,
+        maxCardCount: 0,
+      })
+    )
+  })
+  it("submits the trimmed title/description and a parsed maxCardCount", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -43,7 +91,7 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({
+    await fillAndSubmit({
       title: "  Vintage binder  ",
       description: "  Base Set only  ",
       maxCardCount: "50",
@@ -56,7 +104,7 @@ describe("CollectionForm", () => {
     })
   })
 
-  it("sends maxCardCount 0 and omits description when left blank", () => {
+  it("sends maxCardCount 0 and omits description when left blank", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -67,7 +115,7 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({ title: "Vintage binder" })
+    await fillAndSubmit({ title: "Vintage binder" })
 
     expect(onSubmit).toHaveBeenCalledWith({
       title: "Vintage binder",
@@ -76,7 +124,7 @@ describe("CollectionForm", () => {
     })
   })
 
-  it("rejects a blank title without calling onSubmit", () => {
+  it("rejects a blank title without calling onSubmit", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -87,13 +135,13 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({ title: "   " })
+    await fillAndSubmit({ title: "   " })
 
     expect(onSubmit).not.toHaveBeenCalled()
     screen.getByText("Title is required.")
   })
 
-  it("accepts an explicit 0 as no limit", () => {
+  it("accepts an explicit 0 as no limit", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -104,14 +152,14 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({ title: "Vintage binder", maxCardCount: "0" })
+    await fillAndSubmit({ title: "Vintage binder", maxCardCount: "0" })
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ maxCardCount: 0 })
     )
   })
 
-  it("rejects a negative or non-integer maxCardCount without calling onSubmit", () => {
+  it("rejects a negative or non-integer maxCardCount without calling onSubmit", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -122,13 +170,13 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({ title: "Vintage binder", maxCardCount: "-1" })
+    await fillAndSubmit({ title: "Vintage binder", maxCardCount: "-1" })
 
     expect(onSubmit).not.toHaveBeenCalled()
     screen.getByText("Max card count must be a non-negative whole number.")
   })
 
-  it("rejects a maxCardCount above the backend's int32 cap", () => {
+  it("rejects a maxCardCount above the backend's int32 cap", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -139,13 +187,13 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({ title: "Vintage binder", maxCardCount: "2147483648" })
+    await fillAndSubmit({ title: "Vintage binder", maxCardCount: "2147483648" })
 
     expect(onSubmit).not.toHaveBeenCalled()
     screen.getByText("Max card count can't exceed 2,147,483,647.")
   })
 
-  it("accepts a maxCardCount at the int32 cap", () => {
+  it("accepts a maxCardCount at the int32 cap", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -156,14 +204,14 @@ describe("CollectionForm", () => {
       />
     )
 
-    fillAndSubmit({ title: "Vintage binder", maxCardCount: "2147483647" })
+    await fillAndSubmit({ title: "Vintage binder", maxCardCount: "2147483647" })
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ maxCardCount: 2147483647 })
     )
   })
 
-  it("hides the max card count on a binder and sends 0", () => {
+  it("hides the max card count on a binder and sends 0", async () => {
     const onSubmit = vi.fn()
     render(
       <CollectionForm
@@ -176,7 +224,7 @@ describe("CollectionForm", () => {
     )
 
     expect(screen.queryByLabelText("Max card count")).toBeNull()
-    fillAndSubmit({ title: "Vintage binder" })
+    await fillAndSubmit({ title: "Vintage binder" })
 
     expect(onSubmit).toHaveBeenCalledWith({
       title: "Vintage binder",

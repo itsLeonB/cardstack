@@ -1,4 +1,11 @@
 import { useEffect, useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { MoveCollectionEntriesBody } from "@/generated/endpoints/inventory/inventory.zod"
+import { FieldError } from "@/components/ui/field"
+import {
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   useGetCollection,
@@ -111,7 +118,21 @@ export function CollectionMoveBar({
   // Dialogs return focus here when they close without moving.
   const moveButton = useRef<HTMLButtonElement>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [destination, setDestination] = useState<CollectionSummary | null>(null)
+  // SAFETY: the field starts empty and only accepts a listed Collection.
+  const defaultValues = { destination: null as CollectionSummary | null }
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: fields } = MoveCollectionEntriesBody
+  const form = useForm({
+    defaultValues,
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    onSubmit: async ({ value }) => {
+      if (value.destination && !moving) await confirm(value.destination)
+    },
+  })
+  const destination = useStore(form.store, (state) => state.values.destination)
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Shown in the bar when edits could not be saved before opening the sheet.
@@ -133,7 +154,7 @@ export function CollectionMoveBar({
   useEffect(() => {
     if (picked.matching && !filterMode) {
       setSheetOpen(false)
-      setDestination(null)
+      form.reset()
       setError(null)
     }
   }, [filterMode, picked.matching])
@@ -183,7 +204,7 @@ export function CollectionMoveBar({
   }
 
   function closeConfirm() {
-    setDestination(null)
+    form.reset()
     setError(null)
   }
 
@@ -193,12 +214,14 @@ export function CollectionMoveBar({
     try {
       const response = await move.mutateAsync({
         id: collectionId,
-        data: picked.matching
-          ? {
-              destinationId: target.id,
-              filter: cardFilter(picked.matching.filter),
-            }
-          : { destinationId: target.id, cardIds: picked.cardIds },
+        data: MoveCollectionEntriesBody.parse(
+          picked.matching
+            ? {
+                destinationId: target.id,
+                filter: cardFilter(picked.matching.filter),
+              }
+            : { destinationId: target.id, cardIds: picked.cardIds }
+        ),
       })
       if (response.status === 200) {
         const { cards, copies: moved } = response.data.data
@@ -234,132 +257,156 @@ export function CollectionMoveBar({
   }
 
   return (
-    <>
-      <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 border-t bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
-        <p role="status" className="text-sm font-medium">
-          {matching
-            ? `All ${matching.total} matching this filter selected`
-            : `${cardIds.length} selected`}
-        </p>
-        {notice && (
-          <p role="alert" className="w-full text-sm text-destructive">
-            {notice}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <Button
-            ref={moveButton}
-            disabled={!matching && cardIds.length === 0}
-            onClick={() => void openSheet()}
-          >
-            Move to…
-          </Button>
-          {matching && (
-            <Button variant="outline" onClick={onClearMatching}>
-              Clear selection
-            </Button>
-          )}
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-        </div>
-      </div>
-
-      <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
-        <DialogContent
-          finalFocus={moveButton}
-          className="top-auto right-0 bottom-0 left-0 max-w-none translate-x-0 translate-y-0 rounded-b-none"
-        >
-          <DialogHeader>
-            <DialogTitle>Move to…</DialogTitle>
-            <DialogDescription>
-              Choose the Collection for the selected cards.
-            </DialogDescription>
-          </DialogHeader>
-          {listLoading && (
-            <p role="status" className="text-sm">
-              Loading your Collections…
+    <form.Field
+      name="destination"
+      validators={{
+        onDynamic: ({ value }) => {
+          if (!fields.destinationId.min(1).safeParse(value?.id).success)
+            return { message: "Choose a destination Collection." }
+          const reason = value ? refusal(value, collectionId) : undefined
+          return reason ? { message: reason } : undefined
+        },
+      }}
+      listeners={{ onChange: revalidateBlurredField }}
+    >
+      {(field) => (
+        <>
+          <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 border-t bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
+            <p role="status" className="text-sm font-medium">
+              {matching
+                ? `All ${matching.total} matching this filter selected`
+                : `${cardIds.length} selected`}
             </p>
-          )}
-          {listFailed && (
-            <p role="alert" className="text-sm text-destructive">
-              Could not load your Collections.
-            </p>
-          )}
-          <div className="flex flex-col gap-2">
-            {collections.map((collection) => {
-              const reason = refusal(collection, collectionId)
-              return (
-                <Button
-                  key={collection.id}
-                  variant="outline"
-                  className="h-auto flex-col items-start gap-1 py-2"
-                  // aria-disabled, not disabled: a keyboard user can still focus it and hear the reason.
-                  aria-disabled={Boolean(reason)}
-                  aria-describedby={
-                    reason ? `move-refusal-${collection.id}` : undefined
-                  }
-                  onClick={() => {
-                    if (reason) return
-                    setSheetOpen(false)
-                    setDestination(collection)
-                  }}
-                >
-                  <span>{collection.title}</span>
-                  {reason && (
-                    <span
-                      id={`move-refusal-${collection.id}`}
-                      className="text-xs font-normal"
-                    >
-                      {reason}
-                    </span>
-                  )}
+            {notice && (
+              <p role="alert" className="w-full text-sm text-destructive">
+                {notice}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button
+                ref={moveButton}
+                disabled={!matching && cardIds.length === 0}
+                onClick={() => void openSheet()}
+              >
+                Move to…
+              </Button>
+              {matching && (
+                <Button variant="outline" onClick={onClearMatching}>
+                  Clear selection
                 </Button>
-              )
-            })}
+              )}
+              <Button variant="outline" onClick={onCancel}>
+                Cancel
+              </Button>
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
 
-      <AlertDialog
-        open={destination !== null}
-        onOpenChange={(open) => {
-          if (!open && !moving) closeConfirm()
-        }}
-      >
-        <AlertDialogContent finalFocus={moveButton}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {shown
-                ? `Move ${count(shown.cards, "card", "cards")} to ${destination?.title ?? ""}?`
-                : `Move matching cards to ${destination?.title ?? ""}?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {shown
-                ? `This moves ${count(shown.cards, "card", "cards")} and ${count(shown.copies, "copy", "copies")} from ${sourceTitle} to ${destination?.title ?? ""}. ${binder ? "The Slots holding them will be emptied. " : ""}There is no undo.`
-                : countError
-                  ? ""
-                  : "Counting the matching cards…"}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {(error ?? countError) && (
-            <p role="alert" className="text-sm text-destructive">
-              {error ?? countError}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={moving}>Cancel</AlertDialogCancel>
-            <Button
-              disabled={moving || !shown}
-              onClick={() => {
-                if (destination) void confirm(destination)
-              }}
+          <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
+            <DialogContent
+              finalFocus={moveButton}
+              className="top-auto right-0 bottom-0 left-0 max-w-none translate-x-0 translate-y-0 rounded-b-none"
             >
-              {moving ? "Moving…" : "Move"}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+              <DialogHeader>
+                <DialogTitle>Move to…</DialogTitle>
+                <DialogDescription>
+                  Choose the Collection for the selected cards.
+                </DialogDescription>
+              </DialogHeader>
+              {listLoading && (
+                <p role="status" className="text-sm">
+                  Loading your Collections…
+                </p>
+              )}
+              {listFailed && (
+                <p role="alert" className="text-sm text-destructive">
+                  Could not load your Collections.
+                </p>
+              )}
+              <div className="flex flex-col gap-2">
+                {collections.map((collection) => {
+                  const reason = refusal(collection, collectionId)
+                  return (
+                    <Button
+                      key={collection.id}
+                      variant="outline"
+                      className="h-auto flex-col items-start gap-1 py-2"
+                      // aria-disabled, not disabled: a keyboard user can still focus it and hear the reason.
+                      aria-disabled={Boolean(reason)}
+                      aria-describedby={
+                        reason ? `move-refusal-${collection.id}` : undefined
+                      }
+                      onClick={() => {
+                        if (reason) return
+                        setSheetOpen(false)
+                        field.handleChange(collection)
+                        field.handleBlur()
+                      }}
+                    >
+                      <span>{collection.title}</span>
+                      {reason && (
+                        <span
+                          id={`move-refusal-${collection.id}`}
+                          className="text-xs font-normal"
+                        >
+                          {reason}
+                        </span>
+                      )}
+                    </Button>
+                  )
+                })}
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <AlertDialog
+            open={destination !== null}
+            onOpenChange={(open) => {
+              if (!open && !moving) closeConfirm()
+            }}
+          >
+            <AlertDialogContent finalFocus={moveButton}>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {shown
+                    ? `Move ${count(shown.cards, "card", "cards")} to ${destination?.title ?? ""}?`
+                    : `Move matching cards to ${destination?.title ?? ""}?`}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {shown
+                    ? `This moves ${count(shown.cards, "card", "cards")} and ${count(shown.copies, "copy", "copies")} from ${sourceTitle} to ${destination?.title ?? ""}. ${binder ? "The Slots holding them will be emptied. " : ""}There is no undo.`
+                    : countError
+                      ? ""
+                      : "Counting the matching cards…"}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {(error ?? countError) && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error ?? countError}
+                </p>
+              )}
+              <FieldError
+                id="move-destination-error"
+                errors={field.state.meta.errors}
+              />
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={moving}>Cancel</AlertDialogCancel>
+                <Button
+                  disabled={moving || !shown}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    !field.state.meta.isValid
+                      ? "move-destination-error"
+                      : undefined
+                  }
+                  onClick={() => void submitValidatedForm(form)}
+                >
+                  {moving ? "Moving…" : "Move"}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      )}
+    </form.Field>
   )
 }

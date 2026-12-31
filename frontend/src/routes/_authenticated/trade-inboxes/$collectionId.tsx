@@ -1,4 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { Field, FieldError, FieldGroup } from "@/components/ui/field"
+import { MoveCollectionEntriesBody } from "@/generated/endpoints/inventory/inventory.zod"
+import {
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 import { useAuth } from "@clerk/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
@@ -18,10 +25,12 @@ import { useInfiniteCollectionEntries } from "@/lib/infinite-inventory"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { SessionChangedError, readInSession } from "@/lib/session"
 import { pageHead } from "@/lib/site"
+import { invalidateMasterInventory } from "@/lib/master-inventory"
 import { Button } from "@/components/ui/button"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -100,36 +109,62 @@ function TradeInboxPage() {
       : []
   const move = useMoveCollectionEntries()
   const [filingCard, setFilingCard] = useState<string | null>(null)
-  const [destinationId, setDestinationId] = useState<string>("")
   const [filing, setFiling] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
   const [completed, setCompleted] = useState(false)
   const navigate = useNavigate()
 
+  const formElement = useRef<HTMLFormElement>(null)
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: fields } = MoveCollectionEntriesBody
+  const form = useForm({
+    defaultValues: { destinationId: "" },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    listeners: { onChange: () => setFileError(null) },
+    onSubmitInvalid: () => {
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus()
+    },
+    onSubmit: async ({ value }) => {
+      if (!filing) await fileCard(value.destinationId)
+    },
+  })
+  const selectedDestinationId = useStore(
+    form.store,
+    (state) => state.values.destinationId
+  )
   useEffect(() => {
-    if (filingCard && !destinationId && collections.length > 0) {
-      setDestinationId(collections[0].id)
+    if (filingCard && !selectedDestinationId && collections.length > 0) {
+      form.setFieldValue("destinationId", collections[0].id)
     }
-  }, [filingCard, destinationId, collections])
+  }, [filingCard, selectedDestinationId, collections, form])
 
-  async function fileCard() {
+  async function fileCard(destinationId: string) {
     if (!filingCard || !destinationId) return
     setFiling(true)
     setFileError(null)
     try {
       const response = await move.mutateAsync({
         id: collectionId,
-        data: { cardIds: [filingCard], destinationId },
+        data: MoveCollectionEntriesBody.parse({
+          cardIds: [filingCard],
+          destinationId,
+        }),
       })
       if (response.status === 200) {
+        invalidateMasterInventory(queryClient)
         invalidateCollectionEntries(queryClient, collectionId)
         invalidateCollectionCounts(queryClient, collectionId)
         invalidateCollectionEntries(queryClient, destinationId)
         invalidateCollectionCounts(queryClient, destinationId)
         setFilingCard(null)
-        setDestinationId("")
+        form.reset()
         const refreshed = await collectionQuery.refetch()
-        if (refreshed.data?.status !== 200) {
+        if (!refreshed.isError && refreshed.data?.status === 404) {
           setCompleted(true)
           return
         }
@@ -197,7 +232,7 @@ function TradeInboxPage() {
                 variant="outline"
                 onClick={() => {
                   setFilingCard(card.id)
-                  setDestinationId(collections[0]?.id ?? "")
+                  form.reset({ destinationId: collections[0]?.id ?? "" })
                   setFileError(null)
                 }}
               >
@@ -234,36 +269,78 @@ function TradeInboxPage() {
               Choose the Collection to file this card into.
             </DialogDescription>
           </DialogHeader>
-          <Select
-            value={destinationId === "" ? null : destinationId}
-            onValueChange={(value) => setDestinationId(value ?? "")}
-            items={collections.map((c) => ({ label: c.title, value: c.id }))}
+          <form
+            ref={formElement}
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!filing) void submitValidatedForm(form)
+            }}
           >
-            <SelectTrigger
-              className="w-full"
-              aria-label="Destination Collection"
-            >
-              <SelectValue placeholder="Choose a Collection" />
-            </SelectTrigger>
-            <SelectContent>
-              {collections.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {fileError && (
-            <p role="alert" className="text-sm text-destructive">
-              {fileError}
-            </p>
-          )}
-          <Button
-            disabled={filing || !destinationId}
-            onClick={() => void fileCard()}
-          >
-            {filing ? "Filing…" : "File"}
-          </Button>
+            <FieldGroup>
+              <form.Field
+                name="destinationId"
+                validators={{
+                  onDynamic: fields.destinationId.min(
+                    1,
+                    "Choose a Collection."
+                  ),
+                }}
+                listeners={{ onChange: revalidateBlurredField }}
+              >
+                {(field) => (
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <Select
+                      value={
+                        field.state.value === "" ? null : field.state.value
+                      }
+                      onValueChange={(value) => field.handleChange(value ?? "")}
+                      disabled={filing}
+                      items={collections.map((c) => ({
+                        label: c.title,
+                        value: c.id,
+                      }))}
+                    >
+                      <SelectTrigger
+                        className="w-full"
+                        aria-label="Destination Collection"
+                        onBlur={field.handleBlur}
+                        aria-invalid={!field.state.meta.isValid}
+                        aria-describedby={
+                          field.state.meta.isValid
+                            ? undefined
+                            : "filing-destination-error"
+                        }
+                      >
+                        <SelectValue placeholder="Choose a Collection" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {collections.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.title}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FieldError
+                      id="filing-destination-error"
+                      errors={field.state.meta.errors}
+                    />
+                  </Field>
+                )}
+              </form.Field>
+              {fileError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {fileError}
+                </p>
+              )}
+              <Button type="submit" disabled={filing}>
+                {filing ? "Filing…" : "File"}
+              </Button>
+            </FieldGroup>
+          </form>
         </DialogContent>
       </Dialog>
     </PageContainer>
