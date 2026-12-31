@@ -801,7 +801,7 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     )
     await expect(
       page.getByRole("region", { name: "Event editor" })
-    ).toContainText("Event date: 2099-01-02")
+    ).toContainText("Event date: January 2, 2099")
     await expect(
       page.getByRole("combobox", { name: "Your Deck", exact: true })
     ).toHaveCount(0)
@@ -907,7 +907,9 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(renamedGroup.locator("summary")).toContainText(
       "Played with " + deckName
     )
-    await expect(renamedGroup.locator("summary")).toContainText("2099-01-03")
+    await expect(renamedGroup.locator("summary")).toContainText(
+      "January 3, 2099"
+    )
 
     await renamedGroup
       .getByRole("button", { name: "Edit Event", exact: true })

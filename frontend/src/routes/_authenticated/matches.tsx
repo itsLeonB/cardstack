@@ -12,6 +12,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ResultBadge } from "@/components/matches/round-form"
 import { errorDetail } from "@/lib/collections"
+import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
 import { usePlayedMatches } from "@/lib/played-matches"
 import { pageHead } from "@/lib/site"
@@ -127,7 +128,9 @@ function LegacyMatchesHistory() {
                 {match.deck.displayName} vs{" "}
                 {match.opponentDisplayName || "Unknown Key Pokémon"}
               </span>
-              <span className="ml-2 text-sm">{match.playedDate}</span>
+              <span className="ml-2 text-sm">
+                {formatReleaseDate(match.playedDate)}
+              </span>
             </Link>
             <ResultBadge
               result={match.status === "finished" ? match.result : undefined}

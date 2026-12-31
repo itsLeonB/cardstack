@@ -4,6 +4,7 @@ import { MatchForm } from "@/components/matches/match-form"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { errorDetail } from "@/lib/collections"
+import { formatReleaseDate } from "@/lib/date"
 import { matchResults, usePlayedMatch } from "@/lib/played-matches"
 import { pageHead } from "@/lib/site"
 
@@ -71,7 +72,9 @@ function MatchPage() {
         <div>
           <dt className="text-sm text-muted-foreground">Played date</dt>
           <dd>
-            <time dateTime={match.playedDate}>{match.playedDate}</time>
+            <time dateTime={match.playedDate}>
+              {formatReleaseDate(match.playedDate)}
+            </time>
           </dd>
         </div>
         {match.eventName && (
