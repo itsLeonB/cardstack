@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import type { z } from "zod"
 import { RiCloseLine } from "@remixicon/react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -7,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
@@ -31,7 +34,15 @@ import type {
   CreatePlayedMatchInputBody,
   PlayedMatchSummary,
 } from "@/generated/models"
-import { CreatePlayedMatchBody } from "@/generated/endpoints/matches/matches.zod"
+import {
+  CreatePlayedMatchBody,
+  UpdatePlayedMatchBody,
+  FinishPlayedMatchBody,
+} from "@/generated/endpoints/matches/matches.zod"
+import {
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { errorDetail } from "@/lib/collections"
 import { useDeckSessionVersion } from "@/lib/decks"
@@ -41,6 +52,16 @@ import {
   useMatchDeckChoices,
 } from "@/lib/played-matches"
 import { readInSession } from "@/lib/session"
+
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: matchFields } = UpdatePlayedMatchBody.omit({ version: true })
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: finishFields } = FinishPlayedMatchBody
+const fields = {
+  ...matchFields,
+  deckId: matchFields.deckId.min(1, "Choose your Deck before saving."),
+  playedDate: matchFields.playedDate.unwrap(),
+}
 
 const firstPlayers: {
   value: PlayedMatchSummary["firstPlayer"]
@@ -87,9 +108,6 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       return { draft: null, failed: true }
     }
   })
-  const [deckId, setDeckId] = useState(
-    match?.deck.id ?? pending.draft?.deckId ?? ""
-  )
   const recordVersion = useRef(match?.version ?? 1)
   const submittedCreation = useRef<string | null>(null)
   const mounted = useRef(true)
@@ -111,30 +129,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
     Boolean(pending.draft)
   )
   const savedBeforeFinish = useRef(false)
-  const [playedDate, setPlayedDate] = useState(() => {
-    if (match) return match.playedDate
-    if (pending.draft?.playedDate) return pending.draft.playedDate
-    const now = new Date()
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
-  })
-  const [eventName, setEventName] = useState(
-    match?.eventName ?? pending.draft?.eventName ?? ""
-  )
-  const [firstPlayer, setFirstPlayer] = useState(
-    match?.firstPlayer ?? pending.draft?.firstPlayer ?? "unknown"
-  )
-  const [notes, setNotes] = useState(match?.notes ?? pending.draft?.notes ?? "")
-  const [opponentName, setOpponentName] = useState(
-    match?.opponentNameOverride ?? pending.draft?.opponentNameOverride ?? ""
-  )
-  const [opponentPokemon, setOpponentPokemon] = useState<string[]>(
-    match?.opponentKeyPokemon ?? pending.draft?.opponentKeyPokemon ?? []
-  )
   const [searchOpen, setSearchOpen] = useState(false)
-  const [result, setResult] = useState<
-    (typeof matchResults)[number]["value"] | null
-  >(null)
-  const [resultError, setResultError] = useState(false)
   const [error, setError] = useState<string | null>(
     pending.failed
       ? "Could not restore safe retry data. Check browser storage and reload before saving."
@@ -146,11 +141,56 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
   const [conflictingMatchId, setConflictingMatchId] = useState<string | null>(
     null
   )
-  const errorRef = useRef<HTMLParagraphElement>(null)
-  const resultRef = useRef<HTMLButtonElement>(null)
+  const errorRef = useRef<HTMLDivElement>(null)
   const version = useDeckSessionVersion()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const finishIntent = useRef(false)
+  const formElement = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: {
+      deckId: match?.deck.id ?? pending.draft?.deckId ?? "",
+      playedDate:
+        match?.playedDate ??
+        pending.draft?.playedDate ??
+        (() => {
+          const now = new Date()
+          return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+        })(),
+      eventName: match?.eventName ?? pending.draft?.eventName ?? "",
+      firstPlayer:
+        match?.firstPlayer ?? pending.draft?.firstPlayer ?? "unknown",
+      notes: match?.notes ?? pending.draft?.notes ?? "",
+      opponentNameOverride:
+        match?.opponentNameOverride ??
+        pending.draft?.opponentNameOverride ??
+        "",
+      opponentKeyPokemon:
+        match?.opponentKeyPokemon ?? pending.draft?.opponentKeyPokemon ?? [],
+      // SAFETY: Start without a result; the generated enum validates selections.
+      result: null as z.infer<typeof FinishPlayedMatchBody>["result"] | null,
+    },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    listeners: { onChange: () => setSaved(false) },
+    onSubmitInvalid: () =>
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus(),
+    onSubmit: () => saveMatch(),
+  })
+  const {
+    deckId,
+    playedDate,
+    eventName,
+    firstPlayer,
+    notes,
+    opponentNameOverride: opponentName,
+    opponentKeyPokemon: opponentPokemon,
+    result,
+  } = useStore(form.store, (state) => state.values)
   const choices = useMatchDeckChoices()
   const decks =
     choices.data?.pages.flatMap((page) =>
@@ -312,62 +352,64 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       )
     },
   })
+  function saveMatch() {
+    if (
+      mutation.isPending ||
+      pending.failed ||
+      clerkAuth.currentSessionVersion() !== version
+    )
+      return
+    const finish = finishIntent.current
+    setError(null)
+    setSaved(false)
+    if (!match) {
+      const checked = CreatePlayedMatchBody.safeParse({
+        ...data,
+        creationKey,
+      })
+      if (!checked.success) {
+        setError(
+          "Check the Match details before saving. Follow the field limits and choose at most 100 opponent Key Pokémon."
+        )
+        return
+      }
+      try {
+        if (!storageKey) {
+          setError("Your session changed. Reload before saving.")
+          return
+        }
+        submittedCreation.current = JSON.stringify(checked.data)
+        sessionStorage.setItem(storageKey, submittedCreation.current)
+        setCreationUncertain(true)
+      } catch {
+        setError(
+          "Could not keep a safe retry. Enable browser storage before saving."
+        )
+        return
+      }
+    }
+
+    if (match)
+      UpdatePlayedMatchBody.parse({ ...data, version: recordVersion.current })
+    mutation.mutate(finish)
+  }
   const fieldsDisabled =
     mutation.isPending || creationUncertain || pending.failed
 
   return (
     <form
+      ref={formElement}
+      noValidate
       className="flex min-w-0 flex-col gap-7"
-      onChange={() => setSaved(false)}
       onSubmit={(event) => {
         event.preventDefault()
-        if (mutation.isPending || pending.failed) return
         const submitter =
           event.nativeEvent instanceof SubmitEvent
             ? event.nativeEvent.submitter
             : null
-        const finish =
+        finishIntent.current =
           submitter instanceof HTMLButtonElement && submitter.value === "finish"
-        setResultError(false)
-        if (!deckId) {
-          setError("Choose your Deck before saving.")
-          return
-        }
-        if (finish && !result) {
-          setError(null)
-          setResultError(true)
-          resultRef.current?.focus()
-          return
-        }
-        setError(null)
-        setSaved(false)
-        if (!match) {
-          const checked = CreatePlayedMatchBody.safeParse({
-            ...data,
-            creationKey,
-          })
-          if (!checked.success) {
-            setError(
-              "Check the Match details before saving. Follow the field limits and choose at most 100 opponent Key Pokémon."
-            )
-            return
-          }
-          try {
-            if (!storageKey) {
-              setError("Your session changed. Reload before saving.")
-              return
-            }
-            submittedCreation.current = JSON.stringify(checked.data)
-            sessionStorage.setItem(storageKey, submittedCreation.current)
-            setCreationUncertain(true)
-          } catch {
-            setError(
-              "Could not keep a safe retry. Enable browser storage before saving."
-            )
-            return
-          }
-        }
-        mutation.mutate(finish)
+        void submitValidatedForm(form)
       }}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -379,100 +421,163 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
       <FieldSet disabled={fieldsDisabled}>
         <FieldLegend className="sr-only">Game details</FieldLegend>
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="match-deck">Your Deck</FieldLabel>
-            <Select
-              items={deckOptions}
-              value={deckId || null}
-              onValueChange={(value) => {
-                setDeckId(value ?? "")
-                setSaved(false)
-              }}
-            >
-              <SelectTrigger id="match-deck" className="w-full">
-                <SelectValue
-                  placeholder={
-                    choices.isPending
-                      ? "Loading Decks…"
-                      : "Choose a personal Deck"
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {deckOptions.map((deck) => (
-                    <SelectItem key={deck.value} value={deck.value}>
-                      <span className="min-w-0 break-words whitespace-normal">
-                        {deck.label}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {match && deckId === match.deck.id && (
-              <FieldDescription>
-                Recorded Deck: {match.deck.displayName}. Key Pokémon:{" "}
-                {match.deck.keyPokemon?.join(" / ")}. Later Deck edits do not
-                change this record.
-              </FieldDescription>
-            )}
-            {!choices.isPending &&
-              !choicesError &&
-              decks.length === 0 &&
-              !match && (
-                <FieldDescription>
-                  Create a personal Deck first.{" "}
-                  <Link
-                    to="/decks/new"
-                    className="text-foreground underline underline-offset-4"
-                  >
-                    New Deck
-                  </Link>
-                </FieldDescription>
-              )}
-            {choicesError && (
-              <div className="flex flex-col items-start gap-2">
-                <p role="alert">Could not load your Decks.</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void choices.refetch()}
+          <form.Field
+            name="deckId"
+            validators={{ onDynamic: fields.deckId }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="match-deck">Your Deck</FieldLabel>
+                <Select
+                  items={deckOptions}
+                  value={deckId || null}
+                  onValueChange={(value) => {
+                    field.handleChange(value ?? "")
+                  }}
                 >
-                  Retry Decks
-                </Button>
-              </div>
+                  <SelectTrigger
+                    id="match-deck"
+                    name={field.name}
+                    onBlur={field.handleBlur}
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      field.state.meta.isValid ? undefined : "match-deck-error"
+                    }
+                    className="w-full"
+                  >
+                    <SelectValue
+                      placeholder={
+                        choices.isPending
+                          ? "Loading Decks…"
+                          : "Choose a personal Deck"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {deckOptions.map((deck) => (
+                        <SelectItem key={deck.value} value={deck.value}>
+                          <span className="min-w-0 break-words whitespace-normal">
+                            {deck.label}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                {match && deckId === match.deck.id && (
+                  <FieldDescription>
+                    Recorded Deck: {match.deck.displayName}. Key Pokémon:{" "}
+                    {match.deck.keyPokemon?.join(" / ")}. Later Deck edits do
+                    not change this record.
+                  </FieldDescription>
+                )}
+                {!choices.isPending &&
+                  !choicesError &&
+                  decks.length === 0 &&
+                  !match && (
+                    <FieldDescription>
+                      Create a personal Deck first.{" "}
+                      <Link
+                        to="/decks/new"
+                        className="text-foreground underline underline-offset-4"
+                      >
+                        New Deck
+                      </Link>
+                    </FieldDescription>
+                  )}
+                {choicesError && (
+                  <div className="flex flex-col items-start gap-2">
+                    <p role="alert">Could not load your Decks.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void choices.refetch()}
+                    >
+                      Retry Decks
+                    </Button>
+                  </div>
+                )}
+                {choices.hasNextPage && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={choices.isFetchingNextPage}
+                    onClick={() => void choices.fetchNextPage()}
+                  >
+                    Load more Decks
+                  </Button>
+                )}
+
+                <FieldError
+                  id="match-deck-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
             )}
-            {choices.hasNextPage && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={choices.isFetchingNextPage}
-                onClick={() => void choices.fetchNextPage()}
-              >
-                Load more Decks
-              </Button>
+          </form.Field>
+          <form.Field
+            name="playedDate"
+            validators={{ onDynamic: fields.playedDate }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="match-date">Played date</FieldLabel>
+                <Input
+                  className="text-foreground"
+                  id="match-date"
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "match-date-error"
+                  }
+                  type="date"
+                  value={playedDate}
+                  required
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+
+                <FieldError
+                  id="match-date-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
             )}
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="match-date">Played date</FieldLabel>
-            <Input
-              id="match-date"
-              type="date"
-              value={playedDate}
-              required
-              onChange={(event) => setPlayedDate(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="match-event">Event name (optional)</FieldLabel>
-            <Input
-              id="match-event"
-              value={eventName}
-              maxLength={200}
-              onChange={(event) => setEventName(event.target.value)}
-            />
-          </Field>
+          </form.Field>
+          <form.Field
+            name="eventName"
+            validators={{ onDynamic: fields.eventName }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="match-event">
+                  Event name (optional)
+                </FieldLabel>
+                <Input
+                  className="text-foreground"
+                  id="match-event"
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "match-event-error"
+                  }
+                  value={eventName}
+                  maxLength={200}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+
+                <FieldError
+                  id="match-event-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
         </FieldGroup>
       </FieldSet>
       <Separator />
@@ -483,126 +588,228 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
           if unknown.
         </FieldDescription>
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="opponent-name">
-              Opponent Deck name (optional)
-            </FieldLabel>
-            <Input
-              id="opponent-name"
-              value={opponentName}
-              maxLength={200}
-              onChange={(event) => setOpponentName(event.target.value)}
-            />
-          </Field>
-          <div className="flex min-w-0 flex-col gap-3">
-            <div>
-              <p className="font-medium break-words">
-                {opponentName.trim() || pokemonText || "Unknown Key Pokémon"}
-              </p>
-              {opponentName.trim() && (
-                <p className="text-sm break-words text-muted-foreground">
-                  {pokemonText || "Unknown Key Pokémon"}
-                </p>
-              )}
-            </div>
-            {opponentPokemon.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {opponentPokemon.map((name) => (
-                  <Button
-                    key={name}
-                    type="button"
-                    variant="secondary"
-                    aria-label={`Remove ${name}`}
-                    onClick={() => {
-                      setOpponentPokemon((current) =>
-                        current.filter((item) => item !== name)
-                      )
-                      setSaved(false)
-                    }}
-                  >
-                    <span className="break-words whitespace-normal">
-                      {name}
-                    </span>
-                    <RiCloseLine data-icon="inline-end" aria-hidden="true" />
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-          <details
-            onToggle={(event) => setSearchOpen(event.currentTarget.open)}
+          <form.Field
+            name="opponentNameOverride"
+            validators={{ onDynamic: fields.opponentNameOverride }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
-            <summary className="cursor-pointer py-2 text-sm font-medium underline underline-offset-4">
-              Choose opponent Key Pokémon
-            </summary>
-            {searchOpen && (
-              <KeyPokemonSearch
-                selectedNames={opponentPokemon}
-                disabled={fieldsDisabled}
-                label="Search opponent Key Pokémon"
-                onToggle={(card) => {
-                  setOpponentPokemon((current) =>
-                    current.includes(card.name)
-                      ? current.filter((name) => name !== card.name)
-                      : [...current, card.name]
-                  )
-                  setSaved(false)
-                }}
-              />
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="opponent-name">
+                  Opponent Deck name (optional)
+                </FieldLabel>
+                <Input
+                  className="text-foreground"
+                  id="opponent-name"
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "opponent-name-error"
+                  }
+                  value={opponentName}
+                  maxLength={200}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+
+                <FieldError
+                  id="opponent-name-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
             )}
-          </details>
+          </form.Field>
+          <form.Field
+            name="opponentKeyPokemon"
+            validators={{ onDynamic: fields.opponentKeyPokemon }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field
+                role="group"
+                aria-label="Opponent Key Pokémon"
+                tabIndex={-1}
+                data-invalid={!field.state.meta.isValid}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  field.state.meta.isValid
+                    ? undefined
+                    : "opponent-pokemon-error"
+                }
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget))
+                    field.handleBlur()
+                }}
+              >
+                <div className="flex min-w-0 flex-col gap-3">
+                  <div>
+                    <p className="font-medium break-words">
+                      {opponentName.trim() ||
+                        pokemonText ||
+                        "Unknown Key Pokémon"}
+                    </p>
+                    {opponentName.trim() && (
+                      <p className="text-sm break-words text-muted-foreground">
+                        {pokemonText || "Unknown Key Pokémon"}
+                      </p>
+                    )}
+                  </div>
+                  {opponentPokemon.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {opponentPokemon.map((name) => (
+                        <Button
+                          key={name}
+                          type="button"
+                          variant="secondary"
+                          aria-label={`Remove ${name}`}
+                          onClick={() => {
+                            field.handleChange(
+                              opponentPokemon.filter((item) => item !== name)
+                            )
+                          }}
+                        >
+                          <span className="break-words whitespace-normal">
+                            {name}
+                          </span>
+                          <RiCloseLine
+                            data-icon="inline-end"
+                            aria-hidden="true"
+                          />
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <details
+                  onToggle={(event) => setSearchOpen(event.currentTarget.open)}
+                >
+                  <summary
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      field.state.meta.isValid
+                        ? undefined
+                        : "opponent-pokemon-error"
+                    }
+                    className="cursor-pointer rounded-sm border border-transparent px-2 py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring aria-invalid:border-destructive"
+                  >
+                    Choose opponent Key Pokémon
+                  </summary>
+                  {searchOpen && (
+                    <KeyPokemonSearch
+                      selectedNames={opponentPokemon}
+                      disabled={fieldsDisabled}
+                      label="Search opponent Key Pokémon"
+                      onToggle={(card) => {
+                        field.handleChange(
+                          opponentPokemon.includes(card.name)
+                            ? opponentPokemon.filter(
+                                (name) => name !== card.name
+                              )
+                            : [...opponentPokemon, card.name]
+                        )
+                      }}
+                    />
+                  )}
+                </details>
+                <FieldError
+                  id="opponent-pokemon-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
         </FieldGroup>
       </FieldSet>
       <Separator />
       <FieldSet disabled={fieldsDisabled}>
         <FieldLegend>Play notes</FieldLegend>
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="match-first">Who went first</FieldLabel>
-            <Select
-              items={firstPlayers}
-              value={firstPlayer}
-              onValueChange={(value) => {
-                setFirstPlayer(value ?? "unknown")
-                setSaved(false)
-              }}
-            >
-              <SelectTrigger id="match-first" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {firstPlayers.map((player) => (
-                    <SelectItem key={player.value} value={player.value}>
-                      {player.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="match-notes">Notes (optional)</FieldLabel>
-            <textarea
-              id="match-notes"
-              value={notes}
-              maxLength={10000}
-              rows={4}
-              onChange={(event) => setNotes(event.target.value)}
-              className="min-h-24 w-full resize-y rounded-xl border border-input bg-input/50 px-3 py-2 text-base outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-            />
-          </Field>
+          <form.Field
+            name="firstPlayer"
+            validators={{ onDynamic: fields.firstPlayer }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="match-first">Who went first</FieldLabel>
+                <Select
+                  items={firstPlayers}
+                  value={firstPlayer}
+                  onValueChange={(value) => {
+                    field.handleChange(value ?? "unknown")
+                  }}
+                >
+                  <SelectTrigger
+                    id="match-first"
+                    name={field.name}
+                    onBlur={field.handleBlur}
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      field.state.meta.isValid ? undefined : "match-first-error"
+                    }
+                    className="w-full"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {firstPlayers.map((player) => (
+                        <SelectItem key={player.value} value={player.value}>
+                          {player.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+
+                <FieldError
+                  id="match-first-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="notes"
+            validators={{ onDynamic: fields.notes }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="match-notes">Notes (optional)</FieldLabel>
+                <textarea
+                  id="match-notes"
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "match-notes-error"
+                  }
+                  value={notes}
+                  maxLength={10000}
+                  rows={4}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  className="min-h-24 w-full resize-y rounded-xl border border-input bg-input/50 px-3 py-2 text-base text-foreground outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+                />
+
+                <FieldError
+                  id="match-notes-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
         </FieldGroup>
       </FieldSet>
       {error && (
-        <p
+        <FieldError
           ref={errorRef}
           role="alert"
           tabIndex={-1}
-          className="text-sm font-medium outline-offset-4"
+          className="outline-offset-4"
         >
           {error}
-        </p>
+        </FieldError>
       )}
       {conflictingMatchId && (
         <div className="flex flex-wrap items-center gap-3">
@@ -670,43 +877,59 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
               lose. Notes are optional for every result.
             </FieldDescription>
             <FieldGroup>
-              <Field data-invalid={resultError}>
-                <FieldLabel htmlFor="match-result">Result</FieldLabel>
-                <Select
-                  items={matchResults}
-                  value={result}
-                  onValueChange={(value) => {
-                    setResult(value)
-                    setResultError(false)
-                  }}
-                >
-                  <SelectTrigger
-                    ref={resultRef}
-                    id="match-result"
-                    aria-invalid={resultError}
-                    aria-describedby={
-                      resultError ? "match-result-error" : undefined
-                    }
-                    className="w-full"
-                  >
-                    <SelectValue placeholder="Choose a result" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {matchResults.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                {resultError && (
-                  <p id="match-result-error" role="alert" className="text-sm">
-                    Choose Win, Loss or Double Loss before finishing.
-                  </p>
+              <form.Field
+                name="result"
+                validators={{
+                  onDynamic: finishFields.result
+                    .nullable()
+                    .refine(
+                      (value) => !finishIntent.current || value !== null,
+                      "Choose Win, Loss or Double Loss before finishing."
+                    ),
+                }}
+                listeners={{ onChange: revalidateBlurredField }}
+              >
+                {(field) => (
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <FieldLabel htmlFor="match-result">Result</FieldLabel>
+                    <Select
+                      items={matchResults}
+                      value={result}
+                      onValueChange={(value) => {
+                        field.handleChange(value)
+                      }}
+                    >
+                      <SelectTrigger
+                        id="match-result"
+                        name={field.name}
+                        onBlur={field.handleBlur}
+                        aria-invalid={!field.state.meta.isValid}
+                        aria-describedby={
+                          field.state.meta.isValid
+                            ? undefined
+                            : "match-result-error"
+                        }
+                        className="w-full"
+                      >
+                        <SelectValue placeholder="Choose a result" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {matchResults.map((item) => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FieldError
+                      id="match-result-error"
+                      errors={field.state.meta.errors}
+                    />
+                  </Field>
                 )}
-              </Field>
+              </form.Field>
             </FieldGroup>
             <p className="text-sm text-muted-foreground">
               Finish saves your current details and makes this Match read-only.

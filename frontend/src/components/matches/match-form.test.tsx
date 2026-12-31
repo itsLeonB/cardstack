@@ -21,6 +21,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { createPlayedMatch } from "@/generated/endpoints/matches/matches"
 import type { PlayedMatchSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { stubGridLayout } from "@/test-grid-layout"
 import { playedMatchKeys, usePlayedMatch } from "@/lib/played-matches"
 import { MatchForm } from "./match-form"
 
@@ -60,6 +61,84 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it("validates opponent Key Pokémon only after leaving the picker and clears its error on correction", async () => {
+  stubGridLayout()
+  const match = createdMatch({
+    creationKey: "picker-fixture",
+    deckId: "deck-1",
+    opponentKeyPokemon: Array.from({ length: 100 }, (_, i) => `Pokémon ${i}`),
+  })
+  const card = {
+    id: "extra-card",
+    name: "Extra Pokémon",
+    category: "Pokémon",
+    localId: "001",
+    illustrator: "",
+    imageUrl: "",
+    tags: [],
+    rarity: { id: "rare", code: "RR", name: "Double Rare" },
+    expansionSet: { id: "set", code: "SET", name: "Set", imageUrl: "" },
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) =>
+      Response.json({
+        data: String(url).includes("/decks/key-pokemon") ? [card] : [],
+        meta: {
+          total: String(url).includes("/decks/key-pokemon") ? 1 : 0,
+          page: 1,
+          limit: 60,
+        },
+      })
+    )
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const root = createRootRoute({ component: Outlet })
+  const editor = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: () => <MatchForm match={match} />,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([editor]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  await router.load()
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  const picker = await screen.findByText("Choose opponent Key Pokémon")
+  await user.click(picker)
+  await user.click(
+    await screen.findByRole("searchbox", {
+      name: "Search opponent Key Pokémon",
+    })
+  )
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Select Extra Pokémon",
+    })
+  )
+  expect(screen.queryByRole("alert")).toBeNull()
+  await user.click(screen.getByLabelText("Notes (optional)"))
+  await waitFor(() => expect(picker.getAttribute("aria-invalid")).toBe("true"))
+  expect(
+    screen.getByRole("group", {
+      name: "Opponent Key Pokémon",
+      description: /100/,
+    })
+  ).not.toBeNull()
+  await user.click(screen.getByRole("button", { name: "Remove Extra Pokémon" }))
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  expect(picker.getAttribute("aria-invalid")).toBe("false")
+  client.clear()
+})
+
 it.each(["save", "finish", "failed finish", "delayed read during finish"])(
   "keeps history and detail caches current after %s",
   async (action) => {
@@ -83,10 +162,16 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
       opponentDisplayName: "",
     }
     let saved = match
+    const writes: { method: string; body: unknown }[] = []
     let finishLateRead: ((response: Response) => void) | undefined
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async (url, init) => {
+        if (init?.method === "PUT" || init?.method === "POST")
+          writes.push({
+            method: init.method,
+            body: JSON.parse(String(init.body)),
+          })
         if (init?.method === "PUT") {
           saved = { ...match, version: 2, notes: "Revised notes" }
           return Response.json({ data: saved })
@@ -156,6 +241,34 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
       await waitFor(() => expect(finishLateRead).toBeTypeOf("function"))
     }
     const user = userEvent.setup()
+    if (action === "save") {
+      const date = await screen.findByLabelText("Played date")
+      fireEvent.change(date, { target: { value: "" } })
+      expect(date.getAttribute("aria-invalid")).not.toBe("true")
+      fireEvent.blur(date)
+      await waitFor(() =>
+        expect(date.getAttribute("aria-invalid")).toBe("true")
+      )
+      const eventName = screen.getByLabelText("Event name (optional)")
+      fireEvent.change(eventName, { target: { value: "x".repeat(201) } })
+      await user.click(screen.getByRole("button", { name: "Save changes" }))
+      expect(eventName.getAttribute("aria-invalid")).toBe("true")
+      expect(date).toBe(document.activeElement)
+      expect(saved).toBe(match)
+      fireEvent.change(date, { target: { value: "2026-12-28" } })
+      fireEvent.change(eventName, { target: { value: "  Sunday League  " } })
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    }
+    if (action === "finish") {
+      await user.click(screen.getByRole("button", { name: "Finish Match" }))
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Choose Win"
+      )
+      expect(screen.getByRole("combobox", { name: "Result" })).toBe(
+        document.activeElement
+      )
+      expect(saved).toBe(match)
+    }
     await user.type(
       await screen.findByLabelText("Notes (optional)"),
       "Revised notes"
@@ -173,6 +286,28 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
     else
       await waitFor(() =>
         expect(screen.getByRole("status").textContent).toContain("Match saved")
+      )
+    expect(writes).toEqual([
+      {
+        method: "PUT",
+        body: {
+          deckId: "deck-1",
+          playedDate: "2026-12-28",
+          eventName: action === "save" ? "Sunday League" : "",
+          firstPlayer: "unknown",
+          notes: "Revised notes",
+          opponentNameOverride: "",
+          opponentKeyPokemon: [],
+          version: 1,
+        },
+      },
+      ...(action === "save"
+        ? []
+        : [{ method: "POST", body: { result: "win", version: 2 } }]),
+    ])
+    if (action === "failed finish")
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Details saved, but Finish was not confirmed"
       )
     expect(client.getQueryState(firstPage)?.isInvalidated).toBe(true)
     expect(client.getQueryState(secondPage)?.isInvalidated).toBe(true)
@@ -409,9 +544,15 @@ it.each([
       if (!lateStatus) {
         fireEvent.change(notes, { target: { value: "x".repeat(10001) } })
         await user.click(screen.getByRole("button", { name: "Save Match" }))
-        expect((await screen.findByRole("alert")).textContent).toContain(
-          "Check the Match details"
+        await waitFor(() =>
+          expect(notes.getAttribute("aria-invalid")).toBe("true")
         )
+        expect(
+          screen.getByRole("textbox", {
+            name: "Notes (optional)",
+            description: /10000/,
+          })
+        ).toBe(notes)
         expect(requests).toHaveLength(2)
         expect(sessionStorage.length).toBe(0)
         expect(notes.closest("fieldset")?.disabled).toBe(false)
