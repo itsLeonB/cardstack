@@ -273,10 +273,9 @@ describe("BinderView", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: "Remove Leaf" }))
 
-    const alert = await screen.findByText(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "page 6 holds a card; clear it before removing its Leaf"
     )
-    expect(alert.getAttribute("role")).toBe("alert")
     await waitFor(() =>
       expect(
         screen

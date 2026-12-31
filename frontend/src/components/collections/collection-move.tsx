@@ -275,11 +275,7 @@ export function CollectionMoveBar({
                 ? `All ${matching.total} matching this filter selected`
                 : `${cardIds.length} selected`}
             </p>
-            {notice && (
-              <p role="alert" className="w-full text-sm text-destructive">
-                {notice}
-              </p>
-            )}
+            {notice && <FieldError className="w-full">{notice}</FieldError>}
             <div className="flex gap-2">
               <Button
                 ref={moveButton}
@@ -316,9 +312,7 @@ export function CollectionMoveBar({
                 </p>
               )}
               {listFailed && (
-                <p role="alert" className="text-sm text-destructive">
-                  Could not load your Collections.
-                </p>
+                <FieldError>Could not load your Collections.</FieldError>
               )}
               <div className="flex flex-col gap-2">
                 {collections.map((collection) => {
@@ -378,9 +372,7 @@ export function CollectionMoveBar({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               {(error ?? countError) && (
-                <p role="alert" className="text-sm text-destructive">
-                  {error ?? countError}
-                </p>
+                <FieldError>{error ?? countError}</FieldError>
               )}
               <Field
                 data-invalid={!field.state.meta.isValid}

@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import type { SlotRef } from "@/lib/binder"
@@ -44,11 +45,7 @@ export function BinderMoveBanner({
         {source.column}. Turn to the target Page and tap its Slot. Tapping the
         source Slot again or pressing Escape cancels.
       </p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <FieldError>{error}</FieldError>}
       <div>
         <Button variant="ghost" onClick={onCancel}>
           Cancel move

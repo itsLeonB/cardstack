@@ -116,11 +116,11 @@ export function RoundForm({
   )
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert">
+        <FieldError>
           This Played Game no longer exists. Your pending correction is kept.
           Return to Events or discard this draft.
-        </p>
-        {save.error && <p role="alert">{save.error}</p>}
+        </FieldError>
+        {save.error && <FieldError>{save.error}</FieldError>}
         <Button type="button" variant="outline" onClick={onClose}>
           Back to Events
         </Button>
@@ -390,11 +390,7 @@ function RoundEditor({
                 : "Game 3 is available after a 1–1 score."}
             </p>
           )}
-          {add.error && (
-            <p role="alert" className="text-sm font-medium">
-              {add.error}
-            </p>
-          )}
+          {add.error && <FieldError>{add.error}</FieldError>}
           {add.conflict && (
             <Button
               type="button"
@@ -689,7 +685,9 @@ function RoundEditor({
                 Event and Decks will stay. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            {deletion.isError && <p role="alert">{deletion.error.message}</p>}
+            {deletion.isError && (
+              <FieldError>{deletion.error.message}</FieldError>
+            )}
             <AlertDialogFooter>
               <AlertDialogCancel ref={cancel} disabled={deletion.isPending}>
                 Cancel

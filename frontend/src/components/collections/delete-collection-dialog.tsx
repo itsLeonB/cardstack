@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useState } from "react"
 import {
   AlertDialog,
@@ -70,11 +71,7 @@ export function DeleteCollectionDialog({
             This permanently deletes the Collection. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {errorMessage && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage}
-          </p>
-        )}
+        {errorMessage && <FieldError>{errorMessage}</FieldError>}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction

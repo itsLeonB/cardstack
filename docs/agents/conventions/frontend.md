@@ -30,8 +30,15 @@ A bullet marked **(user app)** names modules that exist only in `frontend/`; `ad
 - Read and set the theme through `ThemeProvider` / `useTheme`; don't touch the `dark` class or `localStorage` directly.
 - Use `text-muted-foreground` only where contrast is verified, and never `text-primary` (amber) for text on light surfaces. Style inline links with `text-foreground` and an underline.
 - Make a whole card the click target with the stretched-link pattern: the title is the one `Link` whose `after:absolute after:inset-0` pseudo-element covers the `relative` card, and secondary actions sit above it with `relative z-10`. Don't nest interactive elements inside the link or wrap the card in an anchor.
-- Show a toast (`toast.error` from `sonner`) for failures of non-form actions such as logout. Keep form validation, dialog errors, per-card edits and failed page data inline (`role="alert"`), with a Retry action on failed page data. Mutations resolve for every HTTP status, so a toast needs both the non-success `status` branch in `onSuccess` and `onError`.
 - Render nav links, breadcrumbs and filter chips as plain links or buttons, never `ul`/`li`: e2e specs count results by `listitem`.
+
+## Forms and feedback
+
+- Use TanStack Form for app-owned editable fields, validation and submission. Reuse Orval's generated Zod request schemas. Add local checks for UI choices and shape differences. Parse values before sending them. Keep request versions and retry keys out of fields. Leave applied URL filters with Router.
+- **(user app)** Reuse `useEventSave` (`lib/use-event-save.ts`) for Event, Round and Played Game saves. Use `SaveActions` (`lib/event-save-actions.tsx`) for their shared recovery controls. Don't copy acceptance or retry checks into forms. Keep Match save and Finish separate.
+- Reuse `Field` and `FieldError`. Link invalid controls to their errors. Validate on blur and submit, including untouched fields on submit. Recheck visible errors during correction. Keep form, dialog, item and page errors in context. Offer Retry for failed page loads and keep progress inline.
+- Give each outcome one owner. Handle both non-success HTTP responses and network failures. Display safe details, never raw error values. Branch on stable codes. Keep session expiry with its auth handler. Skip duplicate reports, obvious successes and background retry notices.
+- Use the app's `components/ui/sonner` Toaster for non-form results that need a notice. Keep it bottom-center with a close button at every width. Pause the five-second success and info timer on hover or focus. Keep errors and notices with actions until dismissal or resolution.
 
 ## Data and caching
 
