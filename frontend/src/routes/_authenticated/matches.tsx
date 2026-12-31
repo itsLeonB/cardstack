@@ -24,6 +24,8 @@ export const Route = createFileRoute("/_authenticated/matches")({
     eventId: z.string().optional().catch(undefined),
     roundId: z.string().optional().catch(undefined),
     editEvent: z.boolean().optional().catch(undefined),
+    deckId: z.uuid().optional().catch(undefined),
+    status: z.enum(["in_progress", "finished"]).optional().catch(undefined),
   }).parse,
 })
 
@@ -43,8 +45,13 @@ function MatchesWorkspace() {
         description="Record started games as BO1 Rounds, grouped by Event. Each Event keeps its date and saved Deck."
         actions={
           <Link
+            from={Route.fullPath}
             to="/matches"
-            search={{ newEvent: true }}
+            search={({ deckId, status }) => ({
+              deckId,
+              status,
+              newEvent: true,
+            })}
             className={buttonVariants()}
           >
             New Event

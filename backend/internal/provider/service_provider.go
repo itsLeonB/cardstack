@@ -85,7 +85,8 @@ func ProvideDeckService(ds *DataSources, images mapper.ImageHost) service.DeckSe
 }
 
 func ProvideEventService(ds *DataSources) service.EventService {
-	return service.NewEventService(crud.NewTransactor(ds.Gorm), catalogrepository.NewEventRepository(crud.NewRepository[entity.Event](ds.Gorm)), catalogrepository.NewDeckRepository(crud.NewRepository[entity.Deck](ds.Gorm)), crud.NewRepository[entity.UserProfile](ds.Gorm), crud.NewRepository[entity.EventRound](ds.Gorm), catalogrepository.NewPlayedMatchRepository(crud.NewRepository[entity.PlayedMatch](ds.Gorm)))
+	rounds := crud.NewRepository[entity.EventRound](ds.Gorm)
+	return service.NewEventService(crud.NewTransactor(ds.Gorm), catalogrepository.NewEventRepository(crud.NewRepository[entity.Event](ds.Gorm), rounds), catalogrepository.NewDeckRepository(crud.NewRepository[entity.Deck](ds.Gorm)), crud.NewRepository[entity.UserProfile](ds.Gorm), rounds, catalogrepository.NewPlayedMatchRepository(crud.NewRepository[entity.PlayedMatch](ds.Gorm)))
 }
 
 func ProvidePlayedMatchService(ds *DataSources) service.PlayedMatchService {

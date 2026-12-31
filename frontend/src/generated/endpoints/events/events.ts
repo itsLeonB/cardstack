@@ -27,6 +27,7 @@ import type {
 import type {
   CreateEventInputBody,
   CreateRoundInputBody,
+  DeleteEventParams,
   EnvelopeEventSummary,
   EnvelopeRoundSummary,
   EnvelopeWithMetaListEventSummaryPaginationMeta,
@@ -306,6 +307,112 @@ export const useCreateEvent = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getCreateEventMutationOptions(options), queryClient);
+    }
+    export type deleteEventResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteEventResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type deleteEventResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204 | 503>
+}
+
+export type deleteEventResponseSuccess = (deleteEventResponse204) & {
+  headers: Headers;
+};
+export type deleteEventResponseError = (deleteEventResponse503 | deleteEventResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteEventResponse = (deleteEventResponseSuccess | deleteEventResponseError)
+
+export const getDeleteEventUrl = (eventId: string,
+    params: DeleteEventParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}`
+}
+
+/**
+ * @summary Delete an owned Event, all its Rounds and Played Games
+ */
+export const deleteEvent = async (eventId: string,
+    params: DeleteEventParams, options?: Parameters<typeof customFetch>[1]): Promise<deleteEventResponse> => {
+
+  return customFetch<deleteEventResponse>(getDeleteEventUrl(eventId,params),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteEventMutationKey = () => ['deleteEvent'] as const;
+
+export const getDeleteEventMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEvent>>, TError,DeleteEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteEvent>>, TError,DeleteEventMutationVariables, TContext> => {
+
+const mutationKey = getDeleteEventMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteEvent>>, DeleteEventMutationVariables> = (props) => {
+          const {eventId,params} = props ?? {};
+
+          return  deleteEvent(eventId,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteEventMutationResult = NonNullable<Awaited<ReturnType<typeof deleteEvent>>>
+
+    export type DeleteEventMutationError = ErrorModel
+    export type DeleteEventMutationVariables = {eventId: string;params: DeleteEventParams}
+
+    /**
+ * @summary Delete an owned Event, all its Rounds and Played Games
+ */
+export const useDeleteEvent = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEvent>>, TError,DeleteEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteEvent>>,
+        TError,
+        DeleteEventMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteEventMutationOptions(options), queryClient);
     }
     export type getEventResponse200 = {
   data: EnvelopeEventSummary
@@ -654,6 +761,105 @@ export const useCreateRound = <TError = ErrorModel,
         TContext
       > => {
       return useMutation(getCreateRoundMutationOptions(options), queryClient);
+    }
+    export type deleteRoundResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteRoundResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type deleteRoundResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204 | 503>
+}
+
+export type deleteRoundResponseSuccess = (deleteRoundResponse204) & {
+  headers: Headers;
+};
+export type deleteRoundResponseError = (deleteRoundResponse503 | deleteRoundResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteRoundResponse = (deleteRoundResponseSuccess | deleteRoundResponseError)
+
+export const getDeleteRoundUrl = (eventId: string,
+    roundId: string,) => {
+
+
+
+
+  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}/rounds/${roundId}`
+}
+
+/**
+ * @summary Delete an owned Round and its Played Game, then renumber later Rounds
+ */
+export const deleteRound = async (eventId: string,
+    roundId: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteRoundResponse> => {
+
+  return customFetch<deleteRoundResponse>(getDeleteRoundUrl(eventId,roundId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteRoundMutationKey = () => ['deleteRound'] as const;
+
+export const getDeleteRoundMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteRound>>, TError,DeleteRoundMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteRound>>, TError,DeleteRoundMutationVariables, TContext> => {
+
+const mutationKey = getDeleteRoundMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteRound>>, DeleteRoundMutationVariables> = (props) => {
+          const {eventId,roundId} = props ?? {};
+
+          return  deleteRound(eventId,roundId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteRoundMutationResult = NonNullable<Awaited<ReturnType<typeof deleteRound>>>
+
+    export type DeleteRoundMutationError = ErrorModel
+    export type DeleteRoundMutationVariables = {eventId: string;roundId: string}
+
+    /**
+ * @summary Delete an owned Round and its Played Game, then renumber later Rounds
+ */
+export const useDeleteRound = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteRound>>, TError,DeleteRoundMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteRound>>,
+        TError,
+        DeleteRoundMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteRoundMutationOptions(options), queryClient);
     }
     export type updateRoundResponse200 = {
   data: EnvelopeRoundSummary

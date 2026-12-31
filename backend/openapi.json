@@ -3907,6 +3907,18 @@
           "name": {
             "type": "string"
           },
+          "playedGameCount": {
+            "description": "Total Played Games, including those hidden by filters.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "roundCount": {
+            "description": "Total Rounds, including those hidden by filters.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "rounds": {
             "items": {
               "$ref": "#/components/schemas/RoundSummary"
@@ -3923,6 +3935,8 @@
           }
         },
         "required": [
+          "roundCount",
+          "playedGameCount",
           "id",
           "name",
           "date",
@@ -4969,6 +4983,11 @@
           "opponentNameOverride": {
             "type": "string"
           },
+          "playedGameCount": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "result": {
             "enum": [
               "win",
@@ -4986,6 +5005,7 @@
           }
         },
         "required": [
+          "playedGameCount",
           "id",
           "number",
           "status",
@@ -10568,6 +10588,28 @@
         "operationId": "list-events",
         "parameters": [
           {
+            "description": "Saved personal Deck identity, including archived Decks.",
+            "explode": false,
+            "in": "query",
+            "name": "deckId",
+            "schema": {
+              "description": "Saved personal Deck identity, including archived Decks.",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "in_progress",
+                "finished"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "explode": false,
             "in": "query",
             "name": "page",
@@ -10689,6 +10731,79 @@
       }
     },
     "/events/{eventId}": {
+      "delete": {
+        "operationId": "delete-event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Confirmed total Rounds, including those hidden by filters.",
+            "explode": false,
+            "in": "query",
+            "name": "roundCount",
+            "required": true,
+            "schema": {
+              "description": "Confirmed total Rounds, including those hidden by filters.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Confirmed total Played Games, including those hidden by filters.",
+            "explode": false,
+            "in": "query",
+            "name": "playedGameCount",
+            "required": true,
+            "schema": {
+              "description": "Confirmed total Played Games, including those hidden by filters.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete an owned Event, all its Rounds and Played Games",
+        "tags": [
+          "events"
+        ]
+      },
       "get": {
         "operationId": "get-event",
         "parameters": [
@@ -10875,6 +10990,61 @@
       }
     },
     "/events/{eventId}/rounds/{roundId}": {
+      "delete": {
+        "operationId": "delete-round",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "roundId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete an owned Round and its Played Game, then renumber later Rounds",
+        "tags": [
+          "events"
+        ]
+      },
       "put": {
         "operationId": "update-round",
         "parameters": [

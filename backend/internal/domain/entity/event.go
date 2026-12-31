@@ -20,6 +20,7 @@ type Event struct {
 	DeckDisplayName  string
 	DeckKeyPokemon   []string     `gorm:"serializer:json;type:jsonb"`
 	Rounds           []EventRound `gorm:"foreignKey:EventID"`
+	RoundCount       int          `gorm:"->;-:migration"`
 }
 type EventRound struct {
 	crud.BaseEntity

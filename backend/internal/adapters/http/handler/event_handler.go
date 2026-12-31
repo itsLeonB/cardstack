@@ -35,9 +35,22 @@ type updateEventInput struct {
 type getEventInput struct {
 	EventID uuid.UUID `path:"eventId"`
 }
+
+type deleteEventInput struct {
+	EventID         uuid.UUID `path:"eventId"`
+	RoundCount      int       `query:"roundCount" required:"true" minimum:"0" doc:"Confirmed total Rounds, including those hidden by filters."`
+	PlayedGameCount int       `query:"playedGameCount" required:"true" minimum:"0" doc:"Confirmed total Played Games, including those hidden by filters."`
+}
+
+type deleteRoundInput struct {
+	EventID uuid.UUID `path:"eventId"`
+	RoundID uuid.UUID `path:"roundId"`
+}
 type listEventsInput struct {
-	Page  int `query:"page" default:"1" minimum:"1"`
-	Limit int `query:"limit" default:"24" minimum:"1" maximum:"100"`
+	DeckID uuid.UUID `query:"deckId" doc:"Saved personal Deck identity, including archived Decks."`
+	Status string    `query:"status" enum:"in_progress,finished"`
+	Page   int       `query:"page" default:"1" minimum:"1"`
+	Limit  int       `query:"limit" default:"24" minimum:"1" maximum:"100"`
 }
 
 func (h *EventHandler) create(ctx context.Context, in createEventInput) (dto.EventSummary, error) {
@@ -66,7 +79,7 @@ func (h *EventHandler) list(ctx context.Context, in listEventsInput) ([]dto.Even
 	if err != nil {
 		return nil, dto.PaginationMeta{}, err
 	}
-	return h.events.List(ctx, dto.EventListRequest{ProfileID: profileID, Page: in.Page, Limit: in.Limit})
+	return h.events.List(ctx, dto.EventListRequest{ProfileID: profileID, Page: in.Page, Limit: in.Limit, DeckID: in.DeckID, Status: in.Status})
 }
 
 type RoundBody struct {
@@ -111,8 +124,26 @@ func (h *EventHandler) updateRound(ctx context.Context, in updateRoundInput) (dt
 	}
 	return h.events.UpdateRound(ctx, dto.RoundUpdateRequest{RoundRequest: in.Body.toRequest(profileID, in.EventID), RoundID: in.RoundID, Version: in.Body.Version})
 }
+
+func (h *EventHandler) deleteRound(ctx context.Context, in deleteRoundInput) error {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return err
+	}
+	return h.events.DeleteRound(ctx, dto.RoundLookup{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, RoundID: in.RoundID})
+}
+
+func (h *EventHandler) delete(ctx context.Context, in deleteEventInput) error {
+	profileID, err := requireProfileID(ctx)
+	if err != nil {
+		return err
+	}
+	return h.events.Delete(ctx, dto.EventDeleteRequest{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, RoundCount: in.RoundCount, PlayedGameCount: in.PlayedGameCount})
+}
 func (h *EventHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
+		endpoint.NewNoBody(endpoint.NoBodyEndpoint[deleteEventInput]{OperationID: "delete-event", Method: http.MethodDelete, Path: "/events/{eventId}", Summary: "Delete an owned Event, all its Rounds and Played Games", Tags: []string{"events"}, Secured: true, HandlerFunc: h.delete}),
+		endpoint.NewNoBody(endpoint.NoBodyEndpoint[deleteRoundInput]{OperationID: "delete-round", Method: http.MethodDelete, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Delete an owned Round and its Played Game, then renumber later Rounds", Tags: []string{"events"}, Secured: true, HandlerFunc: h.deleteRound}),
 		endpoint.New(endpoint.Endpoint[createRoundInput, dto.RoundSummary]{OperationID: "create-round", Method: http.MethodPost, Path: "/events/{eventId}/rounds", Summary: "Append one BO1 Round to an owned Event", Tags: []string{"events"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.createRound}),
 		endpoint.New(endpoint.Endpoint[updateRoundInput, dto.RoundSummary]{OperationID: "update-round", Method: http.MethodPut, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Replace the opponent and game of a Round", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.updateRound}),
 		endpoint.NewWithMeta(endpoint.EndpointWithMeta[listEventsInput, []dto.EventSummary, dto.PaginationMeta]{OperationID: "list-events", Method: http.MethodGet, Path: "/events", Summary: "List private Events by newest date and creation time", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.list}),

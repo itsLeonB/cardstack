@@ -5,14 +5,16 @@ import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
 import { infinitePages, mergePages } from "@/lib/infinite-pages"
 
-export function useInfiniteEvents() {
+export function useInfiniteEvents(
+  filters: { deckId?: string; status?: "in_progress" | "finished" } = {}
+) {
   const version = useDeckSessionVersion()
   return useInfiniteQuery({
-    queryKey: ["infinite", "events", version],
+    queryKey: ["infinite", "events", version, filters],
     ...infinitePages(
       (page, signal) =>
         readInSession(version, clerkAuth.currentSessionVersion, () =>
-          listEvents({ page, limit: 24 }, { signal })
+          listEvents({ ...filters, page, limit: 24 }, { signal })
         ),
       "Could not load your Events."
     ),

@@ -4,6 +4,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
 import { toast } from "sonner"
 import { EventForm } from "@/components/matches/event-form"
+import { EventHistoryFilters } from "./event-history-filters"
+import { DeletePlayDialog } from "./delete-play-dialog"
+import type { PlayDeletion } from "./delete-play-dialog"
 import { ResultBadge, RoundForm } from "@/components/matches/round-form"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,6 +20,8 @@ export interface EventSelection {
   eventId?: string
   roundId?: string
   editEvent?: boolean
+  deckId?: string
+  status?: "in_progress" | "finished"
 }
 
 export function EventWorkspace({
@@ -32,7 +37,13 @@ export function EventWorkspace({
   const [keyboardFocus, setKeyboardFocus] = useState(false)
   const version = useDeckSessionVersion()
   const client = useQueryClient()
-  const query = useInfiniteEvents()
+  const filters = { deckId: selection.deckId, status: selection.status }
+  const expansionKey = JSON.stringify(filters)
+  const [deleting, setDeleting] = useState<PlayDeletion | null>(null)
+  const query = useInfiniteEvents(filters)
+  function select(next: EventSelection) {
+    onSelect({ ...filters, ...next })
+  }
   const editing = Boolean(selection.newEvent || selection.eventId)
   const events = query.data?.events ?? []
   const total = query.data?.total ?? 0
@@ -41,12 +52,16 @@ export function EventWorkspace({
     if (canLoadMore) void query.fetchNextPage()
   }
 
+  function refreshEvents() {
+    void client.invalidateQueries({ queryKey: ["infinite", "events", version] })
+    void client.invalidateQueries({ queryKey: ["event", version] })
+  }
+
   function saved(warning: string) {
     if (warning) toast.warning(warning, { duration: Infinity })
     else toast.success("Saved.")
-    void client.invalidateQueries({ queryKey: ["infinite", "events", version] })
-    void client.invalidateQueries({ queryKey: ["event", version] })
-    onSelect({})
+    refreshEvents()
+    select({})
   }
 
   return (
@@ -70,6 +85,7 @@ export function EventWorkspace({
           editing ? "hidden lg:flex" : "flex"
         )}
       >
+        <EventHistoryFilters selection={selection} onSelect={onSelect} />
         {query.isPending && (
           <div
             aria-busy="true"
@@ -92,8 +108,9 @@ export function EventWorkspace({
         )}
         {!query.isPending && !query.isError && events.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No Events yet. Select New Event to choose a date and Deck. Add
-            Rounds after a game starts.
+            {selection.deckId || selection.status
+              ? "No Events match these filters."
+              : "No Events yet. Select New Event to choose a date and Deck. Add Rounds after a game starts."}
           </p>
         )}
         {events.length > 0 && (
@@ -107,15 +124,20 @@ export function EventWorkspace({
             renderItem={(event) => (
               <EventGroup
                 event={event}
-                open={expandedEvents[event.id] ?? event.id === events[0]?.id}
+                open={
+                  expandedEvents[expansionKey + event.id] ??
+                  event.id === events[0]?.id
+                }
                 onOpenChange={(open) =>
                   setExpandedEvents((current) =>
-                    (current[event.id] ?? event.id === events[0]?.id) === open
+                    (current[expansionKey + event.id] ??
+                      event.id === events[0]?.id) === open
                       ? current
-                      : { ...current, [event.id]: open }
+                      : { ...current, [expansionKey + event.id]: open }
                   )
                 }
-                onSelect={onSelect}
+                onSelect={select}
+                onDelete={setDeleting}
               />
             )}
           />
@@ -134,6 +156,23 @@ export function EventWorkspace({
           </Button>
         )}
       </section>
+      {deleting && (
+        <DeletePlayDialog
+          target={deleting}
+          onClose={() => setDeleting(null)}
+          onChanged={refreshEvents}
+          onDeleted={() => {
+            refreshEvents()
+            if (
+              selection.eventId === deleting.event.id &&
+              (!deleting.round || selection.roundId === deleting.round.id)
+            )
+              select({})
+            setDeleting(null)
+            toast.success("Deleted.")
+          }}
+        />
+      )}
       {editing && (
         <section
           aria-label="Event editor"
@@ -142,7 +181,7 @@ export function EventWorkspace({
           {selection.newEvent ? (
             <EventForm
               key={`new:${version}`}
-              onClose={() => onSelect({})}
+              onClose={() => select({})}
               onSaved={(_event, warning) => saved(warning)}
             />
           ) : (
@@ -152,7 +191,7 @@ export function EventWorkspace({
                 editEvent={selection.editEvent}
                 eventId={selection.eventId}
                 roundId={selection.roundId}
-                onClose={() => onSelect({})}
+                onClose={() => select({})}
                 onSaved={saved}
               />
             )
@@ -197,7 +236,15 @@ function EventEditor({
           onSaved={(_event, warning) => onSaved(warning)}
         />
       )
-    const round = loaded.rounds?.find((item) => item.id === roundId)
+    const recorded = loaded.rounds?.find((item) => item.id === roundId)
+    const current =
+      query.data?.status === 200
+        ? query.data.data.data.rounds?.find((item) => item.id === roundId)
+        : undefined
+    const round = recorded && {
+      ...recorded,
+      number: current?.number ?? recorded.number,
+    }
     if (roundId && !round)
       return (
         <>
@@ -244,11 +291,13 @@ function EventGroup({
   open,
   onOpenChange,
   onSelect,
+  onDelete,
 }: {
   event: EventSummary
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelect: (selection: EventSelection) => void
+  onDelete: (target: PlayDeletion) => void
 }) {
   return (
     <details
@@ -290,7 +339,16 @@ function EventGroup({
                     Round {round.number} ·{" "}
                     {round.opponentDisplayName || "Unknown Key Pokémon"}
                   </button>
-                  <ResultBadge result={round.result} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ResultBadge result={round.result} />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onDelete({ event, round })}
+                    >
+                      Delete Round {round.number}
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span>Game 1</span>
@@ -301,6 +359,9 @@ function EventGroup({
           </ol>
         )}
         <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => onDelete({ event })}>
+            Delete Event
+          </Button>
           <Button
             variant="outline"
             onClick={() => onSelect({ eventId: event.id, editEvent: true })}

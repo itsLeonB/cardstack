@@ -316,8 +316,15 @@ test.describe("Catalog search grid", { tag: SIGNED_IN_TAG }, () => {
       await page.emulateMedia({ reducedMotion: "reduce" })
       await page.setViewportSize({ width: from, height: 800 })
       await stubCatalog(page)
+      // The API rejects synthetic card IDs. A late Wishlist alert would move the grid.
+      await page.route("**/wishlist?*", (route) =>
+        json(route, { data: [], meta: { total: 0, page: 1, limit: 60 } })
+      )
       await openSearch(page)
       await expect(page.getByText("60 of 300 cards loaded")).toBeVisible()
+      await expect(
+        page.getByRole("button", { name: "Edit Wishlist quantity for Alpha 0" })
+      ).toBeVisible()
       await page.evaluate(() => window.scrollTo(0, 3000))
       // Wait for the window to move: the first rows are gone from the DOM.
       await expect.poll(() => lowestRenderedPosition(page)).toBeGreaterThan(5)
