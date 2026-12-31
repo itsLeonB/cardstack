@@ -508,6 +508,7 @@ export const addPlayedGameResponseDataGamesMax = 3;
 
 export const AddPlayedGameResponse = zod.object({
   "data": zod.object({
+  "addedGameId": zod.string(),
   "game": zod.object({
   "firstPlayer": zod.enum(['owner', 'opponent', 'unknown']),
   "id": zod.string(),

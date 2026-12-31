@@ -20,7 +20,7 @@ import (
 
 type EventService interface {
 	DeletePlayedGame(context.Context, dto.DeletePlayedGameRequest) (dto.RoundSummary, error)
-	AddPlayedGame(context.Context, dto.AddPlayedGameRequest) (dto.RoundSummary, error)
+	AddPlayedGame(context.Context, dto.AddPlayedGameRequest) (dto.AddPlayedGameResult, error)
 	Delete(context.Context, dto.EventDeleteRequest) error
 	DeleteRound(context.Context, dto.RoundLookup) error
 	CreateRound(context.Context, dto.RoundCreateRequest) (dto.RoundSummary, error)
@@ -74,8 +74,9 @@ func (s *eventService) CreateRound(ctx context.Context, req dto.RoundCreateReque
 	return mapper.ToRoundSummary(saved), nil
 }
 
-func (s *eventService) AddPlayedGame(ctx context.Context, req dto.AddPlayedGameRequest) (dto.RoundSummary, error) {
+func (s *eventService) AddPlayedGame(ctx context.Context, req dto.AddPlayedGameRequest) (dto.AddPlayedGameResult, error) {
 	var saved entity.EventRound
+	var addedGameID uuid.UUID
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		round, err := s.events.GetOwnedRound(ctx, req.RoundLookup)
 		if err != nil {
@@ -84,9 +85,11 @@ func (s *eventService) AddPlayedGame(ctx context.Context, req dto.AddPlayedGameR
 		if req.CreationKey == uuid.Nil {
 			return apperr.WithCode(ungerr.BadRequestError("creationKey is required"), apperr.CodeMatchInputRejected)
 		}
-		if round.GameCreationKey == req.CreationKey || slices.ContainsFunc(round.ExtraGames, func(g entity.PlayedGame) bool { return g.GameCreationKey == req.CreationKey }) {
-			saved = round
-			return nil
+		for _, game := range append([]entity.PlayedGame{round.PlayedGame}, round.ExtraGames...) {
+			if game.GameCreationKey == req.CreationKey {
+				saved, addedGameID = round, game.GameID
+				return nil
+			}
 		}
 		if req.Version != round.Version {
 			return ungerr.ConflictError("this round changed; reload it before saving")
@@ -94,20 +97,25 @@ func (s *eventService) AddPlayedGame(ctx context.Context, req dto.AddPlayedGameR
 		if round.Result == "double_loss" {
 			return apperr.WithCode(ungerr.BadRequestError("correct the Double Loss before adding game 2"), apperr.CodeMatchInputRejected)
 		}
-		if len(round.ExtraGames) > 0 && round.RoundResult != "" {
-			return apperr.WithCode(ungerr.BadRequestError("this round is already decided"), apperr.CodeMatchInputRejected)
+		if len(round.ExtraGames) == 1 {
+			second := round.ExtraGames[0].Result
+			split := round.Result == "win" && second == "loss" || round.Result == "loss" && second == "win"
+			if !split {
+				return apperr.WithCode(ungerr.BadRequestError("game 3 requires one Win and one Loss"), apperr.CodeMatchInputRejected)
+			}
 		}
 		if len(round.ExtraGames) == 2 {
 			return apperr.WithCode(ungerr.BadRequestError("a round can have at most three games"), apperr.CodeMatchInputRejected)
 		}
-		round.ExtraGames = append(round.ExtraGames, entity.PlayedGame{GameID: uuid.New(), GameCreationKey: req.CreationKey, FirstPlayer: "unknown"})
+		addedGameID = uuid.New()
+		round.ExtraGames = append(round.ExtraGames, entity.PlayedGame{GameID: addedGameID, GameCreationKey: req.CreationKey, FirstPlayer: "unknown"})
 		saved, err = s.writeRound(ctx, round)
 		return err
 	})
 	if err != nil {
-		return dto.RoundSummary{}, err
+		return dto.AddPlayedGameResult{}, err
 	}
-	return mapper.ToRoundSummary(saved), nil
+	return dto.AddPlayedGameResult{RoundSummary: mapper.ToRoundSummary(saved), AddedGameID: addedGameID}, nil
 }
 
 func (s *eventService) DeletePlayedGame(ctx context.Context, req dto.DeletePlayedGameRequest) (dto.RoundSummary, error) {

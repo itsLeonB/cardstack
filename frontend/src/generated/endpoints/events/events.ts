@@ -30,6 +30,7 @@ import type {
   CreateRoundInputBody,
   DeleteEventParams,
   DeletePlayedGameParams,
+  EnvelopeAddPlayedGameResult,
   EnvelopeEventSummary,
   EnvelopeRoundSummary,
   EnvelopeWithMetaListEventSummaryPaginationMeta,
@@ -978,7 +979,7 @@ export const useUpdateRound = <TError = ErrorModel,
       return useMutation(getUpdateRoundMutationOptions(options), queryClient);
     }
     export type addPlayedGameResponse201 = {
-  data: EnvelopeRoundSummary
+  data: EnvelopeAddPlayedGameResult
   status: 201
 }
 

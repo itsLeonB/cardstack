@@ -40,6 +40,84 @@
         ],
         "type": "object"
       },
+      "AddPlayedGameResult": {
+        "additionalProperties": false,
+        "properties": {
+          "addedGameId": {
+            "type": "string"
+          },
+          "game": {
+            "$ref": "#/components/schemas/PlayedGameSummary"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/PlayedGameSummary"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "opponentDisplayName": {
+            "type": "string"
+          },
+          "opponentKeyPokemon": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "opponentNameOverride": {
+            "type": "string"
+          },
+          "playedGameCount": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "win",
+              "loss",
+              "double_loss"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "in_progress",
+              "finished"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "addedGameId",
+          "playedGameCount",
+          "id",
+          "number",
+          "status",
+          "opponentNameOverride",
+          "opponentKeyPokemon",
+          "opponentDisplayName",
+          "games",
+          "game"
+        ],
+        "type": "object"
+      },
       "AdminCard": {
         "additionalProperties": false,
         "properties": {
@@ -3003,6 +3081,18 @@
           "displayName",
           "archived",
           "keyPokemon"
+        ],
+        "type": "object"
+      },
+      "EnvelopeAddPlayedGameResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AddPlayedGameResult"
+          }
+        },
+        "required": [
+          "data"
         ],
         "type": "object"
       },
@@ -11328,7 +11418,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvelopeRoundSummary"
+                  "$ref": "#/components/schemas/EnvelopeAddPlayedGameResult"
                 }
               }
             },

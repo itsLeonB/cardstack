@@ -29,6 +29,11 @@ type RoundSummary struct {
 	Games                []PlayedGameSummary `json:"games" minItems:"1" maxItems:"3"`
 	Game                 PlayedGameSummary   `json:"game"`
 }
+
+type AddPlayedGameResult struct {
+	RoundSummary
+	AddedGameID uuid.UUID `json:"addedGameId"`
+}
 type PlayedGameSummary struct {
 	Number      int       `json:"number" minimum:"1" maximum:"3"`
 	ID          uuid.UUID `json:"id"`

@@ -231,11 +231,12 @@ func TestEventPlayedGames(t *testing.T) {
 	roundPath := path + "/rounds/" + first.ID.String()
 	games := roundPath + "/games"
 	add := map[string]any{"creationKey": uuid.NewString(), "version": 1}
-	pair := eventData[dto.RoundSummary](t, api.Post(games, bearer(owner), add), http.StatusCreated)
+	added := eventData[dto.AddPlayedGameResult](t, api.Post(games, bearer(owner), add), http.StatusCreated)
+	pair := added.RoundSummary
 	assert.Equal(t, "in_progress", pair.Status)
 	assert.Empty(t, pair.Result)
 	assert.Equal(t, 2, pair.PlayedGameCount)
-	assert.Equal(t, pair, eventData[dto.RoundSummary](t, api.Post(games, bearer(owner), add), http.StatusCreated))
+	assert.Equal(t, added, eventData[dto.AddPlayedGameResult](t, api.Post(games, bearer(owner), add), http.StatusCreated))
 	reload := func() dto.EventSummary {
 		return eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
 	}
@@ -245,6 +246,7 @@ func TestEventPlayedGames(t *testing.T) {
 	assert.Equal(t, pair.Game, pair.Games[0])
 	assert.Equal(t, first.Game.ID, pair.Game.ID)
 	secondID := pair.Games[1].ID
+	assert.Equal(t, secondID, added.AddedGameID)
 	assert.NotEqual(t, first.Game.ID, secondID)
 	assert.Equal(t, dto.PlayedGameSummary{ID: secondID, Number: 2, Version: 2, FirstPlayer: "unknown"}, pair.Games[1])
 	edit := func(version int, id uuid.UUID, result string) *httptest.ResponseRecorder {
@@ -265,6 +267,9 @@ func TestEventPlayedGames(t *testing.T) {
 	assert.Empty(t, three.Result)
 	assert.Equal(t, http.StatusBadRequest, appendGame(4).Code)
 	thirdID := three.Games[2].ID
+	replay := eventData[dto.AddPlayedGameResult](t, api.Post(games, bearer(owner), add), http.StatusCreated)
+	assert.Equal(t, secondID, replay.AddedGameID)
+	assert.Equal(t, three, replay.RoundSummary)
 	final := eventData[dto.RoundSummary](t, edit(4, thirdID, "loss"), http.StatusOK)
 	assert.Equal(t, "finished", final.Status)
 	assert.Equal(t, "loss", final.Result)
@@ -297,14 +302,13 @@ func TestEventPlayedGames(t *testing.T) {
 	assert.Contains(t, rejected.Body.String(), "Double Loss")
 	assert.Equal(t, []dto.RoundSummary{doubleLoss}, reload().Rounds)
 	eventData[dto.RoundSummary](t, edit(9, thirdID, "win"), http.StatusOK)
-	eventData[dto.RoundSummary](t, appendGame(10), http.StatusCreated)
-	pending := eventData[dto.RoundSummary](t, appendGame(11), http.StatusCreated)
+	pair = eventData[dto.RoundSummary](t, appendGame(10), http.StatusCreated)
+	assert.Equal(t, http.StatusBadRequest, appendGame(11).Code)
+	eventData[dto.RoundSummary](t, edit(11, pair.Games[1].ID, "loss"), http.StatusOK)
+	pending := eventData[dto.RoundSummary](t, appendGame(12), http.StatusCreated)
 	require.Len(t, pending.Games, 3)
 	last := pending.Games[2].ID
-	incomplete := eventData[dto.RoundSummary](t, edit(12, last, "win"), http.StatusOK)
-	assert.Equal(t, "in_progress", incomplete.Status)
-	assert.Empty(t, incomplete.Result)
-	eventData[dto.RoundSummary](t, edit(13, pending.Games[1].ID, "loss"), http.StatusOK)
+	eventData[dto.RoundSummary](t, edit(13, last, "win"), http.StatusOK)
 	reopened := eventData[dto.RoundSummary](t, remove(14, last), http.StatusOK)
 	assert.Equal(t, "in_progress", reopened.Status)
 	assert.Empty(t, reopened.Result)
@@ -339,6 +343,7 @@ func TestEventPlayedGameScopeAndCompetingWrites(t *testing.T) {
 	require.Len(t, saved.Games, 2)
 	assert.Equal(t, saved, eventData[dto.RoundSummary](t, pair[1], http.StatusCreated))
 	second := saved.Games[1].ID
+	assert.Equal(t, http.StatusBadRequest, api.Post(roundPath+"/games", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "version": 2}).Code)
 	for _, tc := range []struct {
 		token, url string
 		gameID     uuid.UUID
@@ -349,21 +354,23 @@ func TestEventPlayedGameScopeAndCompetingWrites(t *testing.T) {
 	reload := func() dto.EventSummary {
 		return eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
 	}
+	eventData[dto.RoundSummary](t, api.Put(roundPath, bearer(owner), map[string]any{"version": 2, "gameId": first.Game.ID, "result": "win"}), http.StatusOK)
+	saved = eventData[dto.RoundSummary](t, api.Put(roundPath, bearer(owner), map[string]any{"version": 3, "gameId": second, "result": "loss"}), http.StatusOK)
 	before := reload()
 	require.Equal(t, []dto.RoundSummary{saved, untouched}, before.Rounds)
 	var responses [3]*httptest.ResponseRecorder
 	start = make(chan struct{})
 	group.Go(func() {
 		<-start
-		responses[0] = api.Post(roundPath+"/games", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "version": 2})
+		responses[0] = api.Post(roundPath+"/games", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "version": 4})
 	})
 	group.Go(func() {
 		<-start
-		responses[1] = api.Put(roundPath, bearer(owner), map[string]any{"version": 2, "gameId": second, "result": "win"})
+		responses[1] = api.Put(roundPath, bearer(owner), map[string]any{"version": 4, "gameId": second, "result": "win"})
 	})
 	group.Go(func() {
 		<-start
-		responses[2] = api.Delete(roundPath+"/games/"+first.Game.ID.String()+"?version=2", bearer(owner))
+		responses[2] = api.Delete(roundPath+"/games/"+first.Game.ID.String()+"?version=4", bearer(owner))
 	})
 	close(start)
 	group.Wait()
@@ -379,7 +386,7 @@ func TestEventPlayedGameScopeAndCompetingWrites(t *testing.T) {
 		winners = append(winners, eventData[dto.RoundSummary](t, resp, status))
 	}
 	require.Len(t, winners, 1)
-	assert.Equal(t, 3, winners[0].Game.Version)
+	assert.Equal(t, 5, winners[0].Game.Version)
 	after := reload()
 	assert.Equal(t, []dto.RoundSummary{winners[0], untouched}, after.Rounds)
 	assert.Equal(t, before.Deck, after.Deck)
