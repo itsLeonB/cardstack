@@ -164,19 +164,22 @@ it("keeps a rejected payload locked if cleanup fails", async () => {
   expect(hook.onSaved).not.toHaveBeenCalled()
 })
 
-it("keeps a conflicting draft through navigation until explicit discard", async () => {
-  const first = setup()
-  first.request.mockResolvedValueOnce({ status: 409, data: {} })
-  await act(() => first.result.current.save(original))
-  expect(first.result.current.conflict).toBe(true)
-  first.unmount()
-  const reopened = setup()
-  expect(reopened.result.current.restored).toEqual(original)
-  const onDiscard = vi.fn()
-  act(() => reopened.result.current.discard(onDiscard))
-  expect(onDiscard).toHaveBeenCalledOnce()
-  expect(sessionStorage.getItem(storageKey)).toBeNull()
-})
+it.each([404, 409])(
+  "keeps a draft after HTTP %s until explicit discard",
+  async (status) => {
+    const first = setup()
+    first.request.mockResolvedValueOnce({ status, data: {} })
+    await act(() => first.result.current.save(original))
+    expect(first.result.current.conflict).toBe(true)
+    first.unmount()
+    const reopened = setup()
+    expect(reopened.result.current.restored).toEqual(original)
+    const onDiscard = vi.fn()
+    act(() => reopened.result.current.discard(onDiscard))
+    expect(onDiscard).toHaveBeenCalledOnce()
+    expect(sessionStorage.getItem(storageKey)).toBeNull()
+  }
+)
 
 it("does not replace another pending save", async () => {
   const hook = setup()

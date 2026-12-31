@@ -33,13 +33,11 @@ func ToRoundSummary(r entity.EventRound) dto.RoundSummary {
 	if name == "" {
 		name = "Unknown"
 	}
-	games := make([]dto.PlayedGameSummary, 1+len(r.ExtraGames))
+	games := ezutil.MapSlice(append([]entity.PlayedGame{r.PlayedGame}, r.ExtraGames...), func(game entity.PlayedGame) dto.PlayedGameSummary {
+		return dto.PlayedGameSummary{ID: game.GameID, Version: r.Version, FirstPlayer: game.FirstPlayer, Notes: game.Notes, Result: game.Result}
+	})
 	for i := range games {
-		game := r.PlayedGame
-		if i > 0 {
-			game = r.ExtraGames[i-1]
-		}
-		games[i] = dto.PlayedGameSummary{Number: i + 1, ID: game.GameID, Version: r.Version, FirstPlayer: game.FirstPlayer, Notes: game.Notes, Result: game.Result}
+		games[i].Number = i + 1
 	}
 	return dto.RoundSummary{PlayedGameCount: len(games), ID: r.ID, Number: r.Number, Status: status, Result: r.RoundResult, OpponentNameOverride: r.OpponentNameOverride, OpponentKeyPokemon: r.OpponentKeyPokemon, OpponentDisplayName: name,
 		Game: games[0], Games: games}

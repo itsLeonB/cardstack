@@ -7,7 +7,13 @@ import type {
   DeckBody,
   CreateEventInputBody,
   CreateRoundInputBody,
+  UpdateRoundInputBody,
+  AddPlayedGameInputBody,
 } from "../src/generated/models"
+import {
+  GetEventResponse,
+  UpdateRoundResponse,
+} from "../src/generated/endpoints/events/events.zod"
 import {
   SIGNED_IN_TAG,
   signInAsTestUser,
@@ -18,7 +24,12 @@ async function eventApi(
   page: Page,
   path: string,
   method = "GET",
-  body?: DeckBody | CreateEventInputBody | CreateRoundInputBody
+  body?:
+    | DeckBody
+    | CreateEventInputBody
+    | CreateRoundInputBody
+    | UpdateRoundInputBody
+    | AddPlayedGameInputBody
 ) {
   await page.waitForFunction(() => Boolean(window.Clerk?.session))
   return page.evaluate(
@@ -166,37 +177,98 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
         "Save was not confirmed"
       )
       await page.reload()
+      const editor = page.getByRole("region", { name: "Event editor" })
+      await expect(editor.getByText("BO3 · 1–0", { exact: true })).toBeVisible()
+      // Another tab completes Game 2 and adds Game 3 before the lost add is retried.
+      const recorded = GetEventResponse.parse(
+        (await eventApi(page, "/events/" + eventId)).body
+      ).data.rounds![0]
+      const roundPath = "/events/" + eventId + "/rounds/" + recorded.id
+      const otherCorrection = await eventApi(page, roundPath, "PUT", {
+        version: recorded.game.version,
+        gameId: recorded.games![1].id,
+        result: "loss",
+        notes: "Other tab notes",
+      })
+      expect(otherCorrection.status).toBe(200)
+      const corrected = UpdateRoundResponse.parse(otherCorrection.body).data
+      expect(
+        (
+          await eventApi(page, roundPath + "/games", "POST", {
+            version: corrected.game.version,
+            creationKey: randomUUID(),
+          })
+        ).status
+      ).toBe(201)
+      await page.reload()
       await page
         .getByRole("button", { name: "Retry Add Game", exact: true })
         .click()
       await page.unroute("**/events/*/rounds/*/games")
-      const editor = page.getByRole("region", { name: "Event editor" })
-      await expect(editor.getByText("BO3 · 1–0", { exact: true })).toBeVisible()
+      await expect(editor.getByText("BO3 · 1–1", { exact: true })).toBeVisible()
       await expect(
         editor.getByRole("button", {
-          name: "Game 2 · In Progress",
+          name: "Game 2 · Loss",
           exact: true,
         })
       ).toHaveAttribute("aria-pressed", "true")
       await expect(
         editor.getByRole("button", {
-          name: "Game 2 · In Progress",
+          name: "Game 2 · Loss",
           exact: true,
         })
       ).toBeFocused()
       await expect(
         page.getByRole("button", { name: "Double Loss", exact: true })
       ).toHaveCount(0)
-      await expect(page.getByLabel("Notes (optional)")).toHaveValue("")
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Other tab notes"
+      )
+      await page
+        .getByRole("button", { name: "Game 3 · In Progress", exact: true })
+        .click()
+      await page
+        .getByRole("button", { name: "Delete Game 3", exact: true })
+        .click()
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete Game", exact: true })
+        .click()
+      await expect(
+        page.getByRole("button", { name: "Game 2 · Loss", exact: true })
+      ).toBeFocused()
       await page.getByLabel("Notes (optional)").fill("Game two separate notes")
       await page.getByRole("button", { name: "Opponent", exact: true }).click()
       await page.getByRole("button", { name: "Loss", exact: true }).click()
       await expect(
         page.getByRole("button", { name: "Add Game", exact: true })
       ).toBeDisabled()
+      let correctionInterrupted = false
+      await page.route("**/events/*/rounds/*", async (route) => {
+        if (route.request().method() === "PUT" && !correctionInterrupted) {
+          correctionInterrupted = true
+          const response = await route.fetch()
+          expect(response.status()).toBe(200)
+          await route.abort("failed")
+        } else await route.continue()
+      })
       await page
         .getByRole("button", { name: "Save Round", exact: true })
         .click()
+      await expect(page.getByRole("alert")).toContainText(
+        "Save was not confirmed"
+      )
+      await page.reload()
+      await expect(
+        page.getByRole("button", { name: "Game 2 · Loss", exact: true })
+      ).toHaveAttribute("aria-pressed", "true")
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Game two separate notes"
+      )
+      await page
+        .getByRole("button", { name: "Retry save", exact: true })
+        .click()
+      await page.unroute("**/events/*/rounds/*")
       await openRound()
       await page
         .getByRole("button", { name: "Game 2 · Loss", exact: true })

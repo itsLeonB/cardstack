@@ -122,7 +122,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
             "The details were rejected, but the retry could not be cleared. Restore browser storage and retry before correcting them."
           )
         }
-      } else if (response.status === 409) {
+      } else if (response.status === 404 || response.status === 409) {
         setConflict(true)
         setError(
           "This record changed elsewhere. Your draft is kept. Return to Events to view the saved record, or discard this draft."

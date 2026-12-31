@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { z } from "zod"
 import { KeyPokemonSearch } from "@/components/decks/key-pokemon-search"
@@ -52,6 +52,13 @@ import { newSubmissionId } from "@/lib/submission-id"
 
 const roundSaveSchema = z.union([CreateRoundBody, UpdateRoundBody])
 
+type RoundSave = ReturnType<
+  typeof useEventSave<
+    z.infer<typeof roundSaveSchema>,
+    Awaited<ReturnType<typeof createRound | typeof updateRound>>
+  >
+>
+
 export function ResultBadge({ result }: { result?: string }) {
   return (
     <Badge variant={result === "win" ? "win" : result ? "loss" : "secondary"}>
@@ -66,71 +73,16 @@ export function RoundForm({
   round,
   onSaved,
   onClose,
+  onChanged,
 }: {
   event: EventSummary
   round?: RoundSummary
   onSaved: (round: RoundSummary, warning: string) => void
   onClose: () => void
-}) {
-  const [record, setRecord] = useState(round)
-  const [selectedId, setSelectedId] = useState(round?.game.id)
-  const [focusGame, setFocusGame] = useState(false)
-  const client = useQueryClient()
-  const sessionVersion = useDeckSessionVersion()
-  const game =
-    record?.games?.find((item) => item.id === selectedId) ?? record?.game
-  return (
-    <RoundEditor
-      key={`${game?.id ?? "new"}:${record?.game.version ?? 1}`}
-      event={event}
-      round={record && { ...record, number: round?.number ?? record.number }}
-      game={game}
-      focusGame={focusGame}
-      onSelectGame={(id) => {
-        setSelectedId(id)
-        setFocusGame(true)
-      }}
-      onRoundChanged={(next, nextSelected, warning) => {
-        setRecord(next)
-        setSelectedId(nextSelected)
-        setFocusGame(true)
-        void client.invalidateQueries({
-          queryKey: ["infinite", "events", sessionVersion],
-        })
-        void client.invalidateQueries({ queryKey: ["event", sessionVersion] })
-        if (warning) toast.warning(warning, { duration: Infinity })
-      }}
-      onSaved={onSaved}
-      onClose={onClose}
-    />
-  )
-}
-
-function RoundEditor({
-  event,
-  round,
-  onSaved,
-  onClose,
-  game,
-  focusGame,
-  onSelectGame,
-  onRoundChanged,
-}: {
-  event: EventSummary
-  round?: RoundSummary
-  game?: PlayedGameSummary
-  focusGame: boolean
-  onSelectGame: (id: string) => void
-  onRoundChanged: (
-    round: RoundSummary,
-    selectedId: string,
-    warning?: string
-  ) => void
-  onSaved: (round: RoundSummary, warning: string) => void
-  onClose: () => void
+  onChanged: () => void
 }) {
   const save = useEventSave({
-    name: `${event.id}:${round?.id ?? "new-round"}${game && round?.playedGameCount !== 1 ? `:${game.id}` : ""}`,
+    name: `${event.id}:${round?.id ?? "new-round"}`,
     schema: roundSaveSchema,
     request: async (input) =>
       "creationKey" in input
@@ -144,11 +96,91 @@ function RoundEditor({
         onSaved(response.data.data, warning)
     },
   })
+  const pendingGameId =
+    save.restored && "gameId" in save.restored
+      ? save.restored.gameId
+      : undefined
+  const [record, setRecord] = useState(round)
+  const [selectedId, setSelectedId] = useState(pendingGameId ?? round?.game.id)
+  const [focusGame, setFocusGame] = useState(false)
+  const game =
+    record?.games?.find((item) => item.id === selectedId) ?? record?.game
+  if (
+    save.locked &&
+    record &&
+    pendingGameId &&
+    !record.games?.some((item) => item.id === pendingGameId)
+  )
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">
+          This Played Game no longer exists. Your pending correction is kept.
+          Return to Events or discard this draft.
+        </p>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Back to Events
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => save.discard(onClose)}
+        >
+          Discard draft
+        </Button>
+      </div>
+    )
+  return (
+    <RoundEditor
+      key={`${game?.id ?? "new"}:${record?.game.version ?? 1}`}
+      event={event}
+      save={save}
+      round={record && { ...record, number: round?.number ?? record.number }}
+      game={game}
+      focusGame={focusGame}
+      onSelectGame={(id) => {
+        setSelectedId(id)
+        setFocusGame(true)
+      }}
+      onRoundChanged={(next, nextSelected, warning) => {
+        setRecord(next)
+        setSelectedId(nextSelected)
+        setFocusGame(true)
+        onChanged()
+        if (warning) toast.warning(warning, { duration: Infinity })
+      }}
+      onClose={onClose}
+    />
+  )
+}
+
+function RoundEditor({
+  event,
+  round,
+  save,
+  onClose,
+  game,
+  focusGame,
+  onSelectGame,
+  onRoundChanged,
+}: {
+  event: EventSummary
+  round?: RoundSummary
+  game?: PlayedGameSummary
+  focusGame: boolean
+  save: RoundSave
+  onSelectGame: (id: string) => void
+  onRoundChanged: (
+    round: RoundSummary,
+    selectedId: string,
+    warning?: string
+  ) => void
+  onClose: () => void
+}) {
   const selectedGame = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (focusGame) selectedGame.current?.focus()
   }, [focusGame])
-  const initial = save.restored
+  const initial = save.locked ? save.restored : null
   const [opponentName, setOpponentName] = useState(
     initial?.opponentNameOverride ?? round?.opponentNameOverride ?? ""
   )
@@ -178,7 +210,7 @@ function RoundEditor({
         "data" in response.data
       ) {
         const next = response.data.data
-        onRoundChanged(next, next.games?.at(-1)?.id ?? next.game.id, warning)
+        onRoundChanged(next, next.addedGameId, warning)
       }
     },
   })

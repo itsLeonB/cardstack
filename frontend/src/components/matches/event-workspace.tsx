@@ -193,6 +193,7 @@ export function EventWorkspace({
                 roundId={selection.roundId}
                 onClose={() => select({})}
                 onSaved={saved}
+                onChanged={refreshEvents}
               />
             )
           )}
@@ -208,12 +209,14 @@ function EventEditor({
   editEvent,
   onClose,
   onSaved,
+  onChanged,
 }: {
   eventId: string
   roundId?: string
   editEvent?: boolean
   onClose: () => void
   onSaved: (warning: string) => void
+  onChanged: () => void
 }) {
   const query = useEvent(eventId)
   const [loaded, setLoaded] = useState<EventSummary | null>(null)
@@ -260,6 +263,7 @@ function EventEditor({
         round={round}
         onClose={onClose}
         onSaved={(_round, warning) => onSaved(warning)}
+        onChanged={onChanged}
       />
     )
   }
