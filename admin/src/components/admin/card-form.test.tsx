@@ -168,6 +168,27 @@ const created = (imageUrl?: string) =>
   json(201, { data: { id: "c1", imageUrl } })
 
 describe("CardForm details, a new card", () => {
+  it("validates the name on blur and clears its linked error during correction", async () => {
+    const calls = stubApi()
+    await renderForm()
+    const name = screen.getByLabelText("Name")
+    fireEvent.change(name, { target: { value: "   " } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.blur(name)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toMatch(/Name is required/)
+    expect(error.querySelector("svg")).not.toBeNull()
+    expect(name.getAttribute("aria-invalid")).toBe("true")
+    expect(name.getAttribute("aria-describedby")).toBe(error.id)
+    fireEvent.change(name, { target: { value: "Pikachu" } })
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(name.getAttribute("aria-invalid")).toBe("false")
+    fireEvent.change(name, { target: { value: "x".repeat(201) } })
+    expect((await screen.findByRole("alert")).textContent).toMatch(/200/)
+    fireEvent.change(name, { target: { value: "Pikachu" } })
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(writes(calls)).toEqual([])
+  })
   it("creates a card without an image and says it stays hidden", async () => {
     const calls = stubApi({ create: () => created() })
     await renderForm()
@@ -232,7 +253,15 @@ describe("CardForm details, a new card", () => {
 
     save()
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(/name/i)
+    const errors = await screen.findAllByRole("alert")
+    expect(errors.map((error) => error.textContent).join(" ")).toMatch(/name/i)
+    expect(document.activeElement).toBe(screen.getByLabelText("Expansion set"))
+    expect(
+      screen.getByLabelText("Collector number").getAttribute("aria-invalid")
+    ).toBe("true")
+    expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe(
+      "true"
+    )
     expect(calls).toEqual([])
   })
 
@@ -468,6 +497,51 @@ describe("CardForm same-number prints", () => {
 })
 
 describe("CardForm image", () => {
+  it("ignores an older file check after a newer photo passes validation", async () => {
+    stubApi()
+    await renderForm()
+    let release: (
+      bitmap: Pick<ImageBitmap, "width" | "height" | "close">
+    ) => void = () => {}
+    const oldClosed = vi.fn()
+    const pending = new Promise<
+      Pick<ImageBitmap, "width" | "height" | "close">
+    >((resolve) => {
+      release = resolve
+    })
+    const decoder = vi
+      .fn()
+      .mockImplementationOnce(() => pending)
+      .mockResolvedValue({ width: 720, height: 1005, close: () => {} })
+    vi.stubGlobal("createImageBitmap", decoder)
+    pickImage(new File(["old"], "old.png", { type: "image/png" }))
+    await vi.waitFor(() => expect(decoder).toHaveBeenCalledTimes(1))
+    await chooseImage(new File(["new"], "new.png", { type: "image/png" }))
+    release({ width: 1005, height: 720, close: oldClosed })
+    await vi.waitFor(() => expect(oldClosed).toHaveBeenCalled())
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.getByRole("img", { name: "Preview of the chosen image" })
+    ).not.toBeNull()
+  })
+  it("links the image error on blur, focuses it on submit, and clears it for a valid photo", async () => {
+    const calls = stubApi()
+    await renderForm()
+    const image = screen.getByLabelText("Image")
+    fireEvent.blur(image)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toMatch(/Choose an image file/)
+    expect(image.getAttribute("aria-invalid")).toBe("true")
+    expect(image.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id
+    )
+    upload()
+    await vi.waitFor(() => expect(document.activeElement).toBe(image))
+    await chooseImage()
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(image.getAttribute("aria-invalid")).toBe("false")
+    expect(writes(calls)).toEqual([])
+  })
   it("does not upload without an image file", async () => {
     const calls = stubApi()
     await renderForm()
@@ -548,7 +622,10 @@ describe("CardForm image", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(reason)
     expect(screen.queryByRole("img")).toBeNull()
     upload()
-    await screen.findByText(/Choose an image file/)
+    expect((await screen.findByRole("alert")).textContent).toMatch(reason)
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Image"))
+    )
     expect(writes(calls)).toEqual([])
   })
 
@@ -565,10 +642,14 @@ describe("CardForm image", () => {
     ).toBe("blob:preview")
   })
 
-  it("shows why a refused image was not accepted", async () => {
-    stubApi({
+  it("keeps the photo after a refused upload and retries it", async () => {
+    let attempts = 0
+    const calls = stubApi({
       lookup: () => json(200, { data: { id: "c1", category: "Pokémon" } }),
-      confirm: () => json(422, { status: 422, detail: "not an image" }),
+      confirm: () =>
+        ++attempts === 1
+          ? json(422, { status: 422, detail: "not an image" })
+          : json(200, { data: { id: "c1" } }),
     })
     await renderForm()
 
@@ -579,5 +660,14 @@ describe("CardForm image", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /not an image/
     )
+    await screen.findByRole("img", { name: "Preview of the chosen image" })
+    upload()
+    await screen.findByText(/Uploaded the image of SM-P 004/)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("img")).toBeNull()
+    expect(writes(calls).filter((call) => call.path === "bucket")).toHaveLength(
+      2
+    )
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview")
   })
 })

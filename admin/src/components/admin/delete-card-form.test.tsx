@@ -136,15 +136,35 @@ it("deletes only the selected same-number print by Card ID", async () => {
 })
 
 describe("DeleteCardForm", () => {
+  it("validates the collector number on blur and clears the linked error during correction", async () => {
+    const calls = stubApi()
+    await renderForm()
+    const number = screen.getByLabelText("Collector number")
+    fireEvent.blur(number)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toMatch(/Collector number is required/)
+    expect(number.getAttribute("aria-invalid")).toBe("true")
+    expect(number.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id
+    )
+    fireEvent.change(number, { target: { value: "x".repeat(33) } })
+    expect((await screen.findByRole("alert")).textContent).toMatch(/32/)
+    fireEvent.change(number, { target: { value: "007" } })
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(calls).toEqual([])
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
   it("asks for a set and a number before it offers to delete", async () => {
     const calls = stubApi()
     await renderForm()
 
     openConfirm()
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(
+    const errors = await screen.findAllByRole("alert")
+    expect(errors.map((error) => error.textContent).join(" ")).toMatch(
       /expansion set/i
     )
+    expect(document.activeElement).toBe(screen.getByLabelText("Expansion set"))
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(calls).toEqual([])
   })
