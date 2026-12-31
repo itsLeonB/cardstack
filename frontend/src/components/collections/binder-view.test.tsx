@@ -402,7 +402,9 @@ describe("CreateBinderPanel", () => {
     await screen.findByRole("alert")
     const user = userEvent.setup()
     await user.click(screen.getByRole("combobox", { name: "Layout" }))
-    await user.click(await screen.findByText("3 × 4 (rows × columns)"))
+    await user.click(
+      await screen.findByRole("option", { name: "3 × 4 (rows × columns)" })
+    )
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     await user.click(screen.getByRole("button", { name: "Create binder" }))
 
