@@ -52,11 +52,15 @@ export function EventWorkspace({
     if (canLoadMore) void query.fetchNextPage()
   }
 
+  function refreshEvents() {
+    void client.invalidateQueries({ queryKey: ["infinite", "events", version] })
+    void client.invalidateQueries({ queryKey: ["event", version] })
+  }
+
   function saved(warning: string) {
     if (warning) toast.warning(warning, { duration: Infinity })
     else toast.success("Saved.")
-    void client.invalidateQueries({ queryKey: ["infinite", "events", version] })
-    void client.invalidateQueries({ queryKey: ["event", version] })
+    refreshEvents()
     select({})
   }
 
@@ -156,11 +160,9 @@ export function EventWorkspace({
         <DeletePlayDialog
           target={deleting}
           onClose={() => setDeleting(null)}
+          onChanged={refreshEvents}
           onDeleted={() => {
-            void client.invalidateQueries({
-              queryKey: ["infinite", "events", version],
-            })
-            void client.invalidateQueries({ queryKey: ["event", version] })
+            refreshEvents()
             if (
               selection.eventId === deleting.event.id &&
               (!deleting.round || selection.roundId === deleting.round.id)
@@ -234,7 +236,15 @@ function EventEditor({
           onSaved={(_event, warning) => onSaved(warning)}
         />
       )
-    const round = loaded.rounds?.find((item) => item.id === roundId)
+    const recorded = loaded.rounds?.find((item) => item.id === roundId)
+    const current =
+      query.data?.status === 200
+        ? query.data.data.data.rounds?.find((item) => item.id === roundId)
+        : undefined
+    const round = recorded && {
+      ...recorded,
+      number: current?.number ?? recorded.number,
+    }
     if (roundId && !round)
       return (
         <>

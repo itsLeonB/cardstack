@@ -10741,6 +10741,32 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Confirmed total Rounds, including those hidden by filters.",
+            "explode": false,
+            "in": "query",
+            "name": "roundCount",
+            "required": true,
+            "schema": {
+              "description": "Confirmed total Rounds, including those hidden by filters.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Confirmed total Played Games, including those hidden by filters.",
+            "explode": false,
+            "in": "query",
+            "name": "playedGameCount",
+            "required": true,
+            "schema": {
+              "description": "Confirmed total Played Games, including those hidden by filters.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {

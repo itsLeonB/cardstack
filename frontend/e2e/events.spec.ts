@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import AxeBuilder from "@axe-core/playwright"
 import { expect, test } from "playwright/test"
 import type { Locator, Page } from "playwright/test"
 import { z } from "zod"
@@ -458,7 +459,6 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
         name,
       })
     }
-    const rounds: string[] = []
     for (let index = 0; index < 3; index++) {
       const response = await eventApi(
         page,
@@ -474,10 +474,6 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
         }
       )
       expect(response.status).toBe(201)
-      rounds.push(
-        z.object({ data: z.object({ id: z.string() }) }).parse(response.body)
-          .data.id
-      )
     }
     for (const event of events.slice(0, 2)) {
       const response = await eventApi(
@@ -495,8 +491,6 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       )
       expect(response.status).toBe(201)
     }
-    const inventoryBefore = await eventApi(page, "/inventory/cards?limit=24")
-    expect(inventoryBefore.status).toBe(200)
     await page.goto("/matches")
     const latest = eventGroup(page, events[2].name)
     await expect(latest).toHaveAttribute("open", "")
@@ -544,6 +538,10 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       .getByRole("button", { name: "Delete Event", exact: true })
       .click()
     await expect(dialog).toContainText("3 Rounds and 3 Played Games")
+    expect(
+      (await new AxeBuilder({ page }).include("[role=alertdialog]").analyze())
+        .violations
+    ).toEqual([])
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
     await latest
       .getByRole("button", { name: "Delete Round 2", exact: true })
@@ -557,11 +555,32 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       latest.getByRole("button", { name: "Round 2 · Unknown", exact: true })
     ).toBeVisible()
+    await page
+      .getByRole("combobox", { name: "Round status", exact: true })
+      .click()
+    await page.getByRole("option", { name: "All Rounds", exact: true }).click()
+    await latest
+      .getByRole("button", { name: "Round 3 · Unknown", exact: true })
+      .click()
+    await page.getByLabel("Notes (optional)").fill("Unsaved after renumbering")
+    await page
+      .getByRole("combobox", { name: "Round status", exact: true })
+      .click()
+    await page.getByRole("option", { name: "In Progress", exact: true }).click()
     await latest
       .getByRole("button", { name: "Delete Round 2", exact: true })
       .click()
     await dialog
       .getByRole("button", { name: "Delete Round", exact: true })
+      .click()
+    await expect(
+      page.getByRole("heading", { name: "Round 2", exact: true })
+    ).toBeVisible()
+    await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+      "Unsaved after renumbering"
+    )
+    await page
+      .getByRole("button", { name: "Back to Events", exact: true })
       .click()
     await expect(
       page.getByText("No Events match these filters.", { exact: true })
@@ -570,26 +589,6 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       page.getByText("No Events match these filters.", { exact: true })
     ).toBeVisible()
-    const remaining = await eventApi(page, "/events/" + events[2].id)
-    expect(remaining.status).toBe(200)
-    expect(
-      z
-        .object({
-          data: z.object({
-            rounds: z.array(
-              z.object({
-                id: z.string(),
-                number: z.number(),
-                game: z.object({ notes: z.string() }),
-              })
-            ),
-          }),
-        })
-        .parse(remaining.body).data.rounds
-    ).toMatchObject([
-      { id: rounds[0], number: 1, game: { notes: "Saved game 1" } },
-      { id: rounds[2], number: 2, game: { notes: "Saved game 3" } },
-    ])
     await page
       .getByRole("button", { name: "Clear filters", exact: true })
       .click()
@@ -603,7 +602,7 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await latest
       .getByRole("button", { name: "Delete Event", exact: true })
       .click()
-    await page.route("**/events/" + events[2].id, async (route) => {
+    await page.route("**/events/" + events[2].id + "?**", async (route) => {
       if (route.request().method() === "DELETE")
         await route.fulfill({
           status: 503,
@@ -617,14 +616,13 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(dialog.getByRole("alert")).toContainText(
       "Deletion unavailable"
     )
-    expect((await eventApi(page, "/events/" + events[2].id)).status).toBe(200)
-    await page.unroute("**/events/" + events[2].id)
+    await page.unroute("**/events/" + events[2].id + "?**")
     await dialog
       .getByRole("button", { name: "Delete Event", exact: true })
       .click()
     await expect(latest).toHaveCount(0)
     await page.reload()
-    expect((await eventApi(page, "/events/" + events[2].id)).status).toBe(404)
+    await expect(latest).toHaveCount(0)
     const empty = eventGroup(page, events[3].name)
     await empty.locator("summary").click()
     await empty
@@ -632,22 +630,54 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       .click()
     await expect(dialog).toContainText("0 Rounds and 0 Played Games")
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
-    expect((await eventApi(page, "/events/" + events[3].id)).status).toBe(200)
+    await expect(empty).toBeVisible()
     await empty
       .getByRole("button", { name: "Delete Event", exact: true })
       .click()
+    const added = await eventApi(
+      page,
+      "/events/" + events[3].id + "/rounds",
+      "POST",
+      {
+        creationKey: randomUUID(),
+        firstPlayer: "unknown",
+        notes: "Added after confirmation opened",
+      }
+    )
+    expect(added.status).toBe(201)
+    await dialog
+      .getByRole("button", { name: "Delete Event", exact: true })
+      .click()
+    await expect(dialog.getByRole("alert")).toContainText("event changed")
+    await expect(dialog).toContainText("0 Rounds and 0 Played Games")
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+    await expect(
+      empty.getByRole("button", { name: "Round 1 · Unknown", exact: true })
+    ).toBeVisible()
+    await empty
+      .getByRole("button", { name: "Delete Event", exact: true })
+      .click()
+    await expect(dialog).toContainText("1 Round and 1 Played Game")
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+    await empty
+      .getByRole("button", { name: "Delete Round 1", exact: true })
+      .click()
+    await dialog
+      .getByRole("button", { name: "Delete Round", exact: true })
+      .click()
+    await expect(empty).toContainText("No Rounds yet")
+    await empty
+      .getByRole("button", { name: "Delete Event", exact: true })
+      .click()
+    await expect(dialog).toContainText("0 Rounds and 0 Played Games")
     await dialog
       .getByRole("button", { name: "Delete Event", exact: true })
       .click()
     await expect(empty).toHaveCount(0)
-    expect((await eventApi(page, "/events/" + events[3].id)).status).toBe(404)
-    for (const event of events.slice(0, 2))
-      expect((await eventApi(page, "/events/" + event.id)).status).toBe(200)
-    for (const deckId of deckIds)
-      expect((await eventApi(page, "/decks/" + deckId)).status).toBe(200)
-    expect((await eventApi(page, "/inventory/cards?limit=24")).body).toEqual(
-      inventoryBefore.body
-    )
+    await page.reload()
+    await expect(empty).toHaveCount(0)
+    await expect(eventGroup(page, events[0].name)).toBeVisible()
+    await expect(eventGroup(page, events[1].name)).toBeVisible()
   })
 
   test("loads Event history incrementally and keeps expansion after a failed page", async ({

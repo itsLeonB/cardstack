@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -431,21 +432,61 @@ func TestEventDeletionPreservesOtherHistoryAndInventory(t *testing.T) {
 	for range 3 {
 		eventData[dto.RoundSummary](t, api.Post(path+"/rounds", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "result": "win"}), http.StatusCreated)
 	}
-	assert.Equal(t, http.StatusUnauthorized, api.Delete(path).Code)
-	assert.Equal(t, http.StatusNotFound, api.Delete(path, bearer(other)).Code)
-	assert.Equal(t, http.StatusNotFound, api.Delete("/events/"+uuid.Nil.String(), bearer(owner)).Code)
-	resp = api.Delete(path, bearer(owner))
+	assert.Equal(t, http.StatusUnauthorized, api.Delete(path+"?roundCount=3&playedGameCount=3").Code)
+	assert.Equal(t, http.StatusNotFound, api.Delete(path+"?roundCount=3&playedGameCount=3", bearer(other)).Code)
+	assert.Equal(t, http.StatusNotFound, api.Delete("/events/"+uuid.Nil.String()+"?roundCount=0&playedGameCount=0", bearer(owner)).Code)
+	resp = api.Delete(path+"?roundCount=3&playedGameCount=3", bearer(owner))
 	require.Equal(t, http.StatusNoContent, resp.Code, resp.Body.String())
 	assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(owner)).Code)
-	assert.Equal(t, http.StatusNotFound, api.Delete(path, bearer(owner)).Code)
+	assert.Equal(t, http.StatusNotFound, api.Delete(path+"?roundCount=3&playedGameCount=3", bearer(owner)).Code)
 	assert.Equal(t, []dto.EventSummary{untouchedBefore}, eventData[[]dto.EventSummary](t, api.Get("/events", bearer(owner)), http.StatusOK))
 	assert.Equal(t, foreignBefore, eventData[dto.EventSummary](t, api.Get(foreign, bearer(other)), http.StatusOK))
 	assert.Equal(t, legacy, getPlayedMatch(t, api, owner, legacy.ID))
 	assert.JSONEq(t, inventoryBefore, api.Get("/inventory/cards", bearer(owner)).Body.String())
 	assert.JSONEq(t, deckBefore, api.Get("/decks/"+deck.ID.String(), bearer(owner)).Body.String())
-	resp = api.Delete(untouched, bearer(owner))
+	resp = api.Delete(untouched+"?roundCount=0&playedGameCount=0", bearer(owner))
 	require.Equal(t, http.StatusNoContent, resp.Code, resp.Body.String())
 	assert.Empty(t, eventData[[]dto.EventSummary](t, api.Get("/events", bearer(owner)), http.StatusOK))
+}
+
+func TestEventDeletionRequiresFreshCounts(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	deck := createPlayedMatchDeck(t, api, owner, deckCards(t, api, "Budew"), "")
+	path := createEventPath(t, api, owner, deck.ID)
+	confirmed := eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+	require.Zero(t, confirmed.RoundCount)
+	require.Zero(t, confirmed.PlayedGameCount)
+	round := eventData[dto.RoundSummary](t, api.Post(path+"/rounds", bearer(owner), map[string]any{"creationKey": uuid.NewString()}), http.StatusCreated)
+	resp := api.Delete(path+"?roundCount=0&playedGameCount=0", bearer(owner))
+	require.Equal(t, http.StatusConflict, resp.Code, resp.Body.String())
+	assert.Contains(t, resp.Body.String(), "this event changed; review the counts and confirm deletion again")
+	current := eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+	require.Len(t, current.Rounds, 1)
+	assert.Equal(t, round, current.Rounds[0])
+	assert.Equal(t, 1, current.RoundCount)
+	assert.Equal(t, 1, current.PlayedGameCount)
+	resp = api.Delete(path+"?roundCount=1&playedGameCount=1", bearer(owner))
+	require.Equal(t, http.StatusNoContent, resp.Code, resp.Body.String())
+	assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(owner)).Code)
+}
+
+func TestEventDeletionRejectsInvalidCounts(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	deck := createPlayedMatchDeck(t, api, owner, deckCards(t, api, "Budew"), "")
+	path := createEventPath(t, api, owner, deck.ID)
+	for _, query := range []string{"", "?roundCount=0", "?playedGameCount=0", "?roundCount=-1&playedGameCount=0", "?roundCount=0&playedGameCount=-1", "?roundCount=no&playedGameCount=0", "?roundCount=0&playedGameCount=1"} {
+		t.Run(query, func(t *testing.T) {
+			resp := api.Delete(path+query, bearer(owner))
+			if query == "?roundCount=0&playedGameCount=1" {
+				assert.Equal(t, http.StatusConflict, resp.Code, resp.Body.String())
+			} else {
+				assert.Equal(t, http.StatusUnprocessableEntity, resp.Code, resp.Body.String())
+			}
+			assert.Equal(t, http.StatusOK, api.Get(path, bearer(owner)).Code)
+		})
+	}
 }
 
 func TestEventRoundDeletionWithCompetingWrites(t *testing.T) {
@@ -512,7 +553,7 @@ func TestEventDeletionWithCompetingWrites(t *testing.T) {
 	start := make(chan struct{})
 	var group sync.WaitGroup
 	var deleted, created, updated, roundUpdated *httptest.ResponseRecorder
-	group.Go(func() { <-start; deleted = api.Delete(path, bearer(owner)) })
+	group.Go(func() { <-start; deleted = api.Delete(path+"?roundCount=1&playedGameCount=1", bearer(owner)) })
 	group.Go(func() {
 		<-start
 		created = api.Post(path+"/rounds", bearer(owner), map[string]any{"creationKey": uuid.NewString()})
@@ -527,10 +568,16 @@ func TestEventDeletionWithCompetingWrites(t *testing.T) {
 	})
 	close(start)
 	group.Wait()
-	require.Equal(t, http.StatusNoContent, deleted.Code, deleted.Body.String())
+	require.Contains(t, []int{http.StatusNoContent, http.StatusConflict}, deleted.Code, deleted.Body.String())
 	assert.Contains(t, []int{http.StatusCreated, http.StatusNotFound}, created.Code, created.Body.String())
 	for _, resp := range []*httptest.ResponseRecorder{updated, roundUpdated} {
 		assert.Contains(t, []int{http.StatusOK, http.StatusNotFound}, resp.Code, resp.Body.String())
+	}
+	if deleted.Code == http.StatusConflict {
+		current := eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+		assert.NotEmpty(t, current.Rounds)
+		resp := api.Delete(fmt.Sprintf("%s?roundCount=%d&playedGameCount=%d", path, current.RoundCount, current.PlayedGameCount), bearer(owner))
+		require.Equal(t, http.StatusNoContent, resp.Code, resp.Body.String())
 	}
 	assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(owner)).Code)
 	assert.Empty(t, eventData[[]dto.EventSummary](t, api.Get("/events", bearer(owner)), http.StatusOK))

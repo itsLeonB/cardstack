@@ -423,6 +423,63 @@ func (_c *MockEventRepository_GetOwnedEvent_Call) RunAndReturn(run func(context.
 	return _c
 }
 
+// GetOwnedRound provides a mock function with given fields: _a0, _a1
+func (_m *MockEventRepository) GetOwnedRound(_a0 context.Context, _a1 dto.RoundLookup) (entity.EventRound, error) {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetOwnedRound")
+	}
+
+	var r0 entity.EventRound
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, dto.RoundLookup) (entity.EventRound, error)); ok {
+		return rf(_a0, _a1)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, dto.RoundLookup) entity.EventRound); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Get(0).(entity.EventRound)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, dto.RoundLookup) error); ok {
+		r1 = rf(_a0, _a1)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockEventRepository_GetOwnedRound_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetOwnedRound'
+type MockEventRepository_GetOwnedRound_Call struct {
+	*mock.Call
+}
+
+// GetOwnedRound is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 dto.RoundLookup
+func (_e *MockEventRepository_Expecter) GetOwnedRound(_a0 interface{}, _a1 interface{}) *MockEventRepository_GetOwnedRound_Call {
+	return &MockEventRepository_GetOwnedRound_Call{Call: _e.mock.On("GetOwnedRound", _a0, _a1)}
+}
+
+func (_c *MockEventRepository_GetOwnedRound_Call) Run(run func(_a0 context.Context, _a1 dto.RoundLookup)) *MockEventRepository_GetOwnedRound_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(dto.RoundLookup))
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_GetOwnedRound_Call) Return(_a0 entity.EventRound, _a1 error) *MockEventRepository_GetOwnedRound_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockEventRepository_GetOwnedRound_Call) RunAndReturn(run func(context.Context, dto.RoundLookup) (entity.EventRound, error)) *MockEventRepository_GetOwnedRound_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Insert provides a mock function with given fields: ctx, model
 func (_m *MockEventRepository) Insert(ctx context.Context, model entity.Event) (entity.Event, error) {
 	ret := _m.Called(ctx, model)

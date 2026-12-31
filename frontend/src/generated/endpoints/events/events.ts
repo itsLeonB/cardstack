@@ -27,6 +27,7 @@ import type {
 import type {
   CreateEventInputBody,
   CreateRoundInputBody,
+  DeleteEventParams,
   EnvelopeEventSummary,
   EnvelopeRoundSummary,
   EnvelopeWithMetaListEventSummaryPaginationMeta,
@@ -331,20 +332,29 @@ export type deleteEventResponseError = (deleteEventResponse503 | deleteEventResp
 
 export type deleteEventResponse = (deleteEventResponseSuccess | deleteEventResponseError)
 
-export const getDeleteEventUrl = (eventId: string,) => {
+export const getDeleteEventUrl = (eventId: string,
+    params: DeleteEventParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}`
+  return stringifiedParams.length > 0 ? `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}?${stringifiedParams}` : `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/events/${eventId}`
 }
 
 /**
  * @summary Delete an owned Event, all its Rounds and Played Games
  */
-export const deleteEvent = async (eventId: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteEventResponse> => {
+export const deleteEvent = async (eventId: string,
+    params: DeleteEventParams, options?: Parameters<typeof customFetch>[1]): Promise<deleteEventResponse> => {
 
-  return customFetch<deleteEventResponse>(getDeleteEventUrl(eventId),
+  return customFetch<deleteEventResponse>(getDeleteEventUrl(eventId,params),
   {
     ...options,
     method: 'DELETE'
@@ -374,9 +384,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteEvent>>, DeleteEventMutationVariables> = (props) => {
-          const {eventId} = props ?? {};
+          const {eventId,params} = props ?? {};
 
-          return  deleteEvent(eventId,requestOptions)
+          return  deleteEvent(eventId,params,requestOptions)
         }
 
 
@@ -389,7 +399,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteEventMutationResult = NonNullable<Awaited<ReturnType<typeof deleteEvent>>>
 
     export type DeleteEventMutationError = ErrorModel
-    export type DeleteEventMutationVariables = {eventId: string}
+    export type DeleteEventMutationVariables = {eventId: string;params: DeleteEventParams}
 
     /**
  * @summary Delete an owned Event, all its Rounds and Played Games

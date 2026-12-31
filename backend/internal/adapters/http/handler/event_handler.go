@@ -36,6 +36,12 @@ type getEventInput struct {
 	EventID uuid.UUID `path:"eventId"`
 }
 
+type deleteEventInput struct {
+	EventID         uuid.UUID `path:"eventId"`
+	RoundCount      int       `query:"roundCount" required:"true" minimum:"0" doc:"Confirmed total Rounds, including those hidden by filters."`
+	PlayedGameCount int       `query:"playedGameCount" required:"true" minimum:"0" doc:"Confirmed total Played Games, including those hidden by filters."`
+}
+
 type deleteRoundInput struct {
 	EventID uuid.UUID `path:"eventId"`
 	RoundID uuid.UUID `path:"roundId"`
@@ -127,16 +133,16 @@ func (h *EventHandler) deleteRound(ctx context.Context, in deleteRoundInput) err
 	return h.events.DeleteRound(ctx, dto.RoundLookup{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, RoundID: in.RoundID})
 }
 
-func (h *EventHandler) delete(ctx context.Context, in getEventInput) error {
+func (h *EventHandler) delete(ctx context.Context, in deleteEventInput) error {
 	profileID, err := requireProfileID(ctx)
 	if err != nil {
 		return err
 	}
-	return h.events.Delete(ctx, dto.EventLookup{ProfileID: profileID, EventID: in.EventID})
+	return h.events.Delete(ctx, dto.EventDeleteRequest{EventLookup: dto.EventLookup{ProfileID: profileID, EventID: in.EventID}, RoundCount: in.RoundCount, PlayedGameCount: in.PlayedGameCount})
 }
 func (h *EventHandler) Routes() []endpoint.Registrable {
 	return []endpoint.Registrable{
-		endpoint.NewNoBody(endpoint.NoBodyEndpoint[getEventInput]{OperationID: "delete-event", Method: http.MethodDelete, Path: "/events/{eventId}", Summary: "Delete an owned Event, all its Rounds and Played Games", Tags: []string{"events"}, Secured: true, HandlerFunc: h.delete}),
+		endpoint.NewNoBody(endpoint.NoBodyEndpoint[deleteEventInput]{OperationID: "delete-event", Method: http.MethodDelete, Path: "/events/{eventId}", Summary: "Delete an owned Event, all its Rounds and Played Games", Tags: []string{"events"}, Secured: true, HandlerFunc: h.delete}),
 		endpoint.NewNoBody(endpoint.NoBodyEndpoint[deleteRoundInput]{OperationID: "delete-round", Method: http.MethodDelete, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Delete an owned Round and its Played Game, then renumber later Rounds", Tags: []string{"events"}, Secured: true, HandlerFunc: h.deleteRound}),
 		endpoint.New(endpoint.Endpoint[createRoundInput, dto.RoundSummary]{OperationID: "create-round", Method: http.MethodPost, Path: "/events/{eventId}/rounds", Summary: "Append one BO1 Round to an owned Event", Tags: []string{"events"}, SuccessCode: http.StatusCreated, Secured: true, HandlerFunc: h.createRound}),
 		endpoint.New(endpoint.Endpoint[updateRoundInput, dto.RoundSummary]{OperationID: "update-round", Method: http.MethodPut, Path: "/events/{eventId}/rounds/{roundId}", Summary: "Replace the opponent and game of a Round", Tags: []string{"events"}, SuccessCode: http.StatusOK, Secured: true, HandlerFunc: h.updateRound}),

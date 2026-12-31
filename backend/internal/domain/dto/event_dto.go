@@ -37,6 +37,11 @@ type PlayedGameSummary struct {
 }
 type EventLookup struct{ ProfileID, EventID uuid.UUID }
 
+type EventDeleteRequest struct {
+	EventLookup
+	RoundCount, PlayedGameCount int
+}
+
 type RoundLookup struct {
 	EventLookup
 	RoundID uuid.UUID

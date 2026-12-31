@@ -9,12 +9,14 @@ import (
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type EventRepository interface {
 	crud.Repository[entity.Event]
 	NextRoundNumber(context.Context, uuid.UUID) (int, error)
 	GetOwnedEvent(context.Context, uuid.UUID, uuid.UUID, bool) (entity.Event, error)
+	GetOwnedRound(context.Context, dto.RoundLookup) (entity.EventRound, error)
 	FindPage(context.Context, dto.EventListRequest) ([]entity.Event, int, error)
 }
 type eventRepository struct{ crud.Repository[entity.Event] }
@@ -51,6 +53,29 @@ func (r *eventRepository) GetOwnedEvent(ctx context.Context, profileID, id uuid.
 		return entity.Event{}, ungerr.NotFoundError("event not found")
 	}
 	return event, nil
+}
+
+// GetOwnedRound locks the Event before its Round to serialize all Event writers.
+func (r *eventRepository) GetOwnedRound(ctx context.Context, req dto.RoundLookup) (entity.EventRound, error) {
+	event, err := r.GetOwnedEvent(ctx, req.ProfileID, req.EventID, true)
+	if err != nil {
+		return entity.EventRound{}, err
+	}
+	if req.RoundID == uuid.Nil {
+		return entity.EventRound{}, ungerr.NotFoundError("round not found")
+	}
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return entity.EventRound{}, err
+	}
+	var round entity.EventRound
+	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND event_id = ?", req.RoundID, event.ID).Find(&round).Error; err != nil {
+		return entity.EventRound{}, ungerr.Wrap(err, "finding owned round")
+	}
+	if round.IsZero() {
+		return entity.EventRound{}, ungerr.NotFoundError("round not found")
+	}
+	return round, nil
 }
 func (r *eventRepository) FindPage(ctx context.Context, req dto.EventListRequest) ([]entity.Event, int, error) {
 	db, err := r.GetGormInstance(ctx)

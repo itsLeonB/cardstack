@@ -52,6 +52,7 @@ export * from './createRoundInputBodyResult.ts';
 export * from './deckBody.ts';
 export * from './deckKeyPokemon.ts';
 export * from './deckSummary.ts';
+export * from './deleteEventParams.ts';
 export * from './envelopeBinderLayout.ts';
 export * from './envelopeBinderPage.ts';
 export * from './envelopeBinderPageConfirmationResult.ts';

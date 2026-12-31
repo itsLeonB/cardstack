@@ -25,10 +25,12 @@ export interface PlayDeletion {
 export function DeletePlayDialog({
   target,
   onClose,
+  onChanged,
   onDeleted,
 }: {
   target: PlayDeletion
   onClose: () => void
+  onChanged: () => void
   onDeleted: () => void
 }) {
   const version = useDeckSessionVersion()
@@ -41,8 +43,12 @@ export function DeletePlayDialog({
         () =>
           target.round
             ? deleteRound(target.event.id, target.round.id)
-            : deleteEvent(target.event.id)
+            : deleteEvent(target.event.id, {
+                roundCount: target.event.roundCount,
+                playedGameCount: target.event.playedGameCount,
+              })
       )
+      if (response.status === 409) onChanged()
       if (response.status !== 204)
         throw new Error(errorDetail(response, "Could not delete this record."))
       return response

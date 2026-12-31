@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import type { EventSelection } from "./event-workspace"
+import { buildDeckOptions } from "@/lib/decks"
 import { useMatchDeckChoices } from "@/lib/played-matches"
 
 export function EventHistoryFilters({
@@ -23,26 +24,7 @@ export function EventHistoryFilters({
     choices.data?.pages.flatMap((page) =>
       page.status === 200 ? (page.data.data ?? []) : []
     ) ?? []
-  const options = decks.map((deck, index) => {
-    const duplicates = decks.filter(
-      (item) => item.displayName === deck.displayName
-    )
-    const build = decks
-      .slice(0, index + 1)
-      .filter((item) => item.displayName === deck.displayName).length
-    return {
-      value: deck.id,
-      label:
-        duplicates.length > 1
-          ? `${deck.displayName} · Build ${build}`
-          : deck.displayName,
-    }
-  })
-  if (
-    selection.deckId &&
-    !options.some((option) => option.value === selection.deckId)
-  )
-    options.push({ value: selection.deckId, label: "Saved Deck" })
+  const options = buildDeckOptions(decks, selection.deckId)
   const failed =
     choices.isError || choices.data?.pages.some((page) => page.status !== 200)
   return (

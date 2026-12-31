@@ -5,10 +5,34 @@ import {
   listDecks,
   searchDeckKeyPokemon,
 } from "@/generated/endpoints/decks/decks"
-import type { CardSummary } from "@/generated/models"
+import type { CardSummary, DeckSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { infinitePages, mergePages } from "@/lib/infinite-pages"
 import { readInSession } from "@/lib/session"
+
+export function buildDeckOptions(
+  decks: Pick<DeckSummary, "id" | "displayName">[],
+  selectedId?: string
+) {
+  const options = decks.map((deck, index) => {
+    const duplicates = decks.filter(
+      (item) => item.displayName === deck.displayName
+    )
+    const build = decks
+      .slice(0, index + 1)
+      .filter((item) => item.displayName === deck.displayName).length
+    return {
+      value: deck.id,
+      label:
+        duplicates.length > 1
+          ? `${deck.displayName} · Build ${build}`
+          : deck.displayName,
+    }
+  })
+  if (selectedId && !options.some((option) => option.value === selectedId))
+    options.push({ value: selectedId, label: "Saved Deck" })
+  return options
+}
 
 export function useDeckSessionVersion() {
   return useSyncExternalStore(

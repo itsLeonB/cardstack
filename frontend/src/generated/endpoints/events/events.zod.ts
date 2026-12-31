@@ -141,6 +141,17 @@ export const DeleteEventParams = zod.object({
   "eventId": zod.string()
 })
 
+export const deleteEventQueryRoundCountMin = 0;
+
+export const deleteEventQueryPlayedGameCountMin = 0;
+
+
+
+export const DeleteEventQueryParams = zod.object({
+  "roundCount": zod.int().min(deleteEventQueryRoundCountMin).describe('Confirmed total Rounds, including those hidden by filters.'),
+  "playedGameCount": zod.int().min(deleteEventQueryPlayedGameCountMin).describe('Confirmed total Played Games, including those hidden by filters.')
+})
+
 export const DeleteEventResponse = zod.void()
 
 /**

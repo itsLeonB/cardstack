@@ -35,6 +35,7 @@ import {
 } from "@/generated/endpoints/events/events.zod"
 import type { EventSummary } from "@/generated/models"
 import { z } from "zod"
+import { buildDeckOptions } from "@/lib/decks"
 import { useMatchDeckChoices } from "@/lib/played-matches"
 import { useEventSave } from "@/lib/use-event-save"
 import { newSubmissionId } from "@/lib/submission-id"
@@ -80,23 +81,7 @@ export function EventForm({
     choices.data?.pages.flatMap((page) =>
       page.status === 200 ? (page.data.data ?? []) : []
     ) ?? []
-  const options = decks.map((deck, index) => {
-    const duplicates = decks.filter(
-      (item) => item.displayName === deck.displayName
-    )
-    const build = decks
-      .slice(0, index + 1)
-      .filter((item) => item.displayName === deck.displayName).length
-    return {
-      value: deck.id,
-      label:
-        duplicates.length > 1
-          ? `${deck.displayName} · Build ${build}`
-          : deck.displayName,
-    }
-  })
-  if (deckId && !options.some((option) => option.value === deckId))
-    options.push({ value: deckId, label: "Saved Deck" })
+  const options = buildDeckOptions(decks, deckId)
   // Editing keeps the recorded details unless the player picks a Deck.
   if (event)
     options.unshift({
