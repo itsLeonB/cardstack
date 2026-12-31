@@ -47,6 +47,122 @@ const event: EventSummary = {
   ],
 }
 
+it("validates Round fields on blur and submit and saves corrections", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: event.rounds![0] })
+      }
+      return Response.json({ data: event })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const opponent = await screen.findByRole("textbox", {
+    name: "Opponent Deck name (optional)",
+  })
+  fireEvent.change(opponent, { target: { value: "x".repeat(201) } })
+  expect(opponent.getAttribute("aria-invalid")).not.toBe("true")
+  fireEvent.blur(opponent)
+  await vi.waitFor(() =>
+    expect(opponent.getAttribute("aria-invalid")).toBe("true")
+  )
+  const errorId = opponent.getAttribute("aria-describedby")!
+  expect(document.getElementById(errorId)?.textContent).toMatch(/200/)
+  fireEvent.change(opponent, { target: { value: "  Rival Deck  " } })
+  await vi.waitFor(() =>
+    expect(opponent.getAttribute("aria-invalid")).toBe("false")
+  )
+  const notes = screen.getByRole("textbox", { name: "Notes (optional)" })
+  fireEvent.change(notes, { target: { value: "x".repeat(10001) } })
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  expect(notes.getAttribute("aria-invalid")).toBe("true")
+  expect(document.activeElement).toBe(notes)
+  expect(writes).toEqual([])
+  fireEvent.change(notes, { target: { value: "Corrected notes" } })
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      expect.objectContaining({
+        opponentNameOverride: "Rival Deck",
+        notes: "Corrected notes",
+        version: 1,
+        gameId: "game-1",
+      }),
+    ])
+  )
+  client.clear()
+})
+
+it("shows Event field errors on blur and submit, then saves corrected values", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "POST") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: event }, { status: 201 })
+      }
+      return Response.json({
+        data: String(url).includes("/decks") ? [event.deck] : [],
+        meta: { page: 1, limit: 24, total: 0 },
+      })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace selection={{ newEvent: true }} onSelect={vi.fn()} />
+    </QueryClientProvider>
+  )
+  const name = screen.getByRole("textbox", { name: "Event name" })
+  expect(name.getAttribute("aria-invalid")).not.toBe("true")
+  await user.type(name, "   ")
+  expect(screen.queryByRole("alert")).toBeNull()
+  await user.tab()
+  expect(await screen.findByText("Enter an Event name.")).toBeTruthy()
+  expect(name.getAttribute("aria-invalid")).toBe("true")
+  expect(name.getAttribute("aria-describedby")).toBe("event-name-error")
+  await user.clear(name)
+  await user.type(name, "  Local League  ")
+  expect(screen.queryByText("Enter an Event name.")).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Save Event" }))
+  const deck = screen.getByRole("combobox", { name: "Your Deck" })
+  expect(await screen.findByText("Choose a personal Deck.")).toBeTruthy()
+  expect(deck.getAttribute("aria-invalid")).toBe("true")
+  expect(document.activeElement).toBe(deck)
+  expect(writes).toEqual([])
+  await user.click(deck)
+  await user.click(await screen.findByRole("option", { name: /Dragapult ex/ }))
+  await user.click(screen.getByRole("button", { name: "Save Event" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      expect.objectContaining({ name: "Local League", deckId: event.deck.id }),
+    ])
+  )
+  client.clear()
+})
+
 it("unlocks the same game after replaying its completed add", async () => {
   const user = userEvent.setup()
   vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")

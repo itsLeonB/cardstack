@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { z } from "zod"
 import { KeyPokemonSearch } from "@/components/decks/key-pokemon-search"
-import { SaveActions } from "@/components/matches/event-form"
+import { SaveActions } from "@/lib/event-save-actions"
 import { Badge } from "@/components/ui/badge"
 import {
   AlertDialog,
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
@@ -51,6 +53,8 @@ import { useEventSave } from "@/lib/use-event-save"
 import { newSubmissionId } from "@/lib/submission-id"
 
 const roundSaveSchema = z.union([CreateRoundBody, UpdateRoundBody])
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: roundFields } = CreateRoundBody.omit({ creationKey: true })
 
 type RoundSave = ReturnType<
   typeof useEventSave<
@@ -88,13 +92,7 @@ export function RoundForm({
       "creationKey" in input
         ? await createRound(event.id, input)
         : await updateRound(event.id, round!.id, input),
-    onSaved: (response, warning) => {
-      if (
-        (response.status === 200 || response.status === 201) &&
-        "data" in response.data
-      )
-        onSaved(response.data.data, warning)
-    },
+    onSaved,
   })
   const pendingGameId =
     save.restored && "gameId" in save.restored
@@ -182,19 +180,53 @@ function RoundEditor({
     if (focusGame) selectedGame.current?.focus()
   }, [focusGame])
   const initial = save.locked ? save.restored : null
-  const [opponentName, setOpponentName] = useState(
-    initial?.opponentNameOverride ?? round?.opponentNameOverride ?? ""
-  )
-  const [pokemon, setPokemon] = useState(
-    initial?.opponentKeyPokemon ?? round?.opponentKeyPokemon ?? []
-  )
-  const [firstPlayer, setFirstPlayer] = useState(
-    initial?.firstPlayer ?? game?.firstPlayer ?? "unknown"
-  )
-  const [notes, setNotes] = useState(initial?.notes ?? game?.notes ?? "")
-  const [result, setResult] = useState<
-    "in_progress" | "win" | "loss" | "double_loss"
-  >(initial?.result ?? game?.result ?? "in_progress")
+  const formElement = useRef<HTMLFormElement>(null)
+  const fields = {
+    ...roundFields,
+    opponentNameOverride: z
+      .string()
+      .trim()
+      .pipe(roundFields.opponentNameOverride.unwrap()),
+    opponentKeyPokemon: roundFields.opponentKeyPokemon.unwrap().unwrap(),
+    firstPlayer: roundFields.firstPlayer.unwrap(),
+    notes: roundFields.notes.unwrap(),
+  }
+  const form = useForm({
+    defaultValues: {
+      opponentNameOverride:
+        initial?.opponentNameOverride ?? round?.opponentNameOverride ?? "",
+      opponentKeyPokemon:
+        initial?.opponentKeyPokemon ?? round?.opponentKeyPokemon ?? [],
+      firstPlayer: initial?.firstPlayer ?? game?.firstPlayer ?? "unknown",
+      notes: initial?.notes ?? game?.notes ?? "",
+      result: initial?.result ?? game?.result,
+    },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    onSubmitInvalid: () =>
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus(),
+    onSubmit: async ({ value }) => {
+      if (add.locked || add.busy || add.blocked || deletion.isPending) return
+      const details = z.object(fields).parse(value)
+      await save.save(
+        round
+          ? { ...details, version, gameId: game?.id }
+          : { ...details, creationKey: newSubmissionId() }
+      )
+    },
+  })
+  const {
+    opponentNameOverride: opponentName,
+    opponentKeyPokemon: pokemon,
+    firstPlayer,
+    result,
+  } = useStore(form.store, (state) => state.values)
+  const pristine = useStore(form.store, (state) => state.isDefaultValue)
+  const dirty = Boolean(round && !pristine)
   const [searchOpen, setSearchOpen] = useState(false)
   const [version] = useState(round?.game.version ?? 1)
   const finished = Boolean(game?.result)
@@ -205,15 +237,7 @@ function RoundEditor({
     name: `${event.id}:${round?.id ?? "new-round"}:add-game`,
     schema: AddPlayedGameBody,
     request: (input) => addPlayedGame(event.id, round!.id, input),
-    onSaved: (response, warning) => {
-      if (
-        (response.status === 200 || response.status === 201) &&
-        "data" in response.data
-      ) {
-        const next = response.data.data
-        onRoundChanged(next, next.addedGameId, warning)
-      }
-    },
+    onSaved: (next, warning) => onRoundChanged(next, next.addedGameId, warning),
   })
   const deletion = useMutation({
     mutationFn: () =>
@@ -243,14 +267,6 @@ function RoundEditor({
     add.busy ||
     add.blocked ||
     deletion.isPending
-  const dirty = Boolean(
-    round &&
-    (opponentName !== round.opponentNameOverride ||
-      JSON.stringify(pokemon) !== JSON.stringify(round.opponentKeyPokemon) ||
-      firstPlayer !== game?.firstPlayer ||
-      notes !== game?.notes ||
-      result !== (game?.result ?? "in_progress"))
-  )
   const games = round?.games ?? []
   const wins = games.filter((item) => item.result === "win").length
   const losses = games.filter((item) => item.result === "loss").length
@@ -261,22 +277,13 @@ function RoundEditor({
 
   return (
     <form
+      ref={formElement}
+      noValidate
       className="flex min-w-0 flex-col gap-6"
-      onSubmit={(submitEvent) => {
-        submitEvent.preventDefault()
-        if (add.locked || add.busy || add.blocked || deletion.isPending) return
-        const details = {
-          opponentNameOverride: opponentName.trim(),
-          opponentKeyPokemon: pokemon,
-          firstPlayer,
-          notes,
-          result: result === "in_progress" ? undefined : result,
-        }
-        void save.save(
-          round
-            ? { ...details, version, gameId: game?.id }
-            : { ...details, creationKey: newSubmissionId() }
-        )
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (save.locked) void save.retry()
+        else void form.handleSubmit()
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -399,150 +406,259 @@ function RoundEditor({
           No person name or account is needed.
         </FieldDescription>
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="round-opponent">
-              Opponent Deck name (optional)
-            </FieldLabel>
-            <Input
-              id="round-opponent"
-              value={opponentName}
-              maxLength={200}
-              onChange={(change) => setOpponentName(change.target.value)}
-            />
-          </Field>
-          <p className="font-medium break-words">
-            {opponentName.trim() ||
-              pokemon.join(" / ") ||
-              "Unknown Key Pokémon"}
-          </p>
-          {pokemon.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {pokemon.map((name) => (
-                <Button
-                  key={name}
-                  type="button"
-                  variant="secondary"
-                  aria-label={`Remove ${name}`}
-                  onClick={() =>
-                    setPokemon((current) =>
-                      current.filter((item) => item !== name)
-                    )
+          <form.Field
+            name="opponentNameOverride"
+            validators={{ onDynamic: fields.opponentNameOverride }}
+            listeners={{
+              onChange: ({ fieldApi }) => {
+                if (fieldApi.state.meta.isBlurred)
+                  void fieldApi.validate("blur")
+              },
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="round-opponent">
+                  Opponent Deck name (optional)
+                </FieldLabel>
+                <Input
+                  id="round-opponent"
+                  name={field.name}
+                  value={field.state.value}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    field.state.meta.isValid
+                      ? undefined
+                      : "round-opponent-error"
+                  }
+                  onBlur={field.handleBlur}
+                  onChange={(change) => field.handleChange(change.target.value)}
+                />
+                <FieldError
+                  id="round-opponent-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="opponentKeyPokemon"
+            validators={{ onDynamic: fields.opponentKeyPokemon }}
+            listeners={{
+              onChange: ({ fieldApi }) => {
+                if (fieldApi.state.meta.isBlurred)
+                  void fieldApi.validate("blur")
+              },
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <p className="font-medium break-words">
+                  {opponentName.trim() ||
+                    pokemon.join(" / ") ||
+                    "Unknown Key Pokémon"}
+                </p>
+                {pokemon.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {pokemon.map((name) => (
+                      <Button
+                        key={name}
+                        type="button"
+                        variant="secondary"
+                        aria-label={`Remove ${name}`}
+                        onClick={() =>
+                          form.setFieldValue("opponentKeyPokemon", (current) =>
+                            current.filter((item) => item !== name)
+                          )
+                        }
+                      >
+                        <span className="break-words whitespace-normal">
+                          {name}
+                        </span>
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                <details
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "round-pokemon-error"
+                  }
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget))
+                      field.handleBlur()
+                  }}
+                  onToggle={(toggle) =>
+                    setSearchOpen(toggle.currentTarget.open)
                   }
                 >
-                  <span className="break-words whitespace-normal">{name}</span>
-                </Button>
-              ))}
-            </div>
-          )}
-          <details
-            onToggle={(toggle) => setSearchOpen(toggle.currentTarget.open)}
-          >
-            <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
-              Choose opponent Key Pokémon
-            </summary>
-            {searchOpen && (
-              <KeyPokemonSearch
-                selectedNames={pokemon}
-                disabled={disabled}
-                label="Search opponent Key Pokémon"
-                onToggle={(card) =>
-                  setPokemon((current) =>
-                    current.includes(card.name)
-                      ? current.filter((name) => name !== card.name)
-                      : [...current, card.name]
-                  )
-                }
-              />
+                  <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+                    Choose opponent Key Pokémon
+                  </summary>
+                  {searchOpen && (
+                    <KeyPokemonSearch
+                      selectedNames={pokemon}
+                      disabled={disabled}
+                      label="Search opponent Key Pokémon"
+                      onToggle={(card) =>
+                        form.setFieldValue("opponentKeyPokemon", (current) =>
+                          current.includes(card.name)
+                            ? current.filter((name) => name !== card.name)
+                            : [...current, card.name]
+                        )
+                      }
+                    />
+                  )}
+                </details>
+                <FieldError
+                  id="round-pokemon-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
             )}
-          </details>
+          </form.Field>
         </FieldGroup>
       </FieldSet>
       <FieldSet disabled={disabled}>
         <FieldLegend>Game {game?.number ?? 1}</FieldLegend>
         <FieldGroup>
-          <Field>
-            <FieldLabel id="round-first-label">Who went first</FieldLabel>
-            <ToggleGroup
-              aria-labelledby="round-first-label"
-              aria-describedby="round-first-help"
-              variant="outline"
-              size="lg"
-              disabled={disabled}
-              value={firstPlayer === "unknown" ? [] : [firstPlayer]}
-              onValueChange={(values) =>
-                setFirstPlayer(
-                  values[0] === "owner" || values[0] === "opponent"
-                    ? values[0]
-                    : "unknown"
-                )
-              }
-            >
-              <ToggleGroupItem value="owner" type="button">
-                Me
-              </ToggleGroupItem>
-              <ToggleGroupItem value="opponent" type="button">
-                Opponent
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <FieldDescription id="round-first-help">
-              {firstPlayer === "unknown" ? "Unknown" : "Select again to clear."}
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="round-notes">Notes (optional)</FieldLabel>
-            <textarea
-              id="round-notes"
-              rows={4}
-              maxLength={10000}
-              value={notes}
-              onChange={(change) => setNotes(change.target.value)}
-              className="min-h-24 w-full resize-y rounded-xl border border-input bg-input/50 px-3 py-2 text-base outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-            />
-          </Field>
-          <Field>
-            <FieldLabel id="round-result-label">Result</FieldLabel>
-            <ToggleGroup
-              aria-labelledby="round-result-label"
-              aria-describedby="round-result-help"
-              variant="outline"
-              size="lg"
-              className="flex-wrap"
-              disabled={disabled}
-              value={result === "in_progress" ? [] : [result]}
-              onValueChange={(values) => {
-                const next = matchResults.find(
-                  (item) => item.value === values[0]
-                )?.value
-                // A finished Played Game can change its result but not lose it.
-                if (next || !finished) setResult(next ?? "in_progress")
-              }}
-            >
-              {matchResults
-                .filter(
-                  (item) => games.length < 2 || item.value !== "double_loss"
-                )
-                .map((item) => (
-                  <ToggleGroupItem
-                    key={item.value}
-                    value={item.value}
-                    type="button"
-                  >
-                    {item.label}
+          <form.Field
+            name="firstPlayer"
+            validators={{ onDynamic: fields.firstPlayer }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel id="round-first-label">Who went first</FieldLabel>
+                <ToggleGroup
+                  aria-labelledby="round-first-label"
+                  aria-describedby={
+                    field.state.meta.isValid
+                      ? "round-first-help"
+                      : "round-first-help round-first-error"
+                  }
+                  aria-invalid={!field.state.meta.isValid}
+                  onBlur={field.handleBlur}
+                  variant="outline"
+                  size="lg"
+                  disabled={disabled}
+                  value={firstPlayer === "unknown" ? [] : [firstPlayer]}
+                  onValueChange={(values) =>
+                    field.handleChange(
+                      values[0] === "owner" || values[0] === "opponent"
+                        ? values[0]
+                        : "unknown"
+                    )
+                  }
+                >
+                  <ToggleGroupItem value="owner" type="button">
+                    Me
                   </ToggleGroupItem>
-                ))}
-            </ToggleGroup>
-            <FieldDescription id="round-result-help">
-              {finished
-                ? "Choose another result to correct this Played Game."
-                : games.length < 2
-                  ? "No selection means In Progress. Select again to clear. Saving a result finishes this Round."
-                  : "No selection means this Played Game is In Progress. Select again to clear."}{" "}
-              {games.length < 2
-                ? "Double Loss means both players lose."
-                : "BO3 accepts Win and Loss only. The Round finishes at two wins with no unfinished game."}
-            </FieldDescription>
-          </Field>
-          <ResultBadge result={result === "in_progress" ? undefined : result} />
+                  <ToggleGroupItem value="opponent" type="button">
+                    Opponent
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <FieldDescription id="round-first-help">
+                  {firstPlayer === "unknown"
+                    ? "Unknown"
+                    : "Select again to clear."}
+                </FieldDescription>
+                <FieldError
+                  id="round-first-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="notes"
+            validators={{ onDynamic: fields.notes }}
+            listeners={{
+              onChange: ({ fieldApi }) => {
+                if (fieldApi.state.meta.isBlurred)
+                  void fieldApi.validate("blur")
+              },
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="round-notes">Notes (optional)</FieldLabel>
+                <textarea
+                  id="round-notes"
+                  rows={4}
+                  name={field.name}
+                  value={field.state.value}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "round-notes-error"
+                  }
+                  onBlur={field.handleBlur}
+                  onChange={(change) => field.handleChange(change.target.value)}
+                  className="min-h-24 w-full resize-y rounded-xl border border-input bg-input/50 px-3 py-2 text-base outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
+                />
+                <FieldError
+                  id="round-notes-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field name="result" validators={{ onDynamic: fields.result }}>
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel id="round-result-label">Result</FieldLabel>
+                <ToggleGroup
+                  aria-labelledby="round-result-label"
+                  aria-describedby={
+                    field.state.meta.isValid
+                      ? "round-result-help"
+                      : "round-result-help round-result-error"
+                  }
+                  aria-invalid={!field.state.meta.isValid}
+                  onBlur={field.handleBlur}
+                  variant="outline"
+                  size="lg"
+                  className="flex-wrap"
+                  disabled={disabled}
+                  value={result ? [result] : []}
+                  onValueChange={(values) => {
+                    const next = matchResults.find(
+                      (item) => item.value === values[0]
+                    )?.value
+                    // A finished Played Game can change its result but not lose it.
+                    if (next || !finished) form.setFieldValue("result", next)
+                  }}
+                >
+                  {matchResults
+                    .filter(
+                      (item) => games.length < 2 || item.value !== "double_loss"
+                    )
+                    .map((item) => (
+                      <ToggleGroupItem
+                        key={item.value}
+                        value={item.value}
+                        type="button"
+                      >
+                        {item.label}
+                      </ToggleGroupItem>
+                    ))}
+                </ToggleGroup>
+                <FieldDescription id="round-result-help">
+                  {finished
+                    ? "Choose another result to correct this Played Game."
+                    : games.length < 2
+                      ? "No selection means In Progress. Select again to clear. Saving a result finishes this Round."
+                      : "No selection means this Played Game is In Progress. Select again to clear."}{" "}
+                  {games.length < 2
+                    ? "Double Loss means both players lose."
+                    : "BO3 accepts Win and Loss only. The Round finishes at two wins with no unfinished game."}
+                </FieldDescription>
+                <FieldError
+                  id="round-result-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <ResultBadge result={result} />
         </FieldGroup>
       </FieldSet>
       <SaveActions

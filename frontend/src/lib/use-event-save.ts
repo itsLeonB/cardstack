@@ -14,7 +14,10 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
   name: string
   schema: z.ZodType<T>
   request: (input: T) => Promise<R>
-  onSaved: (response: R, warning: string) => void
+  onSaved: (
+    data: Extract<R["data"], { data: object }>["data"],
+    warning: string
+  ) => void
 }) {
   const version = useDeckSessionVersion()
   const sessionId = clerkAuth.currentSessionId()
@@ -93,7 +96,10 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         () => request(payload)
       )
       if (!active()) return
-      if (response.status >= 200 && response.status < 300) {
+      if (
+        (response.status === 200 || response.status === 201) &&
+        hasSaveData<R["data"]>(response.data)
+      ) {
         let warning = ""
         try {
           removeAttempt(payload)
@@ -102,7 +108,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
           warning =
             "Saved, but browser storage cleanup failed. Enable storage before recording another game."
         }
-        onSaved(response, warning)
+        onSaved(response.data.data, warning)
       } else if (
         response.status === 400 &&
         z
@@ -144,6 +150,10 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
     }
   }
 
+  async function retry() {
+    if (attempt !== null) await save(attempt)
+  }
+
   function discard(onDiscard: () => void) {
     if (!active() || busy) return
     try {
@@ -170,6 +180,12 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
     conflict,
     error,
     save,
+    retry,
     discard,
   }
+}
+
+function hasSaveData<T>(data: T): data is Extract<T, { data: object }> {
+  return z.object({ data: z.record(z.string(), z.unknown()) }).safeParse(data)
+    .success
 }
