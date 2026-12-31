@@ -9,7 +9,6 @@ import (
 	crud "github.com/itsLeonB/go-crud"
 	"github.com/itsLeonB/ungerr"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type EventRepository interface {
@@ -19,10 +18,13 @@ type EventRepository interface {
 	GetOwnedRound(context.Context, dto.RoundLookup) (entity.EventRound, error)
 	FindPage(context.Context, dto.EventListRequest) ([]entity.Event, int, error)
 }
-type eventRepository struct{ crud.Repository[entity.Event] }
+type eventRepository struct {
+	crud.Repository[entity.Event]
+	rounds crud.Repository[entity.EventRound]
+}
 
-func NewEventRepository(base crud.Repository[entity.Event]) EventRepository {
-	return &eventRepository{Repository: base}
+func NewEventRepository(base crud.Repository[entity.Event], rounds crud.Repository[entity.EventRound]) EventRepository {
+	return &eventRepository{Repository: base, rounds: rounds}
 }
 
 // The caller holds the Event lock until the new Round commits.
@@ -64,13 +66,9 @@ func (r *eventRepository) GetOwnedRound(ctx context.Context, req dto.RoundLookup
 	if req.RoundID == uuid.Nil {
 		return entity.EventRound{}, ungerr.NotFoundError("round not found")
 	}
-	db, err := r.GetGormInstance(ctx)
+	round, err := r.rounds.FindFirst(ctx, crud.Specification[entity.EventRound]{Model: entity.EventRound{BaseEntity: crud.BaseEntity{ID: req.RoundID}, EventID: event.ID}, ForUpdate: true})
 	if err != nil {
 		return entity.EventRound{}, err
-	}
-	var round entity.EventRound
-	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND event_id = ?", req.RoundID, event.ID).Find(&round).Error; err != nil {
-		return entity.EventRound{}, ungerr.Wrap(err, "finding owned round")
 	}
 	if round.IsZero() {
 		return entity.EventRound{}, ungerr.NotFoundError("round not found")

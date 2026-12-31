@@ -569,15 +569,18 @@ func TestEventDeletionWithCompetingWrites(t *testing.T) {
 	close(start)
 	group.Wait()
 	require.Contains(t, []int{http.StatusNoContent, http.StatusConflict}, deleted.Code, deleted.Body.String())
-	assert.Contains(t, []int{http.StatusCreated, http.StatusNotFound}, created.Code, created.Body.String())
 	for _, resp := range []*httptest.ResponseRecorder{updated, roundUpdated} {
 		assert.Contains(t, []int{http.StatusOK, http.StatusNotFound}, resp.Code, resp.Body.String())
 	}
 	if deleted.Code == http.StatusConflict {
+		added := eventData[dto.RoundSummary](t, created, http.StatusCreated)
 		current := eventData[dto.EventSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
-		assert.NotEmpty(t, current.Rounds)
+		require.Len(t, current.Rounds, 2)
+		assert.ElementsMatch(t, []uuid.UUID{round.ID, added.ID}, []uuid.UUID{current.Rounds[0].ID, current.Rounds[1].ID})
 		resp := api.Delete(fmt.Sprintf("%s?roundCount=%d&playedGameCount=%d", path, current.RoundCount, current.PlayedGameCount), bearer(owner))
 		require.Equal(t, http.StatusNoContent, resp.Code, resp.Body.String())
+	} else {
+		assert.Equal(t, http.StatusNotFound, created.Code, created.Body.String())
 	}
 	assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(owner)).Code)
 	assert.Empty(t, eventData[[]dto.EventSummary](t, api.Get("/events", bearer(owner)), http.StatusOK))
