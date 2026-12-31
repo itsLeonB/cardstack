@@ -347,6 +347,31 @@ describe("Add to Wishlist from the catalog", () => {
     expect(screen.queryByRole("button", { name: /Wishlist/ })).toBeNull()
   })
 
+  it("validates a wanted quantity on blur and submits its corrected value", async () => {
+    const { writes } = await visitCatalog("/catalog/cards/card-1", {
+      signedIn: true,
+    })
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: /^Edit Wishlist quantity for Card 1/,
+      })
+    )
+    const input = screen.getByRole("spinbutton", { name: "Wanted quantity" })
+    await userEvent.clear(input)
+    expect(input.getAttribute("aria-invalid")).toBe("false")
+    await userEvent.tab()
+    expect(await screen.findByText(/Enter a whole quantity/)).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(writes).toEqual([])
+    await userEvent.type(input, "4")
+    expect(screen.queryByText(/Enter a whole quantity/)).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByText("Want 4 of Card 1.")
+    expect(writes).toEqual([
+      { method: "PUT", path: "/wishlist/items/card-1", body: { quantity: 4 } },
+    ])
+  })
+
   it("adds a Card from its catalog page", async () => {
     const { writes } = await visitCatalog("/catalog/cards/card-1", {
       signedIn: true,

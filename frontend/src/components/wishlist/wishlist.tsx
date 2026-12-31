@@ -1,4 +1,27 @@
-import { useEffect, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
+import { useForm, useStore } from "@tanstack/react-form"
+import {
+  SetWishlistItemBody,
+  setWishlistItemBodyQuantityMax as MAX_WANTED,
+} from "@/generated/endpoints/wishlist/wishlist.zod"
+import { Field, FieldError } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  blurValidationLogic,
+  quantityValidator,
+  revalidateBlurredField,
+  submitValidatedForm,
+  focusFirstInvalidField,
+} from "@/lib/form-validation"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query"
 import { RiAddLine, RiSubtractLine } from "@remixicon/react"
 import { CatalogFilterPanel } from "@/components/catalog/filter-panel"
@@ -69,9 +92,11 @@ export function Wishlist({ search, onSearchChange }: WishlistProps) {
   // Always mounted: a live region that appears together with its text is often not announced.
   const [announcement, setAnnouncement] = useState("")
   const [clearError, setClearError] = useState("")
+  const [clearOpen, setClearOpen] = useState(false)
   const [presetOpen, setPresetOpen] = useState(false)
 
   function clearFulfilledItems() {
+    if (clearFulfilled.isPending) return
     setClearError("")
     clearFulfilled.mutate(undefined, {
       onSuccess: (response) => {
@@ -81,6 +106,7 @@ export function Wishlist({ search, onSearchChange }: WishlistProps) {
           )
           return
         }
+        setClearOpen(false)
         const removed = response.data.data?.removed ?? 0
         setAnnouncement(
           removed === 0
@@ -121,7 +147,10 @@ export function Wishlist({ search, onSearchChange }: WishlistProps) {
             aria-disabled={clearFulfilled.isPending}
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onClick={() => {
-              if (!clearFulfilled.isPending) clearFulfilledItems()
+              if (!clearFulfilled.isPending) {
+                setClearError("")
+                setClearOpen(true)
+              }
             }}
           >
             Clear fulfilled
@@ -138,11 +167,6 @@ export function Wishlist({ search, onSearchChange }: WishlistProps) {
         <p role="status" className="text-sm empty:sr-only">
           {announcement}
         </p>
-        {clearError && (
-          <p role="alert" className="text-sm text-destructive">
-            {clearError}
-          </p>
-        )}
       </div>
 
       <InfiniteCardResults
@@ -161,7 +185,37 @@ export function Wishlist({ search, onSearchChange }: WishlistProps) {
         }}
       />
 
+      <AlertDialog
+        open={clearOpen}
+        onOpenChange={(next) => {
+          if (!clearFulfilled.isPending) setClearOpen(next)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear fulfilled Cards?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Remove every Card you own enough of from your Wishlist. Cards you
+              still need will stay.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {clearError && <FieldError>{clearError}</FieldError>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clearFulfilled.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              disabled={clearFulfilled.isPending}
+              onClick={clearFulfilledItems}
+            >
+              {clearFulfilled.isPending ? "Clearing…" : "Clear fulfilled Cards"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <PresetSheet
+        onAnnounce={setAnnouncement}
         open={presetOpen}
         onOpenChange={setPresetOpen}
         expansionSets={presetFacets?.expansionSets ?? []}
@@ -187,37 +241,54 @@ function WishlistItemControl({
   const queryClient = useQueryClient()
   const save = useSetWishlistItem()
   const remove = useRemoveWishlistItem()
-  const [wanted, setWanted] = useState<number | null>(null)
+  const errorId = useId()
+  const formElement = useRef<HTMLFormElement>(null)
+  const confirmedQuantity = useRef(item.wantedQuantity)
+  const form = useForm({
+    defaultValues: { quantity: String(item.wantedQuantity) },
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
+    onSubmit: ({ value }) => {
+      const quantity = Number(value.quantity)
+      if (quantity !== confirmedQuantity.current) setQuantity(quantity)
+    },
+  })
+  const draft = useStore(form.store, (state) => state.values.quantity)
   const [error, setError] = useState("")
   const name = item.card.name
-  const shown = wanted ?? item.wantedQuantity
+  const parsed = SetWishlistItemBody.safeParse({ quantity: Number(draft) })
+  const shown = parsed.success
+    ? parsed.data.quantity
+    : confirmedQuantity.current
   const pending = save.isPending || remove.isPending
 
   // Fresh server data wins over the optimistic value once it arrives.
   useEffect(() => {
-    setWanted(null)
-  }, [item.wantedQuantity])
+    confirmedQuantity.current = item.wantedQuantity
+    form.setFieldValue("quantity", String(confirmedQuantity.current))
+  }, [form, item.wantedQuantity])
 
   function setQuantity(quantity: number) {
-    if (quantity < 1 || pending) return
+    if (pending || !SetWishlistItemBody.safeParse({ quantity }).success) return
     setError("")
-    setWanted(quantity)
+    form.setFieldValue("quantity", String(quantity))
     save.mutate(
       { cardId: item.card.id, data: { quantity } },
       {
         onSuccess: (response) => {
           if (response.status !== 204) {
-            setWanted(null)
+            form.setFieldValue("quantity", String(confirmedQuantity.current))
             setError(
               response.data.detail ?? "Could not change this wanted quantity."
             )
             return
           }
+          confirmedQuantity.current = quantity
           onAnnounce(`Want ${quantity} of ${name}.`)
           invalidateWishlist(queryClient)
         },
         onError: () => {
-          setWanted(null)
+          form.setFieldValue("quantity", String(confirmedQuantity.current))
           setError(NETWORK_ERROR)
         },
       }
@@ -244,7 +315,20 @@ function WishlistItemControl({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <form
+      ref={formElement}
+      noValidate
+      className="flex flex-col gap-1.5"
+      onBlur={async (event) => {
+        if (event.currentTarget.contains(event.relatedTarget) || pending) return
+        await form.validateAllFields("blur")
+        if (form.state.isValid) await form.handleSubmit()
+      }}
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!pending) void submitValidatedForm(form)
+      }}
+    >
       <p className="text-sm font-medium">
         <span className="sr-only">
           {item.ownedQuantity} owned of {shown} wanted
@@ -254,43 +338,82 @@ function WishlistItemControl({
         </span>
       </p>
       {item.fulfilled && <p className="text-xs font-medium">Fulfilled</p>}
-      <div className="flex flex-wrap items-center gap-1">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label={`Decrease wanted quantity of ${name}`}
-          disabled={shown <= 1 || pending}
-          onClick={() => setQuantity(shown - 1)}
-        >
-          <RiSubtractLine />
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label={`Increase wanted quantity of ${name}`}
-          disabled={pending}
-          onClick={() => setQuantity(shown + 1)}
-        >
-          <RiAddLine />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`Remove ${name} from your Wishlist`}
-          disabled={pending}
-          onClick={removeItem}
-        >
-          Remove
-        </Button>
-      </div>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
+      <form.Field
+        name="quantity"
+        validators={{
+          onDynamic: quantityValidator(
+            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+            SetWishlistItemBody.shape.quantity,
+            MAX_WANTED
+          ),
+        }}
+        listeners={{ onChange: revalidateBlurredField }}
+      >
+        {(field) => (
+          <Field data-invalid={!field.state.meta.isValid}>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label={`Decrease wanted quantity of ${name}`}
+                disabled={shown <= 1 || pending}
+                onClick={() => setQuantity(shown - 1)}
+              >
+                <RiSubtractLine />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label={`Increase wanted quantity of ${name}`}
+                disabled={shown >= MAX_WANTED || pending}
+                onClick={() => setQuantity(shown + 1)}
+              >
+                <RiAddLine />
+              </Button>
+              <Input
+                name={field.name}
+                type="number"
+                min={1}
+                max={MAX_WANTED}
+                step={1}
+                inputMode="numeric"
+                className="w-24"
+                aria-label={"Wanted quantity of " + name}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  !field.state.meta.isValid ? errorId : undefined
+                }
+                disabled={pending}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={pending}
+                aria-label={"Save wanted quantity of " + name}
+              >
+                Save
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Remove ${name} from your Wishlist`}
+                disabled={pending}
+                onClick={removeItem}
+              >
+                Remove
+              </Button>
+            </div>
+            <FieldError id={errorId} errors={field.state.meta.errors} />
+          </Field>
+        )}
+      </form.Field>
+      {error && <FieldError>{error}</FieldError>}
+    </form>
   )
 }

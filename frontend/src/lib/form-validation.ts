@@ -1,3 +1,4 @@
+import type { ZodNumber } from "zod"
 import { revalidateLogic } from "@tanstack/react-form"
 import type { AnyFieldApi, AnyFormApi } from "@tanstack/react-form"
 
@@ -22,4 +23,16 @@ export async function submitValidatedForm(form: AnyFormApi) {
   // Form can stop before validation when a blurred field is already invalid.
   await form.validateAllFields("submit")
   await form.handleSubmit()
+}
+
+export function quantityValidator(schema: ZodNumber, maximum: number) {
+  return ({ value }: { value: string }) =>
+    schema.safeParse(Number(value)).success
+      ? undefined
+      : {
+          message:
+            "Enter a whole quantity from 1 to " +
+            maximum.toLocaleString("en-US") +
+            ".",
+        }
 }
