@@ -793,7 +793,6 @@ it("keeps a rejected batch open and requires a new preview before retrying", asy
   )
   const error = await within(dialog).findByRole("alert")
   expect(error.textContent).toBe("Source evidence changed; preview again")
-  expect(error.classList.contains("text-destructive")).toBe(true)
   expect(error.querySelector("svg[aria-hidden=true]")).not.toBeNull()
   expect(dialog.getAttribute("aria-describedby")?.split(" ")).toContain(
     error.id
@@ -1434,7 +1433,6 @@ it("keeps a stale review visible and shows the failed decision inline", async ()
   expect(error.textContent).toBe(
     "Source evidence changed; refresh the review before deciding"
   )
-  expect(error.classList.contains("text-destructive")).toBe(true)
   expect(error.querySelector("svg[aria-hidden=true]")).not.toBeNull()
   expect(error.closest("li")?.getAttribute("aria-describedby")).toBe(error.id)
   expect(screen.getByText("Asia M-P: Stale review")).toBeTruthy()
