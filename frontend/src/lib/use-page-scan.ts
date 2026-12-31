@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import { useForm, useStore } from "@tanstack/react-form"
+import { blurValidationLogic } from "./form-validation"
 import { matchScannedCard } from "@/generated/endpoints/scan/scan"
 import type {
   BinderPageSlotBody,
@@ -61,19 +63,25 @@ const isUnfinished = (cell: PageCell) =>
  */
 export function usePageMatches(
   resumed: PageCell[] = [],
-  filter: ScanFilter = NO_SCAN_FILTER
+  filter: ScanFilter = NO_SCAN_FILTER,
+  onSubmit?: () => Promise<void>
 ) {
-  const [cells, setCells] = useState<PageCell[]>(() =>
-    resumed.map((cell): PageCell =>
-      isUnfinished(cell)
-        ? {
-            ...cell,
-            filter: cell.filter ?? NO_SCAN_FILTER,
-            match: { status: "queued" },
-          }
-        : cell
-    )
-  )
+  const form = useForm({
+    defaultValues: {
+      cells: resumed.map((cell): PageCell =>
+        isUnfinished(cell)
+          ? {
+              ...cell,
+              filter: cell.filter ?? NO_SCAN_FILTER,
+              match: { status: "queued" },
+            }
+          : cell
+      ),
+    },
+    validationLogic: blurValidationLogic,
+    onSubmit: async () => onSubmit?.(),
+  })
+  const cells = useStore(form.store, (state) => state.values.cells)
   // Each start bumps this, so a match still running from the last start
   // cannot write into the new cells.
   const generation = useRef(0)
@@ -120,7 +128,7 @@ export function usePageMatches(
   )
 
   function patch(index: number, change: Partial<PageCell>) {
-    setCells((list) =>
+    form.setFieldValue("cells", (list) =>
       list.map((cell, i) => (i === index ? { ...cell, ...change } : cell))
     )
   }
@@ -140,13 +148,15 @@ export function usePageMatches(
   }, [])
 
   return {
+    form,
     cells,
     pending: cells.some(isUnfinished),
     /** Starts the matches for the cells, in grid order, replacing any still running. */
     start(photos: Blob[], scanFilter: ScanFilter) {
       generation.current++
       queue.cancelAll()
-      setCells(
+      form.setFieldValue(
+        "cells",
         photos.map((photo) => ({
           photo,
           match: { status: "queued" },

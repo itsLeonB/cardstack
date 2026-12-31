@@ -838,44 +838,91 @@ describe("ScanPageFlow", () => {
     )
   })
 
-  it("refuses corners that cross, and cuts once they are fixed", async () => {
+  it("refuses an incomplete Page Review and confirms after cutting the full grid", async () => {
     const user = userEvent.setup()
+    cut.mockResolvedValueOnce([new Blob(["cell"], { type: "image/jpeg" })])
     renderFlow()
-    await user.upload(
-      await screen.findByLabelText("Choose a photo"),
-      new File(["photo"], "page.jpg", { type: "image/jpeg" })
+    await scanPhoto(user)
+    await waitFor(() => expect(matchCalls).toBe(1))
+    answer({ candidates: [candidate(1)], confident: true })
+    await waitFor(() =>
+      expect(confirmButton().hasAttribute("disabled")).toBe(false)
     )
-    const topLeft = await screen.findByRole("button", {
-      name: "Top left corner",
-    })
-
-    // Each Shift arrow moves a corner 0.05; sixteen carry it past the top right corner.
-    topLeft.focus()
-    for (let i = 0; i < 16; i++)
-      await user.keyboard("{Shift>}{ArrowRight}{/Shift}")
+    await user.click(confirmButton())
     expect(
       await screen.findByText(
-        /Move the corners so they make a four-sided shape/
+        "Review every cell in this Page. Adjust the corners and cut the photo again."
       )
     ).toBeTruthy()
-    expect(
-      screen
-        .getByRole("button", { name: "Cut and match" })
-        .hasAttribute("disabled")
-    ).toBe(true)
-
-    for (let i = 0; i < 16; i++)
-      await user.keyboard("{Shift>}{ArrowLeft}{/Shift}")
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole("button", { name: "Cut and match" })
-          .hasAttribute("disabled")
-      ).toBe(false)
-    )
+    expect(saves).toEqual([])
+    await user.click(screen.getByRole("button", { name: "Adjust corners" }))
     await user.click(screen.getByRole("button", { name: "Cut and match" }))
-    expect(cut).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(matchCalls).toBe(4))
+    answer(fourConfident[0])
+    await waitFor(() => expect(matchCalls).toBe(5))
+    fourConfident.slice(1).forEach(answer)
+    await waitFor(() =>
+      expect(confirmButton().hasAttribute("disabled")).toBe(false)
+    )
+    await user.click(confirmButton())
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0].slots).toHaveLength(4)
   })
+
+  it.each(["blur", "submit"])(
+    "validates crossed corners on %s and clears the error during correction",
+    async (trigger) => {
+      const user = userEvent.setup()
+      renderFlow()
+      await user.upload(
+        await screen.findByLabelText("Choose a photo"),
+        new File(["photo"], "page.jpg", { type: "image/jpeg" })
+      )
+      const topLeft = await screen.findByRole("button", {
+        name: "Top left corner",
+      })
+
+      // Each Shift arrow moves a corner 0.05; sixteen carry it past the top right corner.
+      topLeft.focus()
+      for (let i = 0; i < 16; i++)
+        await user.keyboard("{Shift>}{ArrowRight}{/Shift}")
+      expect(
+        screen.queryByText(/Move the corners so they make a four-sided shape/)
+      ).toBeNull()
+      const submit = screen.getByRole("button", { name: "Cut and match" })
+      expect(submit.hasAttribute("disabled")).toBe(false)
+      if (trigger === "blur") await user.tab()
+      else await user.click(submit)
+      const error = await screen.findByText(
+        /Move the corners so they make a four-sided shape/
+      )
+      expect(topLeft.getAttribute("aria-invalid")).toBe("true")
+      expect(topLeft.getAttribute("aria-describedby")).toBe(
+        error.closest("[role=alert]")?.id
+      )
+      expect(cut).not.toHaveBeenCalled()
+      if (trigger === "submit") expect(document.activeElement).toBe(topLeft)
+      topLeft.focus()
+
+      for (let i = 0; i < 16; i++)
+        await user.keyboard("{Shift>}{ArrowLeft}{/Shift}")
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Cut and match" })
+            .hasAttribute("disabled")
+        ).toBe(false)
+      )
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/Move the corners so they make a four-sided shape/)
+        ).toBeNull()
+      )
+      expect(topLeft.getAttribute("aria-invalid")).toBe("false")
+      await user.click(screen.getByRole("button", { name: "Cut and match" }))
+      expect(cut).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it("ignores matches from a cut that was replaced", async () => {
     const user = userEvent.setup()
