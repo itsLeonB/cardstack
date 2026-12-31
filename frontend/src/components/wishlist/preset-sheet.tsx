@@ -168,7 +168,10 @@ export function PresetSheet({
           )
           invalidateWishlist(queryClient)
           onOpenChange(false)
-          form.reset({ ...defaultValues, quantity: form.state.values.quantity })
+          form.reset(
+            { ...defaultValues, quantity: form.state.values.quantity },
+            { keepDefaultValues: true }
+          )
           resetPreview()
         },
         onError: () => setError("Network error."),

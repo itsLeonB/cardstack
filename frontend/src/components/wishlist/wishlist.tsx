@@ -243,25 +243,29 @@ function WishlistItemControl({
   const remove = useRemoveWishlistItem()
   const errorId = useId()
   const formElement = useRef<HTMLFormElement>(null)
+  const confirmedQuantity = useRef(item.wantedQuantity)
   const form = useForm({
     defaultValues: { quantity: String(item.wantedQuantity) },
     validationLogic: blurValidationLogic,
     onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
     onSubmit: ({ value }) => {
       const quantity = Number(value.quantity)
-      if (quantity !== item.wantedQuantity) setQuantity(quantity)
+      if (quantity !== confirmedQuantity.current) setQuantity(quantity)
     },
   })
   const draft = useStore(form.store, (state) => state.values.quantity)
   const [error, setError] = useState("")
   const name = item.card.name
   const parsed = SetWishlistItemBody.safeParse({ quantity: Number(draft) })
-  const shown = parsed.success ? parsed.data.quantity : item.wantedQuantity
+  const shown = parsed.success
+    ? parsed.data.quantity
+    : confirmedQuantity.current
   const pending = save.isPending || remove.isPending
 
   // Fresh server data wins over the optimistic value once it arrives.
   useEffect(() => {
-    form.setFieldValue("quantity", String(item.wantedQuantity))
+    confirmedQuantity.current = item.wantedQuantity
+    form.setFieldValue("quantity", String(confirmedQuantity.current))
   }, [form, item.wantedQuantity])
 
   function setQuantity(quantity: number) {
@@ -273,17 +277,18 @@ function WishlistItemControl({
       {
         onSuccess: (response) => {
           if (response.status !== 204) {
-            form.setFieldValue("quantity", String(item.wantedQuantity))
+            form.setFieldValue("quantity", String(confirmedQuantity.current))
             setError(
               response.data.detail ?? "Could not change this wanted quantity."
             )
             return
           }
+          confirmedQuantity.current = quantity
           onAnnounce(`Want ${quantity} of ${name}.`)
           invalidateWishlist(queryClient)
         },
         onError: () => {
-          form.setFieldValue("quantity", String(item.wantedQuantity))
+          form.setFieldValue("quantity", String(confirmedQuantity.current))
           setError(NETWORK_ERROR)
         },
       }
@@ -314,6 +319,11 @@ function WishlistItemControl({
       ref={formElement}
       noValidate
       className="flex flex-col gap-1.5"
+      onBlur={async (event) => {
+        if (event.currentTarget.contains(event.relatedTarget) || pending) return
+        await form.validateAllFields("blur")
+        if (form.state.isValid) await form.handleSubmit()
+      }}
       onSubmit={(event) => {
         event.preventDefault()
         if (!pending) void submitValidatedForm(form)
@@ -377,16 +387,7 @@ function WishlistItemControl({
                 }
                 disabled={pending}
                 value={field.state.value}
-                onBlur={(event) => {
-                  field.handleBlur()
-                  // The stepper or Remove owns the write when it receives focus.
-                  if (
-                    event.relatedTarget instanceof HTMLButtonElement &&
-                    formElement.current?.contains(event.relatedTarget)
-                  )
-                    return
-                  if (!pending) void submitValidatedForm(form)
-                }}
+                onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
               />
               <Button

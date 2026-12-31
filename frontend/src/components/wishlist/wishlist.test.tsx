@@ -32,11 +32,15 @@ const mocks = vi.hoisted(() => {
       isPending: false,
       mutate: (
         variables: Variables,
-        callbacks?: { onSuccess?: (response: Response) => void }
+        callbacks?: {
+          onSuccess?: (response: Response) => void
+          onError?: () => void
+        }
       ) => {
         spy(variables)
-        void Promise.resolve(answer()).then((response) =>
-          callbacks?.onSuccess?.(response)
+        void Promise.resolve(answer()).then(
+          (response) => callbacks?.onSuccess?.(response),
+          callbacks?.onError
         )
       },
     })
@@ -347,11 +351,12 @@ describe("Wishlist", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Enter a whole quantity"
     )
+    expect(mocks.setItem).not.toHaveBeenCalled()
     fireEvent.change(input, { target: { value: "3" } })
     fireEvent.blur(input)
     await settle()
     expect(screen.queryByRole("alert")).toBeNull()
-    expect(mocks.setItem).toHaveBeenCalledWith({
+    expect(mocks.setItem).toHaveBeenCalledExactlyOnceWith({
       cardId: "card-1",
       data: { quantity: 3 },
     })
@@ -387,6 +392,144 @@ describe("Wishlist", () => {
         finish({ status: 204, data: undefined, headers: new Headers() })
       )
       expect(screen.getByRole("status").textContent).toBe("Want 12 of Card 1.")
+    }
+  )
+
+  it("saves once when Tab leaves the whole quantity row", async () => {
+    vi.useRealTimers()
+    serve([item(1, 0, 2), item(2, 0, 1)])
+    renderWishlist()
+    const user = userEvent.setup()
+    const input = await screen.findByRole("spinbutton", {
+      name: "Wanted quantity of Card 1",
+    })
+    await user.clear(input)
+    await user.type(input, "12")
+    await user.tab()
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Save wanted quantity of Card 1" })
+    )
+    await user.tab()
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove Card 1 from your Wishlist" })
+    )
+    expect(mocks.setItem).not.toHaveBeenCalled()
+    await user.tab()
+    expect(input.closest("form")?.contains(document.activeElement)).toBe(false)
+    expect(mocks.setItem).toHaveBeenCalledExactlyOnceWith({
+      cardId: "card-1",
+      data: { quantity: 12 },
+    })
+  })
+
+  it("allows invalid quantities to lose focus but focuses explicit invalid submissions", async () => {
+    vi.useRealTimers()
+    serve([item(1, 0, 2)])
+    renderWishlist()
+    const user = userEvent.setup()
+    const input = await screen.findByRole("spinbutton", {
+      name: "Wanted quantity of Card 1",
+    })
+    const outside = screen.getByRole("button", { name: "Fill from sets" })
+    await user.clear(input)
+    await user.type(input, "0")
+    await user.click(outside)
+    expect(document.activeElement).not.toBe(input)
+    expect(mocks.setItem).not.toHaveBeenCalled()
+    await user.keyboard("{Escape}")
+    await user.click(
+      screen.getByRole("button", { name: "Save wanted quantity of Card 1" })
+    )
+    expect(document.activeElement).toBe(input)
+    expect(mocks.setItem).not.toHaveBeenCalled()
+    await user.keyboard("{Enter}")
+    expect(document.activeElement).toBe(input)
+    expect(mocks.setItem).not.toHaveBeenCalled()
+  })
+
+  it.each(["refused", "network"])(
+    "uses the last confirmed quantity while refresh is delayed after a %s save",
+    async (failure) => {
+      serve([item(1, 0, 2)])
+      renderWishlist()
+      await settle()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      list.mockImplementation(async () => {
+        await gate
+        return {
+          status: 200,
+          data: {
+            data: [item(1, 0, 3)],
+            meta: { total: 1, page: 1, limit: 24 },
+          },
+          headers: new Headers(),
+        }
+      })
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Increase wanted quantity of Card 1",
+        })
+      )
+      await settle()
+      expect(screen.getByText("0 / 3")).toBeTruthy()
+      mocks.responses.set =
+        failure === "refused"
+          ? { status: 500, data: { detail: "Save failed." } }
+          : Promise.reject(new Error("Offline"))
+      if (failure === "network") void mocks.responses.set.catch(() => {})
+      const input = screen.getByRole("spinbutton", {
+        name: "Wanted quantity of Card 1",
+      })
+      fireEvent.change(input, { target: { value: "2" } })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save wanted quantity of Card 1" })
+      )
+      await settle()
+      expect(mocks.setItem.mock.calls).toEqual([
+        [{ cardId: "card-1", data: { quantity: 3 } }],
+        [{ cardId: "card-1", data: { quantity: 2 } }],
+      ])
+      expect(input).toHaveProperty("value", "3")
+      expect(screen.getByRole("alert")).toBeTruthy()
+      release()
+      await settle()
+    }
+  )
+
+  it.each(["Increase", "Decrease", "Remove"])(
+    "does not blur-save a draft before a pointer %s action",
+    async (action) => {
+      vi.useRealTimers()
+      serve([item(1, 0, 2)])
+      renderWishlist()
+      const user = userEvent.setup()
+      const input = await screen.findByRole("spinbutton", {
+        name: "Wanted quantity of Card 1",
+      })
+      await user.clear(input)
+      await user.type(input, "3")
+      await user.click(
+        screen.getByRole("button", {
+          name:
+            action === "Remove"
+              ? "Remove Card 1 from your Wishlist"
+              : action + " wanted quantity of Card 1",
+        })
+      )
+      if (action === "Remove") {
+        expect(mocks.setItem).not.toHaveBeenCalled()
+        expect(mocks.removeItem).toHaveBeenCalledExactlyOnceWith({
+          cardId: "card-1",
+        })
+      } else {
+        expect(mocks.setItem).toHaveBeenCalledExactlyOnceWith({
+          cardId: "card-1",
+          data: { quantity: action === "Increase" ? 4 : 2 },
+        })
+      }
     }
   )
 

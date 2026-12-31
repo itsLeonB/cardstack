@@ -153,6 +153,9 @@ describe("PresetSheet", () => {
     expect(
       screen.getByRole("button", { name: "Set 1" }).getAttribute("aria-pressed")
     ).toBe("false")
+    expect(
+      screen.getByRole("spinbutton", { name: "Quantity per Card" })
+    ).toHaveProperty("value", "3")
   })
 
   it.each(["preview", "apply"])(
