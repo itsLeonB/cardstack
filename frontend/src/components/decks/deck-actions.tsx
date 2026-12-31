@@ -12,6 +12,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { deleteDeck, setDeckArchived } from "@/generated/endpoints/decks/decks"
 import type { DeckSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
@@ -92,7 +93,9 @@ export function DeckActions({ deck }: { deck: DeckSummary }) {
                 to keep it out of new Event choices without losing history.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            {mutation.isError && <p role="alert">{mutation.error.message}</p>}
+            {mutation.isError && (
+              <FieldError>{mutation.error.message}</FieldError>
+            )}
             <AlertDialogFooter>
               <AlertDialogCancel ref={cancel} disabled={mutation.isPending}>
                 Cancel
@@ -109,7 +112,7 @@ export function DeckActions({ deck }: { deck: DeckSummary }) {
         </AlertDialog>
       </div>
       {!open && mutation.isError && (
-        <p role="alert">{mutation.error.message}</p>
+        <FieldError>{mutation.error.message}</FieldError>
       )}
     </div>
   )
