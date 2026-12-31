@@ -15,10 +15,11 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { DeckSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { DeckForm } from "./deck-form"
+import { stubGridLayout } from "@/test-grid-layout"
 
 const exampleDeck: DeckSummary = {
   id: "deck-1",
@@ -43,27 +44,35 @@ const exampleDeck: DeckSummary = {
   ],
 }
 
-async function renderForm(deck?: DeckSummary) {
+beforeEach(() => {
+  stubGridLayout()
+})
+
+async function renderForm(
+  deck?: DeckSummary,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  saved = exampleDeck
+) {
   const requests: unknown[] = []
   vi.stubGlobal(
     "fetch",
-    vi.fn<typeof fetch>(async (_url, init) => {
+    vi.fn<typeof fetch>(async (url, init) => {
+      const path = new URL(String(url), "http://localhost").pathname
       if (init?.method === "POST" || init?.method === "PUT") {
+        expect(init.method).toBe(deck ? "PUT" : "POST")
+        expect(path).toBe(deck ? `/decks/${deck.id}` : "/decks")
         requests.push(JSON.parse(String(init.body)))
-        return Response.json(
-          { data: exampleDeck },
-          { status: deck ? 200 : 201 }
-        )
+        return Response.json({ data: saved }, { status: deck ? 200 : 201 })
       }
+      expect(path).toBe("/decks/key-pokemon")
+      expect(init?.method ?? "GET").toBe("GET")
+      await new Promise((resolve) => setTimeout(resolve, 1))
       return Response.json({
         data: [exampleDeck.keyPokemon![0].card],
         meta: { total: 1, page: 1, limit: 24 },
       })
     })
   )
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
   const root = createRootRoute({ component: () => <Outlet /> })
   const formRoute = createRoute({
     getParentRoute: () => root,
@@ -99,9 +108,11 @@ it("validates a new Deck on blur and submit, then saves the corrected selection 
     await screen.findByText("Choose at least one Key Pokémon.")
   ).toBeTruthy()
   expect(search.getAttribute("aria-invalid")).toBe("true")
-  expect(search.getAttribute("aria-describedby")).toContain(
-    "deck-pokemon-error"
-  )
+  expect(
+    screen.getByRole("searchbox", {
+      description: "Choose at least one Key Pokémon.",
+    })
+  ).toBe(search)
   await user.click(screen.getByRole("button", { name: "Create Deck" }))
   expect(search).toBe(document.activeElement)
   expect(requests).toEqual([])
@@ -131,7 +142,12 @@ it("validates untouched unavailable identities even after name blur fails, then 
   expect(screen.queryByRole("alert")).toBeNull()
   fireEvent.blur(name)
   await waitFor(() => expect(name.getAttribute("aria-invalid")).toBe("true"))
-  expect(name.getAttribute("aria-describedby")).toContain("deck-name-error")
+  expect(
+    screen.getByRole("textbox", {
+      name: "Deck name (optional)",
+      description: /Leave blank to use the Key Pokémon names\..*200/s,
+    })
+  ).toBe(name)
   await user.click(screen.getByRole("button", { name: "Save changes" }))
   expect(
     await screen.findByText(
@@ -180,6 +196,7 @@ it("keeps a rejected save inline once and permits correction and resubmission", 
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -190,14 +207,6 @@ it("stores saved detail data and invalidates the real Deck list key before retur
     nameOverride: "League build",
     displayName: "League build",
   }
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof fetch>(async (_url, init) =>
-      init?.method === "PUT"
-        ? Response.json({ data: saved })
-        : Response.json({ data: [], meta: { total: 0, page: 1, limit: 60 } })
-    )
-  )
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -209,28 +218,7 @@ it("stores saved detail data and invalidates the real Deck list key before retur
   client.setQueryData(listKey, { ...initial, data: { data: [deck] } })
   client.setQueryData(secondPageKey, { ...initial, data: { data: [deck] } })
   client.setQueryData(detailKey, initial)
-  const root = createRootRoute({ component: () => <Outlet /> })
-  const edit = createRoute({
-    getParentRoute: () => root,
-    path: "/decks/$deckId/edit",
-    component: () => <DeckForm deck={deck} />,
-  })
-  const list = createRoute({
-    getParentRoute: () => root,
-    path: "/decks",
-    component: () => <p>Saved Decks</p>,
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([edit, list]),
-    history: createMemoryHistory({ initialEntries: ["/decks/deck-1/edit"] }),
-  })
-  await router.load()
-  render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  )
-  const user = userEvent.setup()
+  const { user } = await renderForm(deck, client, saved)
   await user.type(
     await screen.findByLabelText("Deck name (optional)"),
     "League build"
