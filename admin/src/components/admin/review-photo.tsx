@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { useGetReviewPhoto } from "@/generated/endpoints/admin/admin"
 import type { ReviewBinderCell, ReviewItem } from "@/generated/models"
 import { binderCellCut } from "@/lib/binder-cell"
@@ -47,7 +48,7 @@ export function ReviewPhoto({ item }: { item: ReviewItem }) {
     )
   }
   if (item.binder === undefined) {
-    return <p>This Correction has no binder cell to cut.</p>
+    return <FieldError>This Correction has no binder cell to cut.</FieldError>
   }
   return (
     <BinderCellCut
@@ -101,7 +102,9 @@ function BinderCellCut({
         className="max-h-96 w-auto max-w-full rounded-md"
       />
       {state === "cutting" && <p role="status">Cutting the cell…</p>}
-      {state === "no-corners" && <p>This cell has no corners to cut.</p>}
+      {state === "no-corners" && (
+        <FieldError>This cell has no corners to cut.</FieldError>
+      )}
       {state === "failed" && <RetryPhoto onRetry={onRetry} />}
     </div>
   )
@@ -109,8 +112,8 @@ function BinderCellCut({
 
 function RetryPhoto({ onRetry }: { onRetry: () => void }) {
   return (
-    <div role="alert" className="flex flex-col items-start gap-2">
-      <p>The photo could not be loaded.</p>
+    <div className="flex flex-col items-start gap-2">
+      <FieldError>The photo could not be loaded.</FieldError>
       <Button variant="outline" size="sm" onClick={onRetry}>
         Retry
       </Button>
