@@ -1,4 +1,14 @@
+import { revalidateLogic } from "@tanstack/react-form"
 import type { AnyFieldApi, AnyFormApi } from "@tanstack/react-form"
+
+export const blurValidationLogic = revalidateLogic({
+  mode: "blur",
+  modeAfterSubmission: "change",
+})
+
+export function focusFirstInvalidField(element: HTMLFormElement | null) {
+  element?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+}
 
 export function revalidateBlurredField({
   fieldApi,

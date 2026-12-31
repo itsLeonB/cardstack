@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useRef } from "react"
+import { useForm } from "@tanstack/react-form"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -10,8 +11,19 @@ import {
 import { Input } from "@/components/ui/input"
 import type { CollectionBody } from "@/generated/models"
 
-// Backend caps maxCardCount at the int32 maximum.
-const MAX_CARD_COUNT = 2147483647
+import {
+  CreateCollectionBody,
+  createCollectionBodyMaxCardCountMax,
+} from "@/generated/endpoints/collections/collections.zod"
+import {
+  blurValidationLogic,
+  focusFirstInvalidField,
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
+
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: fields } = CreateCollectionBody
 
 export interface CollectionFormValues {
   title: string
@@ -45,100 +57,147 @@ export function CollectionForm({
   showMaxCardCount = true,
   onSubmit,
 }: CollectionFormProps) {
-  const [values, setValues] = useState<CollectionFormValues>(
-    initialValues ?? emptyCollectionFormValues
-  )
-  const [validationError, setValidationError] = useState<string | null>(null)
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setValidationError(null)
-
-    const title = values.title.trim()
-    if (!title) {
-      setValidationError("Title is required.")
-      return
-    }
-
-    // 0 means no limit; sending it on update clears an existing limit.
-    let maxCardCount = 0
-    const rawMaxCardCount = showMaxCardCount ? values.maxCardCount.trim() : ""
-    if (rawMaxCardCount) {
-      const parsed = Number(rawMaxCardCount)
-      if (!Number.isInteger(parsed) || parsed < 0) {
-        setValidationError(
-          "Max card count must be a non-negative whole number."
-        )
-        return
-      }
-      if (parsed > MAX_CARD_COUNT) {
-        setValidationError(
-          `Max card count can't exceed ${MAX_CARD_COUNT.toLocaleString("en-US")}.`
-        )
-        return
-      }
-      maxCardCount = parsed
-    }
-
-    onSubmit({
-      title,
-      description: values.description.trim() || undefined,
-      maxCardCount,
-    })
-  }
+  const formElement = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: initialValues ?? emptyCollectionFormValues,
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
+    onSubmit: ({ value }) => {
+      if (isPending) return
+      onSubmit(
+        CreateCollectionBody.parse({
+          title: value.title.trim(),
+          description: value.description.trim() || undefined,
+          // 0 clears an existing limit; a binder's capacity comes from its Slots.
+          maxCardCount: showMaxCardCount
+            ? Number(value.maxCardCount.trim())
+            : 0,
+        })
+      )
+    },
+  })
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form
+      ref={formElement}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!isPending) void submitValidatedForm(form)
+      }}
+    >
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="title">Title</FieldLabel>
-          <Input
-            id="title"
-            required
-            value={values.title}
-            onChange={(event) =>
-              setValues((prev) => ({ ...prev, title: event.target.value }))
-            }
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="description">Description</FieldLabel>
-          <Input
-            id="description"
-            value={values.description}
-            onChange={(event) =>
-              setValues((prev) => ({
-                ...prev,
-                description: event.target.value,
-              }))
-            }
-          />
-        </Field>
+        <form.Field
+          name="title"
+          validators={{
+            onDynamic: ({ value }) =>
+              fields.title.safeParse(value.trim()).success
+                ? undefined
+                : { message: "Title is required." },
+          }}
+          listeners={{ onChange: revalidateBlurredField }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="title">Title</FieldLabel>
+              <Input
+                id="title"
+                name={field.name}
+                required
+                value={field.state.value}
+                onChange={(event) => field.handleChange(event.target.value)}
+                onBlur={field.handleBlur}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  !field.state.meta.isValid ? "title-error" : undefined
+                }
+              />
+              <FieldError id="title-error" errors={field.state.meta.errors} />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="description"
+          validators={{ onDynamic: fields.description }}
+          listeners={{ onChange: revalidateBlurredField }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="description">Description</FieldLabel>
+              <Input
+                id="description"
+                name={field.name}
+                value={field.state.value}
+                onChange={(event) => field.handleChange(event.target.value)}
+                onBlur={field.handleBlur}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  !field.state.meta.isValid ? "description-error" : undefined
+                }
+              />
+              <FieldError
+                id="description-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
         {showMaxCardCount && (
-          <Field>
-            <FieldLabel htmlFor="maxCardCount">Max card count</FieldLabel>
-            <Input
-              id="maxCardCount"
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              value={values.maxCardCount}
-              onChange={(event) =>
-                setValues((prev) => ({
-                  ...prev,
-                  maxCardCount: event.target.value,
-                }))
-              }
-            />
-            <FieldDescription>
-              Optional hard cap on this Collection&apos;s summed card quantity.
-            </FieldDescription>
-          </Field>
+          <form.Field
+            name="maxCardCount"
+            validators={{
+              onDynamic: ({ value }) => {
+                const quantity = Number(value.trim())
+                if (fields.maxCardCount.safeParse(quantity).success)
+                  return undefined
+                return {
+                  message:
+                    quantity > createCollectionBodyMaxCardCountMax
+                      ? "Max card count can't exceed " +
+                        createCollectionBodyMaxCardCountMax.toLocaleString(
+                          "en-US"
+                        ) +
+                        "."
+                      : "Max card count must be a non-negative whole number.",
+                }
+              },
+            }}
+            listeners={{ onChange: revalidateBlurredField }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="maxCardCount">Max card count</FieldLabel>
+                <Input
+                  id="maxCardCount"
+                  name={field.name}
+                  type="number"
+                  min={0}
+                  max={createCollectionBodyMaxCardCountMax}
+                  step={1}
+                  inputMode="numeric"
+                  value={field.state.value}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={
+                    !field.state.meta.isValid
+                      ? "maxCardCount-error"
+                      : "maxCardCount-hint"
+                  }
+                />
+                <FieldDescription id="maxCardCount-hint">
+                  Optional hard cap on this Collection&apos;s summed card
+                  quantity.
+                </FieldDescription>
+                <FieldError
+                  id="maxCardCount-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
         )}
-        {(validationError ?? errorMessage) && (
-          <FieldError>{validationError ?? errorMessage}</FieldError>
-        )}
+        {errorMessage && <FieldError>{errorMessage}</FieldError>}
         <Field>
           <Button type="submit" disabled={isPending}>
             {isPending ? pendingLabel : submitLabel}
