@@ -1,4 +1,8 @@
 import { useRef, useState } from "react"
+import { useForm, useStore } from "@tanstack/react-form"
+import { FieldError } from "@/components/ui/field"
+import { BulkUpdateCollectionEntriesBody } from "@/generated/endpoints/inventory/inventory.zod"
+import { PlaceBinderCardsBody } from "@/generated/endpoints/binder/binder.zod"
 import { useQueries, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
@@ -30,6 +34,11 @@ import {
 } from "@/lib/collections"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import { invalidateMasterInventory } from "@/lib/master-inventory"
+
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: binderRequestFields } = PlaceBinderCardsBody
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: collectionRequestFields } = BulkUpdateCollectionEntriesBody
 
 class RequestError extends Error {}
 
@@ -98,7 +107,8 @@ export function ReviewStep({
     rows.map((r) => r.cardId),
     seen
   )
-  const [busy, setBusy] = useState(false)
+  const form = useForm({ onSubmit: commit })
+  const busy = useStore(form.store, (state) => state.isSubmitting)
   const [error, setError] = useState<string | null>(null)
   const targets = useRef(new Map<string, { added: number; target: number }>())
 
@@ -143,6 +153,13 @@ export function ReviewStep({
   // A placement is not idempotent: each copy takes an empty Slot, so a retry
   // after a lost answer would take more. Chunks fill `progress` as they answer.
   async function placeInBinder(progress: CommitProgress) {
+    if (
+      !binderRequestFields.items.unwrap().element.array().safeParse(rows)
+        .success
+    )
+      throw new RequestError(
+        "Lower the quantity for this card before adding again."
+      )
     // Rows are already one per Card, as the endpoint requires.
     for (let i = 0; i < rows.length; i += MAX_CARD_IDS_PER_REQUEST) {
       progress.sent = true
@@ -193,6 +210,13 @@ export function ReviewStep({
       cardId: r.cardId,
       quantity: targets.current.get(r.cardId)!.target,
     }))
+    if (
+      !collectionRequestFields.items.unwrap().element.array().safeParse(items)
+        .success
+    )
+      throw new RequestError(
+        "Lower the quantity for this card before adding again."
+      )
     for (let i = 0; i < items.length; i += MAX_CARD_IDS_PER_REQUEST) {
       progress.sent = true
       const response = await bulkUpdateCollectionEntries(collectionId, {
@@ -217,7 +241,6 @@ export function ReviewStep({
   }
 
   async function commit() {
-    setBusy(true)
     setError(null)
     const progress: CommitProgress = { placed: {}, declined: {}, sent: false }
     let failed = false
@@ -246,7 +269,6 @@ export function ReviewStep({
         )
       }
     } finally {
-      setBusy(false)
       onCommitted({
         placed: progress.placed,
         declined: progress.declined,
@@ -264,7 +286,15 @@ export function ReviewStep({
   }
 
   return (
-    <section aria-labelledby="review-heading" className="flex flex-col gap-3">
+    <form
+      aria-labelledby="review-heading"
+      className="flex flex-col gap-3"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!busy) void form.handleSubmit()
+      }}
+    >
       <h2 id="review-heading" className="font-heading text-lg font-medium">
         Review and add
       </h2>
@@ -292,11 +322,7 @@ export function ReviewStep({
           will not be added.
         </p>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <FieldError>{error}</FieldError>}
       {rows.length === 0 ? (
         <p className="text-sm">Nothing left to add.</p>
       ) : (
@@ -334,9 +360,9 @@ export function ReviewStep({
                 </div>
                 {declined[row.cardId] && (
                   <>
-                    <p className="text-sm text-destructive">
+                    <FieldError>
                       Not added: {declined[row.cardId].message}
-                    </p>
+                    </FieldError>
                     {declined[row.cardId].reason ===
                       BinderPlacementResultReason.not_enough_empty_slots && (
                       <p className="text-sm">
@@ -361,14 +387,19 @@ export function ReviewStep({
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={busy || (rows.length === 0 && setAside === 0)}
-          onClick={() => void commit()}
+          type="submit"
         >
           {busy ? "Adding…" : "Add to Collection"}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={onBack}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onBack}
+        >
           Back to scanning
         </Button>
       </div>
-    </section>
+    </form>
   )
 }

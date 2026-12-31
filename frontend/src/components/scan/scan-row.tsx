@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import {
   RiAddLine,
   RiCloseLine,
@@ -23,6 +24,10 @@ import type { CardSummary, CatalogFacets } from "@/generated/models"
  */
 export function ScanRow({
   scan,
+  error,
+  invalid,
+  errorId,
+  onBlur,
   card,
   seen,
   facets,
@@ -36,6 +41,10 @@ export function ScanRow({
   onRemove,
 }: {
   scan: Scan
+  error: ReactNode
+  invalid: boolean
+  errorId: string
+  onBlur: () => void
   card?: CardSummary
   seen: Map<string, CardSummary>
   facets: CatalogFacets | undefined
@@ -105,66 +114,81 @@ export function ScanRow({
   )
 
   return (
-    <li className="flex items-center gap-2 rounded-xl border p-2">
-      {resolved ? (
-        <CandidatePicker
-          scan={scan}
-          seen={seen}
-          filter={scan.filter ?? NO_SCAN_FILTER}
-          label={label}
-          onChoose={onChoose}
-          onMark={onMark}
-        >
-          {face}
-        </CandidatePicker>
-      ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-2">{face}</div>
-      )}
-      {resolved && scan.cardId && (
-        <>
+    <li
+      data-invalid={invalid}
+      className="flex flex-col gap-2 rounded-xl border p-2 data-[invalid=true]:border-destructive [&_button]:pointer-coarse:min-h-12 [&_button]:pointer-coarse:min-w-12"
+      onBlur={onBlur}
+    >
+      <div className="flex items-center gap-2">
+        {resolved ? (
+          <CandidatePicker
+            scan={scan}
+            seen={seen}
+            filter={scan.filter ?? NO_SCAN_FILTER}
+            label={label}
+            invalid={invalid}
+            errorId={invalid ? errorId : undefined}
+            onChoose={onChoose}
+            onMark={onMark}
+          >
+            {face}
+          </CandidatePicker>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2">{face}</div>
+        )}
+        {resolved && scan.cardId && (
+          <>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label={`Lower quantity of ${label}`}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? errorId : undefined}
+              disabled={scan.quantity <= 1}
+              onClick={onLower}
+            >
+              <RiSubtractLine />
+            </Button>
+            <span className="min-w-5 shrink-0 text-center tabular-nums">
+              {scan.quantity}
+            </span>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label={`Raise quantity of ${label}`}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? errorId : undefined}
+              onClick={onRaise}
+            >
+              <RiAddLine />
+            </Button>
+          </>
+        )}
+        {(scan.status === "failed" || (resolved && !scan.cardId)) && (
+          <Button variant="outline" size="xs" onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+        {resolved && scan.cardId && !card && lookup === "failed" && (
           <Button
             variant="outline"
-            size="icon-sm"
-            aria-label={`Lower quantity of ${label}`}
-            disabled={scan.quantity <= 1}
-            onClick={onLower}
+            size="xs"
+            aria-label={`Retry loading ${label}`}
+            onClick={onRetryLookup}
           >
-            <RiSubtractLine />
+            Retry
           </Button>
-          <span className="w-8 text-center tabular-nums">{scan.quantity}</span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label={`Raise quantity of ${label}`}
-            onClick={onRaise}
-          >
-            <RiAddLine />
-          </Button>
-        </>
-      )}
-      {(scan.status === "failed" || (resolved && !scan.cardId)) && (
-        <Button variant="outline" size="xs" onClick={onRetry}>
-          Retry
-        </Button>
-      )}
-      {resolved && scan.cardId && !card && lookup === "failed" && (
+        )}
         <Button
-          variant="outline"
-          size="xs"
-          aria-label={`Retry loading ${label}`}
-          onClick={onRetryLookup}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Remove ${label}`}
+          onClick={onRemove}
         >
-          Retry
+          <RiDeleteBinLine />
         </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Remove ${label}`}
-        onClick={onRemove}
-      >
-        <RiDeleteBinLine />
-      </Button>
+      </div>
+      {error}
     </li>
   )
 }
