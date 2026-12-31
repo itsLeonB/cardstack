@@ -37,6 +37,8 @@ export function CandidatePicker({
   seen,
   filter,
   label,
+  invalid,
+  errorId,
   children,
   onChoose,
   onMark,
@@ -45,6 +47,8 @@ export function CandidatePicker({
   seen: Map<string, CardSummary>
   filter: ScanFilter
   label: string
+  invalid?: boolean
+  errorId?: string
   /** The card face the user taps to open the menu. */
   children: ReactNode
   onChoose: (cardId: string, reprintPosition?: number) => void
@@ -58,7 +62,9 @@ export function CandidatePicker({
           <button
             type="button"
             aria-label={`Change card for ${label}`}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+            aria-invalid={invalid}
+            aria-describedby={errorId}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
           />
         }
       >
