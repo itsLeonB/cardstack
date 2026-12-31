@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { RiShareLine } from "@remixicon/react"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
 import {
   useShareWishlist,
@@ -73,12 +74,18 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
           Share
         </Button>
         {loadFailed && (
-          <div role="alert" className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-destructive">Could not load sharing</p>
-            <Button variant="outline" size="sm" onClick={() => void refresh()}>
-              Retry
-            </Button>
-          </div>
+          <FieldError>
+            <div className="flex flex-wrap items-center gap-2">
+              <p>Could not load sharing</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refresh()}
+              >
+                Retry
+              </Button>
+            </div>
+          </FieldError>
         )}
       </div>
     )
