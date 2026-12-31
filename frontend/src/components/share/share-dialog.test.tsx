@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { ShareDialog } from "@/components/share/share-dialog"
 
 const LINK = "https://cardstack.test/s/profile-ash/holiday-binder-3f9a2"
@@ -16,6 +17,60 @@ function renderDialog(props: Partial<Parameters<typeof ShareDialog>[0]> = {}) {
 }
 
 describe("ShareDialog", () => {
+  it("shows the new link when sharing again without closing the dialog", async () => {
+    const callbacks = { onShare: vi.fn(), onUnshare: vi.fn() }
+    const view = render(<ShareDialog shared link={LINK} {...callbacks} />)
+    fireEvent.click(screen.getByRole("button", { name: "Shared" }))
+    fireEvent.click(await screen.findByRole("switch"))
+    fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }))
+    await vi.waitFor(() => expect(callbacks.onUnshare).toHaveBeenCalledOnce())
+    view.rerender(<ShareDialog shared={false} link="" {...callbacks} />)
+    fireEvent.click(screen.getByRole("switch"))
+    expect(callbacks.onShare).toHaveBeenCalledOnce()
+    view.rerender(<ShareDialog shared link={LINK + "-new"} {...callbacks} />)
+    expect(
+      await screen.findByRole("textbox", { name: "Share link" })
+    ).toHaveProperty("value", LINK + "-new")
+    expect(screen.queryByRole("button", { name: "Stop sharing" })).toBeNull()
+  })
+
+  it("keeps disable confirmation available after a failed submission", async () => {
+    const user = userEvent.setup()
+    const callbacks = { onShare: vi.fn(), onUnshare: vi.fn() }
+    const view = render(<ShareDialog shared link={LINK} {...callbacks} />)
+    fireEvent.click(screen.getByRole("button", { name: "Shared" }))
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Anyone with the link can view",
+      })
+    )
+    fireEvent.submit(screen.getByRole("form", { name: "Stop sharing" }))
+    await vi.waitFor(() => expect(callbacks.onUnshare).toHaveBeenCalledOnce())
+
+    view.rerender(
+      <ShareDialog
+        shared
+        link={LINK}
+        {...callbacks}
+        error="Could not stop sharing."
+      />
+    )
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not stop sharing."
+    )
+    expect(screen.getByRole("button", { name: "Stop sharing" })).toBeTruthy()
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true")
+    screen.getByRole("button", { name: "Stop sharing" }).focus()
+    await user.keyboard("{Enter}")
+    await vi.waitFor(() => expect(callbacks.onUnshare).toHaveBeenCalledTimes(2))
+    await user.keyboard("{Escape}")
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Shared" })
+      )
+    )
+  })
+
   it("names the sharing state on its trigger", () => {
     renderDialog({ shared: false })
     expect(screen.getByRole("button", { name: "Share" })).toBeTruthy()
@@ -73,7 +128,7 @@ describe("ShareDialog", () => {
     expect(onUnshare).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }))
-    expect(onUnshare).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onUnshare).toHaveBeenCalledOnce())
   })
 
   it("disables the switch while a change is in flight", async () => {

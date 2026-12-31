@@ -1,4 +1,5 @@
 import { useId, useState } from "react"
+import { useForm } from "@tanstack/react-form"
 import { RiShareLine } from "@remixicon/react"
 import { LinkDelivery } from "@/components/share/link-delivery"
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { FieldError } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
@@ -47,20 +49,28 @@ export function ShareDialog({
 }: ShareDialogProps) {
   const [open, setOpen] = useState(false)
   const [confirmingOff, setConfirmingOff] = useState(false)
-  const [currentView, setCurrentView] = useState(true)
-  const selectedLink = currentView && currentViewLink ? currentViewLink : link
   const switchId = useId()
+  const errorId = useId()
+  // Sharing actions have no request body; link scope is the only draft value.
+  const form = useForm({
+    defaultValues: { currentView: true },
+    onSubmit: () => {
+      if (shared && confirmingOff && !pending) onUnshare()
+    },
+  })
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
     setConfirmingOff(false)
-    setCurrentView(true)
+    form.reset()
   }
 
   // Turning sharing off ends every link at once, so it asks first.
   function handleToggle(next: boolean) {
-    if (next) onShare()
-    else setConfirmingOff(true)
+    if (next) {
+      setConfirmingOff(false)
+      onShare()
+    } else setConfirmingOff(true)
   }
 
   return (
@@ -97,70 +107,85 @@ export function ShareDialog({
             id={switchId}
             checked={shared}
             disabled={pending}
+            aria-describedby={error ? errorId : undefined}
             onCheckedChange={handleToggle}
           />
         </div>
 
         {shared && !confirmingOff && (
-          <div className="flex flex-col gap-3">
-            {currentViewLink && (
-              <div
-                role="group"
-                aria-label="Link scope"
-                className="flex flex-wrap gap-2"
-              >
-                <Button
-                  type="button"
-                  variant={currentView ? "default" : "outline"}
-                  className="min-h-11"
-                  aria-pressed={currentView}
-                  onClick={() => setCurrentView(true)}
-                >
-                  Current view
-                </Button>
-                <Button
-                  type="button"
-                  variant={currentView ? "outline" : "default"}
-                  className="min-h-11"
-                  aria-pressed={!currentView}
-                  onClick={() => setCurrentView(false)}
-                >
-                  Whole list
-                </Button>
-              </div>
-            )}
-            <LinkDelivery key={`${selectedLink}:${open}`} link={selectedLink} />
-          </div>
+          <form.Field name="currentView">
+            {(field) => {
+              const currentView = field.state.value
+              const selectedLink =
+                currentView && currentViewLink ? currentViewLink : link
+              return (
+                <div className="flex flex-col gap-3">
+                  {currentViewLink && (
+                    <div
+                      role="group"
+                      aria-label="Link scope"
+                      className="flex flex-wrap gap-2"
+                      onBlur={field.handleBlur}
+                    >
+                      <Button
+                        type="button"
+                        variant={currentView ? "default" : "outline"}
+                        className="min-h-11"
+                        aria-pressed={currentView}
+                        onClick={() => field.handleChange(true)}
+                      >
+                        Current view
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={currentView ? "outline" : "default"}
+                        className="min-h-11"
+                        aria-pressed={!currentView}
+                        onClick={() => field.handleChange(false)}
+                      >
+                        Whole list
+                      </Button>
+                    </div>
+                  )}
+                  <LinkDelivery
+                    key={`${selectedLink}:${open}`}
+                    link={selectedLink}
+                  />
+                </div>
+              )
+            }}
+          </form.Field>
         )}
 
         {shared && confirmingOff && (
-          <div className="flex flex-col gap-3">
+          <form
+            aria-label="Stop sharing"
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void form.handleSubmit()
+            }}
+          >
             <p className="text-sm">
               Existing links will stop working. Sharing again makes a new link.
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="destructive"
-                disabled={pending}
-                onClick={() => {
-                  setConfirmingOff(false)
-                  onUnshare()
-                }}
-              >
+              <Button type="submit" variant="destructive" disabled={pending}>
                 Stop sharing
               </Button>
-              <Button variant="outline" onClick={() => setConfirmingOff(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => setConfirmingOff(false)}
+              >
                 Keep sharing
               </Button>
             </div>
-          </div>
+          </form>
         )}
 
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <FieldError id={errorId}>{error}</FieldError>}
       </DialogContent>
     </Dialog>
   )
