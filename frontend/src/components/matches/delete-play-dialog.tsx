@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useRef } from "react"
 import { useMutation } from "@tanstack/react-query"
 import {
@@ -77,7 +78,7 @@ export function DeletePlayDialog({
             This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {deletion.isError && <p role="alert">{deletion.error.message}</p>}
+        {deletion.isError && <FieldError>{deletion.error.message}</FieldError>}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel} disabled={deletion.isPending}>
             Cancel

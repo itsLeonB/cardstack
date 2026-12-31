@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   RouterProvider,
@@ -25,6 +25,7 @@ vi.mock("@clerk/react", () =>
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -100,15 +101,21 @@ describe("UserMenu sign-out", () => {
     expect(error).not.toHaveBeenCalled()
   })
 
-  it("shows a toast when Clerk fails to sign out", async () => {
+  it("keeps a failed logout visible until dismissal", async () => {
     await renderMenu(async () => {
       throw new Error("Failed to fetch")
     })
 
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Log out" }))
-
-    expect(
-      await screen.findByText("Could not log out. You are still signed in.")
-    ).toBeTruthy()
+    const logout = await screen.findByRole("menuitem", { name: "Log out" })
+    vi.useFakeTimers()
+    fireEvent.click(logout)
+    await act(() => vi.advanceTimersByTimeAsync(6000))
+    const message = "Could not log out. You are still signed in."
+    expect(screen.getAllByText(message)).toHaveLength(1)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    )
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(screen.queryByText(message)).toBeNull()
   })
 })

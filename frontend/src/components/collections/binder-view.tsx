@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useEffect, useRef, useState } from "react"
 import {
   keepPreviousData,
@@ -855,60 +856,66 @@ export function BinderView({
     startMove(slot, source, revision, writeGeneration)
   }
 
-  const leafRecovery = (leafChange || leafViewStale) && (
-    <div role="alert" className="flex flex-col items-start gap-2">
-      {leafChange && (
-        <p>
-          Pending scans and Slot actions are blocked until the Leaf change
-          recovers. Do not repeat the Leaf request.
-        </p>
-      )}
-      {(leafViewStale ||
-        (leafChange?.outcome === "unknown" && !leafInspectionReady)) && (
-        <p>
-          The displayed binder is stale. Refresh it before verifying the Leaf
-          result.
-        </p>
-      )}
-      <Button
-        disabled={changingLeaf || refreshingLeaf}
-        onClick={() => void refreshLeafView(leafChange?.operationId)}
-      >
-        Refresh saved binder
-      </Button>
-      {leafChange &&
-        (leafChange.outcome === "unknown" ? (
-          <>
-            <p>
-              The Leaf result is not known. Check the saved binder before
-              choosing an outcome.
-            </p>
-            <p>
-              Fresh Page data does not prove that the original request has
-              finished.
-            </p>
+  const leafRecovery = changingLeaf ? (
+    <p role="status">Updating Leaf…</p>
+  ) : (
+    (leafChange || leafViewStale) && (
+      <div className="flex flex-col items-start gap-2">
+        {leafChange && (
+          <FieldError>
+            Pending scans and Slot actions are blocked until the Leaf change
+            recovers. Do not repeat the Leaf request.
+          </FieldError>
+        )}
+        {(leafViewStale ||
+          (leafChange?.outcome === "unknown" && !leafInspectionReady)) && (
+          <FieldError>
+            The displayed binder is stale. Refresh it before verifying the Leaf
+            result.
+          </FieldError>
+        )}
+        <Button
+          disabled={refreshingLeaf}
+          onClick={() => void refreshLeafView(leafChange?.operationId)}
+        >
+          Refresh saved binder
+        </Button>
+        {leafChange &&
+          (leafChange.outcome === "unknown" ? (
+            <>
+              {!leafError && (
+                <p>
+                  The Leaf result is not known. Check the saved binder before
+                  choosing an outcome.
+                </p>
+              )}
+              <p>
+                Fresh Page data does not prove that the original request has
+                finished.
+              </p>
+              <Button
+                disabled={refreshingLeaf || !leafInspectionReady}
+                onClick={() => void recoverLeafChange("committed")}
+              >
+                I verified the Leaf change saved
+              </Button>
+              <Button
+                disabled={refreshingLeaf || !leafInspectionReady}
+                onClick={() => void recoverLeafChange("refused")}
+              >
+                I verified the Leaf change did not save
+              </Button>
+            </>
+          ) : (
             <Button
-              disabled={changingLeaf || refreshingLeaf || !leafInspectionReady}
-              onClick={() => void recoverLeafChange("committed")}
+              disabled={refreshingLeaf}
+              onClick={() => void recoverLeafChange()}
             >
-              I verified the Leaf change saved
+              Recover Leaf change
             </Button>
-            <Button
-              disabled={changingLeaf || refreshingLeaf || !leafInspectionReady}
-              onClick={() => void recoverLeafChange("refused")}
-            >
-              I verified the Leaf change did not save
-            </Button>
-          </>
-        ) : (
-          <Button
-            disabled={changingLeaf || refreshingLeaf}
-            onClick={() => void recoverLeafChange()}
-          >
-            Recover Leaf change
-          </Button>
-        ))}
-    </div>
+          ))}
+      </div>
+    )
   )
 
   if (!binderPage) {
@@ -921,16 +928,10 @@ export function BinderView({
           />
         )}
         {leafRecovery}
-        {leafError && (
-          <p role="alert" className="text-sm text-destructive">
-            {leafError}
-          </p>
-        )}
+        {leafError && <FieldError>{leafError}</FieldError>}
         {query.isError || loadError ? (
-          <div role="alert" className="flex flex-col items-start gap-2">
-            <p className="text-sm text-destructive">
-              {loadError ?? NETWORK_ERROR}
-            </p>
+          <div className="flex flex-col items-start gap-2">
+            <FieldError>{loadError ?? NETWORK_ERROR}</FieldError>
             <Button variant="outline" onClick={() => void query.refetch()}>
               Retry
             </Button>
@@ -1024,6 +1025,8 @@ export function BinderView({
         >
           <Input
             aria-label="Page number"
+            aria-invalid={Boolean(jumpError)}
+            aria-describedby={jumpError ? "binder-jump-error" : undefined}
             type="number"
             min={1}
             max={totalPages}
@@ -1038,9 +1041,7 @@ export function BinderView({
           </Button>
         </form>
         {jumpError && (
-          <p role="alert" className="text-sm text-destructive">
-            {jumpError}
-          </p>
+          <FieldError id="binder-jump-error">{jumpError}</FieldError>
         )}
         {!reviewsBlocked && (
           <>
@@ -1072,22 +1073,20 @@ export function BinderView({
       {leafRecovery}
 
       {insertion && (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p>
-            Pending scans are blocked until their Page positions recover. Do not
-            add the Page again.
-          </p>
+        <div className="flex flex-col items-start gap-2">
+          {!addingPage && (
+            <FieldError>
+              Pending scans are blocked until their Page positions recover. Do
+              not add the Page again.
+            </FieldError>
+          )}
           <Button disabled={addingPage} onClick={() => void recoverInsertion()}>
             Recover pending scans
           </Button>
         </div>
       )}
 
-      {!moving && moveError && (
-        <p role="alert" className="text-sm text-destructive">
-          {moveError}
-        </p>
-      )}
+      {!moving && moveError && <FieldError>{moveError}</FieldError>}
       {moving && (
         <BinderMoveBanner
           source={moving.source}
@@ -1179,14 +1178,10 @@ export function BinderView({
         </div>
         {addingPage && (
           <p role="status" className="text-sm">
-            Adding Page…
+            {insertion ? "Updating pending scans…" : "Adding Page…"}
           </p>
         )}
-        {leafError && (
-          <p role="alert" className="text-sm text-destructive">
-            {leafError}
-          </p>
-        )}
+        {leafError && <FieldError>{leafError}</FieldError>}
       </div>
 
       <div

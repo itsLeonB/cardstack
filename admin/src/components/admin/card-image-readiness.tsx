@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { listAdminCardSourceRecords } from "@/generated/endpoints/admin/admin"
@@ -63,7 +64,7 @@ export function CardImageReadiness({
       {query.isPending ? (
         <p role="status">Loading image readiness...</p>
       ) : query.isError ? (
-        <p role="alert">Could not load image readiness.</p>
+        <FieldError>Could not load image readiness.</FieldError>
       ) : (
         <>
           <p>

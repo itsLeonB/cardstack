@@ -561,13 +561,13 @@ it.each(["same games", "first game deleted", "selected game deleted"])(
         throw new Error("Storage unavailable")
       })
       await user.click(discard)
-      expect(
-        (
-          await screen.findByText(
-            "Could not discard the draft. Restore browser storage and try again."
-          )
-        ).getAttribute("role")
-      ).toBe("alert")
+      await vi.waitFor(() =>
+        expect(
+          screen.getAllByRole("alert").map((alert) => alert.textContent)
+        ).toContain(
+          "Could not discard the draft. Restore browser storage and try again."
+        )
+      )
       expect(sessionStorage.getItem(storageKey)).not.toBeNull()
       await user.click(discard)
       expect(sessionStorage.getItem(storageKey)).toBeNull()

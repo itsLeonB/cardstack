@@ -1,41 +1,87 @@
+import { useEffect, useRef, useState } from "react"
+import { Toaster as Sonner, toast, useSonner } from "sonner"
 import { useTheme } from "@/components/theme-provider"
-import { Toaster as Sonner } from "sonner"
-import type { ToasterProps } from "sonner"
-import {
-  RiCheckboxCircleLine,
-  RiInformationLine,
-  RiErrorWarningLine,
-  RiCloseCircleLine,
-  RiLoaderLine,
-} from "@remixicon/react"
+import "./sonner.css"
 
-const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
-
-  return (
-    <Sonner
-      // SAFETY: our Theme is exactly "light" | "dark" | "system", which is sonner's theme union.
-      theme={theme as ToasterProps["theme"]}
-      className="toaster group"
-      icons={{
-        success: <RiCheckboxCircleLine className="size-4" />,
-        info: <RiInformationLine className="size-4" />,
-        warning: <RiErrorWarningLine className="size-4" />,
-        error: <RiCloseCircleLine className="size-4" />,
-        loading: <RiLoaderLine className="size-4 animate-spin" />,
-      }}
-      // SAFETY: sonner reads these CSS custom properties; React's CSSProperties just does not list them.
-      style={
-        {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
-        } as React.CSSProperties
-      }
-      {...props}
-    />
-  )
+// Sonner pauses on hover and its hotkey, but not when Tab moves to Close.
+function RoutineTimer({
+  id,
+  paused,
+}: {
+  id: string | number
+  paused: boolean
+}) {
+  const remaining = useRef(5000)
+  useEffect(() => {
+    if (paused) return
+    const start = performance.now()
+    const timer = setTimeout(() => toast.dismiss(id), remaining.current)
+    return () => {
+      clearTimeout(timer)
+      remaining.current -= performance.now() - start
+    }
+  }, [id, paused])
+  return null
 }
 
-export { Toaster }
+export function Toaster() {
+  const { theme } = useTheme()
+  const { toasts } = useSonner()
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const region = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => {
+      const inset = Math.max(
+        0,
+        window.innerHeight - viewport.height - viewport.offsetTop
+      )
+      region.current?.style.setProperty("--keyboard", `${inset}px`)
+      region.current?.style.setProperty(
+        "--visible-height",
+        `${viewport.height}px`
+      )
+    }
+    update()
+    viewport.addEventListener("resize", update)
+    viewport.addEventListener("scroll", update)
+    return () => {
+      viewport.removeEventListener("resize", update)
+      viewport.removeEventListener("scroll", update)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!toasts.length) {
+      setFocused(false)
+      setHovered(false)
+    }
+  }, [toasts])
+
+  return (
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
+      <Sonner
+        ref={region}
+        theme={theme}
+        className="toaster"
+        position="bottom-center"
+        duration={Infinity}
+        closeButton
+        toastOptions={{ closeButtonAriaLabel: "Dismiss notification" }}
+      />
+      {toasts.map(({ id, type, action, cancel }) =>
+        (type === "success" || type === "info") && !action && !cancel ? (
+          <RoutineTimer key={id} id={id} paused={hovered || focused} />
+        ) : null
+      )}
+    </div>
+  )
+}

@@ -1481,7 +1481,14 @@ it("expands saved failure groups and copies only the displayed safe details", as
     ).findAllByText(
       "Could not copy. Select the details and copy them manually."
     )
-  ).not.toHaveLength(0)
+  ).toHaveLength(1)
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  })
+  await user.keyboard("{Enter}")
+  expect(await screen.findByText("Safe details copied.")).toBeTruthy()
+  await waitFor(() => expect(screen.queryByText(/Could not copy/)).toBeNull())
 })
 
 it("reopens a saved attempt after reload with failed steps expanded and technical details closed", async () => {
