@@ -74,9 +74,15 @@ it("permits a new payload and key only after a confirmed input rejection", async
   const hook = setup()
   hook.request.mockResolvedValueOnce({
     status: 400,
-    data: { code: "match_input_rejected" },
+    data: {
+      code: "match_input_rejected",
+      detail: "Delete Game 3 before correcting this result.",
+    },
   })
   await act(() => hook.result.current.save(original))
+  expect(hook.result.current.error).toContain(
+    "Delete Game 3 before correcting this result."
+  )
   expect(hook.result.current.locked).toBe(false)
   expect(sessionStorage.getItem(storageKey)).toBeNull()
   hook.request.mockResolvedValueOnce({ status: 201, data: {} })
@@ -138,6 +144,7 @@ it("reports a confirmed save even if cleanup fails", async () => {
     throw new Error("Storage unavailable")
   })
   await act(() => hook.result.current.save(original))
+  expect(hook.result.current.locked).toBe(true)
   expect(hook.onSaved).toHaveBeenCalledWith(
     { status: 201, data: {} },
     expect.stringContaining("Saved, but")
@@ -158,19 +165,22 @@ it("keeps a rejected payload locked if cleanup fails", async () => {
   expect(hook.onSaved).not.toHaveBeenCalled()
 })
 
-it("keeps a conflicting draft through navigation until explicit discard", async () => {
-  const first = setup()
-  first.request.mockResolvedValueOnce({ status: 409, data: {} })
-  await act(() => first.result.current.save(original))
-  expect(first.result.current.conflict).toBe(true)
-  first.unmount()
-  const reopened = setup()
-  expect(reopened.result.current.restored).toEqual(original)
-  const onDiscard = vi.fn()
-  act(() => reopened.result.current.discard(onDiscard))
-  expect(onDiscard).toHaveBeenCalledOnce()
-  expect(sessionStorage.getItem(storageKey)).toBeNull()
-})
+it.each([404, 409])(
+  "keeps a draft after HTTP %s until explicit discard",
+  async (status) => {
+    const first = setup()
+    first.request.mockResolvedValueOnce({ status, data: {} })
+    await act(() => first.result.current.save(original))
+    expect(first.result.current.conflict).toBe(true)
+    first.unmount()
+    const reopened = setup()
+    expect(reopened.result.current.restored).toEqual(original)
+    const onDiscard = vi.fn()
+    act(() => reopened.result.current.discard(onDiscard))
+    expect(onDiscard).toHaveBeenCalledOnce()
+    expect(sessionStorage.getItem(storageKey)).toBeNull()
+  }
+)
 
 it("does not replace another pending save", async () => {
   const hook = setup()

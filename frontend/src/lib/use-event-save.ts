@@ -97,6 +97,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         let warning = ""
         try {
           removeAttempt(payload)
+          setAttempt(null)
         } catch {
           warning =
             "Saved, but browser storage cleanup failed. Enable storage before recording another game."
@@ -111,13 +112,18 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         try {
           removeAttempt(payload)
           setAttempt(null)
-          setError("The details were rejected. Correct them and save again.")
+          const rejected = z
+            .object({ detail: z.string() })
+            .safeParse(response.data)
+          setError(
+            `${rejected.success ? rejected.data.detail : "The details were rejected."} Correct them and save again.`
+          )
         } catch {
           setError(
             "The details were rejected, but the retry could not be cleared. Restore browser storage and retry before correcting them."
           )
         }
-      } else if (response.status === 409) {
+      } else if (response.status === 404 || response.status === 409) {
         setConflict(true)
         setError(
           "This record changed elsewhere. Your draft is kept. Return to Events to view the saved record, or discard this draft."

@@ -12,6 +12,11 @@ export interface PlayedGameSummary {
   firstPlayer: PlayedGameSummaryFirstPlayer;
   id: string;
   notes: string;
+  /**
+     * @minimum 1
+     * @maximum 3
+     */
+  number: number;
   result?: PlayedGameSummaryResult;
   /** @minimum 1 */
   version: number;

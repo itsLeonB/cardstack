@@ -193,6 +193,7 @@ export function EventWorkspace({
                 roundId={selection.roundId}
                 onClose={() => select({})}
                 onSaved={saved}
+                onChanged={refreshEvents}
               />
             )
           )}
@@ -208,12 +209,14 @@ function EventEditor({
   editEvent,
   onClose,
   onSaved,
+  onChanged,
 }: {
   eventId: string
   roundId?: string
   editEvent?: boolean
   onClose: () => void
   onSaved: (warning: string) => void
+  onChanged: () => void
 }) {
   const query = useEvent(eventId)
   const [loaded, setLoaded] = useState<EventSummary | null>(null)
@@ -260,6 +263,7 @@ function EventEditor({
         round={round}
         onClose={onClose}
         onSaved={(_round, warning) => onSaved(warning)}
+        onChanged={onChanged}
       />
     )
   }
@@ -351,8 +355,16 @@ function EventGroup({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Game 1</span>
-                  <ResultBadge result={round.game.result} />
+                  <span>{round.playedGameCount === 1 ? "BO1" : "BO3"}</span>
+                  {round.games?.map((game) => (
+                    <span
+                      key={game.id}
+                      className="inline-flex items-center gap-2"
+                    >
+                      <span>Game {game.number}</span>
+                      <ResultBadge result={game.result} />
+                    </span>
+                  ))}
                 </div>
               </li>
             ))}

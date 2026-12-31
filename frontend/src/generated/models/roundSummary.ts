@@ -11,6 +11,12 @@ import type { RoundSummaryStatus } from './roundSummaryStatus.ts';
 
 export interface RoundSummary {
   game: PlayedGameSummary;
+  /**
+     * @minItems 1
+     * @maxItems 3
+     * @nullable
+     */
+  games: PlayedGameSummary[] | null;
   id: string;
   /** @minimum 1 */
   number: number;

@@ -42,7 +42,7 @@ function MatchesWorkspace() {
     <PageContainer variant="wide">
       <PageHeader
         title="Matches"
-        description="Record started games as BO1 Rounds, grouped by Event. Each Event keeps its date and saved Deck."
+        description="Record started games in BO1 or BO3 Rounds, grouped by Event. Each Event keeps its date and saved Deck."
         actions={
           <Link
             from={Route.fullPath}

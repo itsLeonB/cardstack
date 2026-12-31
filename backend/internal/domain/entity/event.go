@@ -21,6 +21,7 @@ type Event struct {
 	DeckKeyPokemon   []string     `gorm:"serializer:json;type:jsonb"`
 	Rounds           []EventRound `gorm:"foreignKey:EventID"`
 	RoundCount       int          `gorm:"->;-:migration"`
+	PlayedGameCount  int          `gorm:"->;-:migration"`
 }
 type EventRound struct {
 	crud.BaseEntity
@@ -28,10 +29,17 @@ type EventRound struct {
 	CreationKey          uuid.UUID
 	Number               int
 	OpponentNameOverride string
-	OpponentKeyPokemon   []string  `gorm:"serializer:json;type:jsonb"`
-	GameID               uuid.UUID `gorm:"default:uuidv7()"`
+	OpponentKeyPokemon   []string `gorm:"serializer:json;type:jsonb"`
 	Version              int
-	FirstPlayer          string
-	Notes                string
-	Result               string
+	PlayedGame           `gorm:"embedded"`
+	ExtraGames           []PlayedGame `gorm:"serializer:json;type:jsonb"`
+	RoundResult          string
+}
+
+type PlayedGame struct {
+	GameID          uuid.UUID `gorm:"default:uuidv7()"`
+	GameCreationKey uuid.UUID
+	FirstPlayer     string
+	Notes           string
+	Result          string
 }

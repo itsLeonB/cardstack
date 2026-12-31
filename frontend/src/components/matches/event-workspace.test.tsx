@@ -2,11 +2,22 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, expect, it, vi } from "vitest"
 import type { EventSummary } from "@/generated/models"
-import { UpdateEventBody } from "@/generated/endpoints/events/events.zod"
+import {
+  AddPlayedGameBody,
+  UpdateEventBody,
+  UpdateRoundBody,
+} from "@/generated/endpoints/events/events.zod"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { EventWorkspace } from "./event-workspace"
 import userEvent from "@testing-library/user-event"
 
+const firstGame = {
+  id: "game-1",
+  number: 1,
+  version: 1,
+  firstPlayer: "unknown" as const,
+  notes: "Saved notes",
+}
 const event: EventSummary = {
   id: "event-1",
   name: "League",
@@ -30,15 +41,247 @@ const event: EventSummary = {
       opponentDisplayName: "",
       opponentNameOverride: "",
       opponentKeyPokemon: [],
-      game: {
-        id: "game-1",
-        version: 1,
-        firstPlayer: "unknown",
-        notes: "Saved notes",
-      },
+      game: firstGame,
+      games: [firstGame],
     },
   ],
 }
+
+it("unlocks the same game after replaying its completed add", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  sessionStorage.setItem(
+    "cardstack:event-save:v1:session-1:event-1:round-1:add-game",
+    JSON.stringify(
+      AddPlayedGameBody.parse({
+        version: 1,
+        creationKey: "0190a000-0000-7000-8000-000000000003",
+      })
+    )
+  )
+  // Game 2 already exists; another tab removed Game 1 before reload.
+  const survivingGame = { ...firstGame, id: "game-2", version: 3 }
+  const round = {
+    ...event.rounds![0],
+    game: survivingGame,
+    games: [survivingGame],
+  }
+  const saved = { ...event, rounds: [round] }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "POST")
+        return Response.json(
+          { data: { ...round, addedGameId: survivingGame.id } },
+          { status: 201 }
+        )
+      return Response.json(
+        String(url).endsWith("/events/event-1")
+          ? { data: saved }
+          : { data: [saved], meta: { page: 1, limit: 24, total: 1 } }
+      )
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: round.id }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const notes = await screen.findByRole("textbox", { name: "Notes (optional)" })
+  expect(notes.matches(":disabled")).toBe(true)
+  await user.click(screen.getByRole("button", { name: "Retry Add Game" }))
+  await vi.waitFor(() => expect(notes.matches(":disabled")).toBe(false))
+  await user.type(notes, " corrected")
+  expect(notes).toHaveProperty("value", "Saved notes corrected")
+  client.clear()
+})
+
+it("recovers a legacy BO1 correction after the Round becomes BO3", async () => {
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  sessionStorage.setItem(
+    "cardstack:event-save:v1:session-1:event-1:round-1",
+    JSON.stringify(
+      UpdateRoundBody.parse({
+        version: 1,
+        notes: "Legacy pending correction",
+        firstPlayer: "owner",
+        result: "win",
+      })
+    )
+  )
+  const round = {
+    ...event.rounds![0],
+    playedGameCount: 2,
+    games: [
+      firstGame,
+      { ...firstGame, id: "game-2", number: 2, notes: "New game" },
+    ],
+  }
+  const extended = { ...event, playedGameCount: 2, rounds: [round] }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) =>
+      Response.json(
+        String(url).endsWith("/events/event-1")
+          ? { data: extended }
+          : { data: [extended], meta: { page: 1, limit: 24, total: 1 } }
+      )
+    )
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: round.id }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  expect(
+    await screen.findByRole("textbox", { name: "Notes (optional)" })
+  ).toHaveProperty("value", "Legacy pending correction")
+  expect(screen.getByRole("button", { name: "Retry save" })).toBeTruthy()
+  expect(
+    screen
+      .getByRole("button", { name: "Game 1 · In Progress" })
+      .getAttribute("aria-pressed")
+  ).toBe("true")
+  client.clear()
+})
+
+it.each(["same games", "first game deleted", "selected game deleted"])(
+  "recovers a pending game correction after reload with %s",
+  async (change) => {
+    const user = userEvent.setup()
+    vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+    vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+    const second = {
+      ...firstGame,
+      id: "game-2",
+      number: 2,
+      notes: "Second game",
+      result: "loss" as const,
+    }
+    const round = {
+      ...event.rounds![0],
+      playedGameCount: 2,
+      game: { ...firstGame, result: "win" as const },
+      games: [{ ...firstGame, result: "win" as const }, second],
+    }
+    let saved: EventSummary = { ...event, playedGameCount: 2, rounds: [round] }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (url, init) => {
+        if (init?.method === "PUT") throw new Error("Response lost")
+        return Response.json(
+          String(url).endsWith("/events/event-1")
+            ? { data: saved }
+            : { data: [saved], meta: { page: 1, limit: 24, total: 1 } }
+        )
+      })
+    )
+    const mount = () => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      return {
+        client,
+        ...render(
+          <QueryClientProvider client={client}>
+            <EventWorkspace
+              selection={{ eventId: event.id, roundId: round.id }}
+              onSelect={vi.fn()}
+            />
+          </QueryClientProvider>
+        ),
+      }
+    }
+    const first = mount()
+    await user.click(
+      await screen.findByRole("button", { name: "Game 2 · Loss" })
+    )
+    await user.clear(screen.getByRole("textbox", { name: "Notes (optional)" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Notes (optional)" }),
+      "My pending correction"
+    )
+    await user.click(screen.getByRole("button", { name: "Save Round" }))
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      expect.stringContaining("Save was not confirmed")
+    )
+    first.unmount()
+    first.client.clear()
+    if (change !== "same games") {
+      const survivor = {
+        ...(change === "first game deleted" ? second : round.game),
+        number: 1,
+        version: 2,
+      }
+      saved = {
+        ...saved,
+        playedGameCount: 1,
+        rounds: [
+          {
+            ...round,
+            playedGameCount: 1,
+            status: "finished",
+            result: survivor.result,
+            game: survivor,
+            games: [survivor],
+          },
+        ],
+      }
+    }
+    const reloaded = mount()
+    if (change === "selected game deleted") {
+      expect(
+        await screen.findByText(/This Played Game no longer exists/)
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("textbox", { name: "Notes (optional)" })
+      ).toBeNull()
+      const discard = screen.getByRole("button", { name: "Discard draft" })
+      const storageKey = "cardstack:event-save:v1:session-1:event-1:round-1"
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => {
+        throw new Error("Storage unavailable")
+      })
+      await user.click(discard)
+      expect(
+        (
+          await screen.findByText(
+            "Could not discard the draft. Restore browser storage and try again."
+          )
+        ).getAttribute("role")
+      ).toBe("alert")
+      expect(sessionStorage.getItem(storageKey)).not.toBeNull()
+      await user.click(discard)
+      expect(sessionStorage.getItem(storageKey)).toBeNull()
+    } else {
+      expect(
+        await screen.findByRole("textbox", { name: "Notes (optional)" })
+      ).toHaveProperty("value", "My pending correction")
+      expect(screen.getByRole("button", { name: "Retry save" })).toBeTruthy()
+      expect(
+        screen
+          .getByRole("button", {
+            name: change === "same games" ? "Game 2 · Loss" : "Game 1 · Loss",
+          })
+          .getAttribute("aria-pressed")
+      ).toBe("true")
+    }
+    reloaded.client.clear()
+  }
+)
 
 afterEach(() => {
   cleanup()
@@ -64,6 +307,14 @@ it.each(["updated record", "failed read"])(
                   ...round,
                   status: "finished",
                   result: "win",
+                  games: [
+                    {
+                      ...round.game,
+                      notes: "Remote notes",
+                      result: "win",
+                      version: 2,
+                    },
+                  ],
                   game: {
                     ...round.game,
                     notes: "Remote notes",
@@ -106,6 +357,10 @@ it.each(["updated record", "failed read"])(
       screen.getByRole("textbox", { name: "Notes (optional)" })
     ).toHaveProperty("value", "My unsaved draft")
     expect(screen.getByRole("button", { name: "Save Round" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Add Game" })).toHaveProperty(
+      "disabled",
+      true
+    )
     client.clear()
   }
 )
@@ -123,6 +378,9 @@ it("waits for a successful refresh before opening a cached Round for editing", a
             rounds: event.rounds!.map((round) => ({
               ...round,
               game: { ...round.game, notes: "Fresh server notes", version: 2 },
+              games: [
+                { ...round.game, notes: "Fresh server notes", version: 2 },
+              ],
             })),
           },
         })
@@ -172,6 +430,7 @@ it("corrects a finished Round without letting it return to In Progress", async (
       status: "finished",
       result: "win",
       game: { ...round.game, result: "win" },
+      games: [{ ...round.game, result: "win" }],
     })),
   }
   vi.stubGlobal(

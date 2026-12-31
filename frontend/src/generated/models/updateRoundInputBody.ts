@@ -10,6 +10,8 @@ import type { UpdateRoundInputBodyResult } from './updateRoundInputBodyResult.ts
 
 export interface UpdateRoundInputBody {
   firstPlayer?: UpdateRoundInputBodyFirstPlayer;
+  /** Defaults to the first Played Game. */
+  gameId?: string;
   /** @maxLength 10000 */
   notes?: string;
   /**
@@ -20,7 +22,7 @@ export interface UpdateRoundInputBody {
   opponentKeyPokemon?: string[] | null;
   /** @maxLength 200 */
   opponentNameOverride?: string;
-  /** Any result finishes the Round. A finished Round cannot return to in progress. */
+  /** Double Loss is only valid in BO1. BO3 requires two wins and no unfinished games. */
   result?: UpdateRoundInputBodyResult;
   /** @minimum 1 */
   version: number;

@@ -7,7 +7,13 @@ import type {
   DeckBody,
   CreateEventInputBody,
   CreateRoundInputBody,
+  UpdateRoundInputBody,
+  AddPlayedGameInputBody,
 } from "../src/generated/models"
+import {
+  GetEventResponse,
+  UpdateRoundResponse,
+} from "../src/generated/endpoints/events/events.zod"
 import {
   SIGNED_IN_TAG,
   signInAsTestUser,
@@ -18,7 +24,12 @@ async function eventApi(
   page: Page,
   path: string,
   method = "GET",
-  body?: DeckBody | CreateEventInputBody | CreateRoundInputBody
+  body?:
+    | DeckBody
+    | CreateEventInputBody
+    | CreateRoundInputBody
+    | UpdateRoundInputBody
+    | AddPlayedGameInputBody
 ) {
   await page.waitForFunction(() => Boolean(window.Clerk?.session))
   return page.evaluate(
@@ -90,6 +101,320 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
   // Real Events share one owner, so ordering checks must not race each other.
   test.describe.configure({ mode: "default" })
   test.use({ timezoneId: "America/Los_Angeles" })
+
+  test("extends a Round to BO3 and removes games without losing saved details", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await signInAsTestUser(page)
+    const catalog = await eventApi(
+      page,
+      "/catalog/cards?search=E2E%20Dragapult%20ex&limit=24"
+    )
+    expect(catalog.status).toBe(200)
+    const card = z
+      .object({ data: z.array(z.object({ id: z.string(), name: z.string() })) })
+      .parse(catalog.body)
+      .data.find((item) => item.name === "E2E Dragapult ex")
+    expect(card).toBeDefined()
+    const createdDeck = await eventApi(page, "/decks", "POST", {
+      nameOverride: "BO3 Deck " + randomUUID(),
+      keyPokemonCardIds: [card!.id],
+    })
+    expect(createdDeck.status, JSON.stringify(createdDeck.body)).toBe(201)
+    const deckId = z
+      .object({ data: z.object({ id: z.string() }) })
+      .parse(createdDeck.body).data.id
+    const name = "BO3 play " + randomUUID()
+    const createdEvent = await eventApi(page, "/events", "POST", {
+      creationKey: randomUUID(),
+      name,
+      date: "2099-12-01",
+      deckId,
+    })
+    expect(createdEvent.status).toBe(201)
+    const eventId = z
+      .object({ data: z.object({ id: z.string() }) })
+      .parse(createdEvent.body).data.id
+    const createdRound = await eventApi(
+      page,
+      "/events/" + eventId + "/rounds",
+      "POST",
+      {
+        creationKey: randomUUID(),
+        firstPlayer: "owner",
+        notes: "Game one saved notes",
+        result: "win",
+      }
+    )
+    expect(createdRound.status).toBe(201)
+    try {
+      await page.goto("/matches")
+      const group = eventGroup(page, name)
+      const openRound = async () => {
+        await group
+          .getByRole("button", { name: "Round 1 · Unknown", exact: true })
+          .click()
+        await expect(
+          page.getByRole("heading", { name: "Round 1", exact: true })
+        ).toBeVisible()
+      }
+      await openRound()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Game one saved notes"
+      )
+      let interrupted = false
+      await page.route("**/events/*/rounds/*/games", async (route) => {
+        if (route.request().method() === "POST" && !interrupted) {
+          interrupted = true
+          const response = await route.fetch()
+          expect(response.status()).toBe(201)
+          await route.abort("failed")
+        } else await route.continue()
+      })
+      await page.getByRole("button", { name: "Add Game", exact: true }).click()
+      await expect(page.getByRole("alert")).toContainText(
+        "Save was not confirmed"
+      )
+      await page.reload()
+      const editor = page.getByRole("region", { name: "Event editor" })
+      await expect(editor.getByText("BO3 · 1–0", { exact: true })).toBeVisible()
+      // Another tab completes Game 2 and adds Game 3 before the lost add is retried.
+      const recorded = GetEventResponse.parse(
+        (await eventApi(page, "/events/" + eventId)).body
+      ).data.rounds![0]
+      const roundPath = "/events/" + eventId + "/rounds/" + recorded.id
+      const otherCorrection = await eventApi(page, roundPath, "PUT", {
+        version: recorded.game.version,
+        gameId: recorded.games![1].id,
+        result: "loss",
+        notes: "Other tab notes",
+      })
+      expect(otherCorrection.status).toBe(200)
+      const corrected = UpdateRoundResponse.parse(otherCorrection.body).data
+      expect(
+        (
+          await eventApi(page, roundPath + "/games", "POST", {
+            version: corrected.game.version,
+            creationKey: randomUUID(),
+          })
+        ).status
+      ).toBe(201)
+      await page.reload()
+      await page
+        .getByRole("button", { name: "Retry Add Game", exact: true })
+        .click()
+      await page.unroute("**/events/*/rounds/*/games")
+      await expect(editor.getByText("BO3 · 1–1", { exact: true })).toBeVisible()
+      await expect(
+        editor.getByRole("button", {
+          name: "Game 2 · Loss",
+          exact: true,
+        })
+      ).toHaveAttribute("aria-pressed", "true")
+      await expect(
+        editor.getByRole("button", {
+          name: "Game 2 · Loss",
+          exact: true,
+        })
+      ).toBeFocused()
+      await expect(
+        page.getByRole("button", { name: "Double Loss", exact: true })
+      ).toHaveCount(0)
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Other tab notes"
+      )
+      await page
+        .getByRole("button", { name: "Game 3 · In Progress", exact: true })
+        .click()
+      await page
+        .getByRole("button", { name: "Delete Game 3", exact: true })
+        .click()
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete Game", exact: true })
+        .click()
+      await expect(
+        page.getByRole("button", { name: "Game 2 · Loss", exact: true })
+      ).toBeFocused()
+      await page.getByLabel("Notes (optional)").fill("Game two separate notes")
+      await page.getByRole("button", { name: "Opponent", exact: true }).click()
+      await page.getByRole("button", { name: "Loss", exact: true }).click()
+      await expect(
+        page.getByRole("button", { name: "Add Game", exact: true })
+      ).toBeDisabled()
+      let correctionInterrupted = false
+      await page.route("**/events/*/rounds/*", async (route) => {
+        if (route.request().method() === "PUT" && !correctionInterrupted) {
+          correctionInterrupted = true
+          const response = await route.fetch()
+          expect(response.status()).toBe(200)
+          await route.abort("failed")
+        } else await route.continue()
+      })
+      await page
+        .getByRole("button", { name: "Save Round", exact: true })
+        .click()
+      await expect(page.getByRole("alert")).toContainText(
+        "Save was not confirmed"
+      )
+      await page.reload()
+      await expect(
+        page.getByRole("button", { name: "Game 2 · Loss", exact: true })
+      ).toHaveAttribute("aria-pressed", "true")
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Game two separate notes"
+      )
+      await page
+        .getByRole("button", { name: "Retry save", exact: true })
+        .click()
+      await page.unroute("**/events/*/rounds/*")
+      await openRound()
+      await page
+        .getByRole("button", { name: "Game 2 · Loss", exact: true })
+        .click()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Game two separate notes"
+      )
+      await page.getByRole("button", { name: "Add Game", exact: true }).click()
+      await expect(editor.getByText("BO3 · 1–1", { exact: true })).toBeVisible()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue("")
+      await page.getByLabel("Notes (optional)").fill("Deciding game")
+      await page.getByRole("button", { name: "Win", exact: true }).click()
+      await page
+        .getByRole("button", { name: "Save Round", exact: true })
+        .click()
+      await openRound()
+      await expect(editor.getByText("BO3 · 2–1", { exact: true })).toBeVisible()
+      await page.reload()
+      await expect(editor.getByText("BO3 · 2–1", { exact: true })).toBeVisible()
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await page.setViewportSize({ width: 390, height: 844 })
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await page
+        .getByRole("button", { name: "Game 2 · Loss", exact: true })
+        .click()
+      await page.getByRole("button", { name: "Win", exact: true }).click()
+      await page
+        .getByRole("button", { name: "Save Round", exact: true })
+        .click()
+      await expect(editor.getByRole("alert")).toContainText(/game 3/i)
+      await expect(
+        page.getByRole("button", { name: "Win", exact: true })
+      ).toHaveAttribute("aria-pressed", "true")
+      // The rejected correction leaves all saved games unchanged.
+      await page.reload()
+      await expect(editor.getByText("BO3 · 2–1", { exact: true })).toBeVisible()
+      await page
+        .getByRole("button", { name: "Game 3 · Win", exact: true })
+        .click()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Deciding game"
+      )
+      await page
+        .getByRole("button", { name: "Delete Game 3", exact: true })
+        .click()
+      const dialog = page.getByRole("alertdialog")
+      await expect(
+        dialog.getByRole("button", { name: "Cancel", exact: true })
+      ).toBeFocused()
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Deciding game"
+      )
+      await page
+        .getByRole("button", { name: "Delete Game 3", exact: true })
+        .click()
+      await dialog
+        .getByRole("button", { name: "Delete Game", exact: true })
+        .click()
+      await expect(editor.getByText("BO3 · 1–1", { exact: true })).toBeVisible()
+      await page
+        .getByRole("button", { name: "Game 1 · Win", exact: true })
+        .click()
+      await page
+        .getByRole("button", { name: "Delete Game 1", exact: true })
+        .click()
+      await dialog
+        .getByRole("button", { name: "Delete Game", exact: true })
+        .click()
+      await expect(editor.getByText("BO1 · 0–1", { exact: true })).toBeVisible()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Game two separate notes"
+      )
+      await expect(
+        page.getByRole("button", { name: "Opponent", exact: true })
+      ).toHaveAttribute("aria-pressed", "true")
+      await expect(
+        page.getByRole("button", { name: "Delete Game 1", exact: true })
+      ).toBeDisabled()
+      await page.reload()
+      await expect(editor.getByText("BO1 · 0–1", { exact: true })).toBeVisible()
+      await expect(page.getByLabel("Notes (optional)")).toHaveValue(
+        "Game two separate notes"
+      )
+      await page
+        .getByRole("button", { name: "Double Loss", exact: true })
+        .click()
+      await page
+        .getByRole("button", { name: "Save Round", exact: true })
+        .click()
+      await openRound()
+      await expect(
+        page.getByRole("button", { name: "Add Game", exact: true })
+      ).toBeDisabled()
+      await expect(editor).toContainText("Correct Game 1’s Double Loss")
+      await page.getByRole("button", { name: "Win", exact: true }).click()
+      await page
+        .getByRole("button", { name: "Save Round", exact: true })
+        .click()
+      await openRound()
+      await page.getByRole("button", { name: "Add Game", exact: true }).click()
+      await page.getByRole("button", { name: "Win", exact: true }).click()
+      await page
+        .getByRole("button", { name: "Save Round", exact: true })
+        .click()
+      await openRound()
+      await expect(editor.getByText("BO3 · 2–0", { exact: true })).toBeVisible()
+      await expect(
+        page.getByRole("button", { name: "Add Game", exact: true })
+      ).toBeDisabled()
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    } finally {
+      const saved = await eventApi(page, "/events/" + eventId)
+      expect(saved.status).toBe(200)
+      const counts = z
+        .object({
+          data: z.object({
+            roundCount: z.number(),
+            playedGameCount: z.number(),
+          }),
+        })
+        .parse(saved.body).data
+      expect(
+        (
+          await eventApi(
+            page,
+            "/events/" +
+              eventId +
+              "?roundCount=" +
+              counts.roundCount +
+              "&playedGameCount=" +
+              counts.playedGameCount,
+            "DELETE"
+          )
+        ).status
+      ).toBe(204)
+      expect((await eventApi(page, "/decks/" + deckId, "DELETE")).status).toBe(
+        204
+      )
+    }
+  })
 
   test("archives and restores Decks without losing Event play", async ({
     page,

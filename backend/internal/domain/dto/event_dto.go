@@ -18,17 +18,24 @@ type EventSummary struct {
 	Rounds          []RoundSummary  `json:"rounds"`
 }
 type RoundSummary struct {
-	PlayedGameCount      int               `json:"playedGameCount" minimum:"1"`
-	ID                   uuid.UUID         `json:"id"`
-	Number               int               `json:"number" minimum:"1"`
-	Status               string            `json:"status" enum:"in_progress,finished"`
-	Result               string            `json:"result,omitempty" enum:"win,loss,double_loss"`
-	OpponentNameOverride string            `json:"opponentNameOverride"`
-	OpponentKeyPokemon   []string          `json:"opponentKeyPokemon"`
-	OpponentDisplayName  string            `json:"opponentDisplayName"`
-	Game                 PlayedGameSummary `json:"game"`
+	PlayedGameCount      int                 `json:"playedGameCount" minimum:"1"`
+	ID                   uuid.UUID           `json:"id"`
+	Number               int                 `json:"number" minimum:"1"`
+	Status               string              `json:"status" enum:"in_progress,finished"`
+	Result               string              `json:"result,omitempty" enum:"win,loss,double_loss"`
+	OpponentNameOverride string              `json:"opponentNameOverride"`
+	OpponentKeyPokemon   []string            `json:"opponentKeyPokemon"`
+	OpponentDisplayName  string              `json:"opponentDisplayName"`
+	Games                []PlayedGameSummary `json:"games" minItems:"1" maxItems:"3"`
+	Game                 PlayedGameSummary   `json:"game"`
+}
+
+type AddPlayedGameResult struct {
+	RoundSummary
+	AddedGameID uuid.UUID `json:"addedGameId"`
 }
 type PlayedGameSummary struct {
+	Number      int       `json:"number" minimum:"1" maximum:"3"`
 	ID          uuid.UUID `json:"id"`
 	Version     int       `json:"version" minimum:"1"`
 	FirstPlayer string    `json:"firstPlayer" enum:"owner,opponent,unknown"`
@@ -73,7 +80,20 @@ type RoundCreateRequest struct {
 	RoundRequest
 	CreationKey uuid.UUID
 }
+type AddPlayedGameRequest struct {
+	RoundLookup
+	Version     int
+	CreationKey uuid.UUID
+}
+
+type DeletePlayedGameRequest struct {
+	RoundLookup
+	Version int
+	GameID  uuid.UUID
+}
+
 type RoundUpdateRequest struct {
+	GameID *uuid.UUID
 	RoundRequest
 	RoundID uuid.UUID
 	Version int

@@ -14,12 +14,16 @@ import (
 func ToEventSummary(e entity.Event) dto.EventSummary {
 	rounds := ezutil.MapSlice(e.Rounds, ToRoundSummary)
 	slices.SortFunc(rounds, func(a, b dto.RoundSummary) int { return cmp.Compare(a.Number, b.Number) })
-	return dto.EventSummary{RoundCount: max(e.RoundCount, len(e.Rounds)), PlayedGameCount: max(e.RoundCount, len(e.Rounds)), ID: e.ID, Name: e.Name, Version: e.Version, Date: e.Date.Format(time.DateOnly), CreatedAt: e.CreatedAt.Truncate(time.Microsecond),
+	gameCount := 0
+	for _, round := range rounds {
+		gameCount += round.PlayedGameCount
+	}
+	return dto.EventSummary{RoundCount: max(e.RoundCount, len(e.Rounds)), PlayedGameCount: max(e.PlayedGameCount, gameCount), ID: e.ID, Name: e.Name, Version: e.Version, Date: e.Date.Format(time.DateOnly), CreatedAt: e.CreatedAt.Truncate(time.Microsecond),
 		Deck: dto.PlayedMatchDeck{ID: e.DeckID, NameOverride: e.DeckNameOverride, DisplayName: e.DeckDisplayName, KeyPokemon: e.DeckKeyPokemon}, Rounds: rounds}
 }
 func ToRoundSummary(r entity.EventRound) dto.RoundSummary {
 	status := "in_progress"
-	if r.Result != "" {
+	if r.RoundResult != "" {
 		status = "finished"
 	}
 	name := r.OpponentNameOverride
@@ -29,6 +33,12 @@ func ToRoundSummary(r entity.EventRound) dto.RoundSummary {
 	if name == "" {
 		name = "Unknown"
 	}
-	return dto.RoundSummary{PlayedGameCount: 1, ID: r.ID, Number: r.Number, Status: status, Result: r.Result, OpponentNameOverride: r.OpponentNameOverride, OpponentKeyPokemon: r.OpponentKeyPokemon, OpponentDisplayName: name,
-		Game: dto.PlayedGameSummary{ID: r.GameID, Version: r.Version, FirstPlayer: r.FirstPlayer, Notes: r.Notes, Result: r.Result}}
+	games := ezutil.MapSlice(append([]entity.PlayedGame{r.PlayedGame}, r.ExtraGames...), func(game entity.PlayedGame) dto.PlayedGameSummary {
+		return dto.PlayedGameSummary{ID: game.GameID, Version: r.Version, FirstPlayer: game.FirstPlayer, Notes: game.Notes, Result: game.Result}
+	})
+	for i := range games {
+		games[i].Number = i + 1
+	}
+	return dto.RoundSummary{PlayedGameCount: len(games), ID: r.ID, Number: r.Number, Status: status, Result: r.RoundResult, OpponentNameOverride: r.OpponentNameOverride, OpponentKeyPokemon: r.OpponentKeyPokemon, OpponentDisplayName: name,
+		Game: games[0], Games: games}
 }
