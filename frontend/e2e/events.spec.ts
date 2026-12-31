@@ -662,6 +662,55 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       page.getByLabel("Event date", { exact: true })
     ).toHaveAttribute("required", "")
     await expect(page.getByRole("button", { name: /Finish/ })).toHaveCount(0)
+    const name = page.getByLabel("Event name", { exact: true })
+    const deck = page.getByRole("combobox", { name: "Your Deck", exact: true })
+    await expect(name).toHaveAttribute("aria-invalid", "false")
+    await name.fill("   ")
+    await name.press("Tab")
+    await expect(
+      page.getByText("Enter an Event name.", { exact: true })
+    ).toBeVisible()
+    await expect(name).toHaveAccessibleDescription("Enter an Event name.")
+    await name.fill("Corrected Event")
+    await expect(
+      page.getByText("Enter an Event name.", { exact: true })
+    ).toHaveCount(0)
+    await page.getByRole("button", { name: "Save Event", exact: true }).click()
+    await expect(deck).toBeFocused()
+    await expect(deck).toHaveAttribute("aria-invalid", "true")
+    await expect(
+      page.getByText("Choose a personal Deck.", { exact: true })
+    ).toBeVisible()
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+        await page.evaluate(() =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation.effect?.getComputedTiming().iterations !== Infinity
+              )
+              .map((animation) => animation.finished.catch(() => {}))
+          )
+        )
+        expect(
+          (
+            await new AxeBuilder({ page })
+              .include('[aria-label="Event editor"]')
+              .analyze()
+          ).violations
+        ).toEqual([])
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth
+          )
+        ).toBe(true)
+      }
+    }
   })
 
   test("records and resumes BO1 Rounds within same-day Events", async ({

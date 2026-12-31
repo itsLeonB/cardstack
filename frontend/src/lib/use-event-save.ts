@@ -5,16 +5,18 @@ import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
 
 // Persist before sending: a lost response must not turn a retry into a new record.
-export function useEventSave<T, R extends { status: number; data: unknown }>({
+export function useEventSave<T, D>({
   name,
   schema,
   request,
+  responseSchema,
   onSaved,
 }: {
   name: string
   schema: z.ZodType<T>
-  request: (input: T) => Promise<R>
-  onSaved: (response: R, warning: string) => void
+  request: (input: T) => Promise<{ status: number; data: unknown }>
+  responseSchema: z.ZodType<{ data: D }>
+  onSaved: (data: D, warning: string) => void
 }) {
   const version = useDeckSessionVersion()
   const sessionId = clerkAuth.currentSessionId()
@@ -93,7 +95,11 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         () => request(payload)
       )
       if (!active()) return
-      if (response.status >= 200 && response.status < 300) {
+      const accepted = responseSchema.safeParse(response.data)
+      if (
+        (response.status === 200 || response.status === 201) &&
+        accepted.success
+      ) {
         let warning = ""
         try {
           removeAttempt(payload)
@@ -102,7 +108,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
           warning =
             "Saved, but browser storage cleanup failed. Enable storage before recording another game."
         }
-        onSaved(response, warning)
+        onSaved(accepted.data.data, warning)
       } else if (
         response.status === 400 &&
         z
@@ -144,6 +150,10 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
     }
   }
 
+  async function retry() {
+    if (attempt !== null) await save(attempt)
+  }
+
   function discard(onDiscard: () => void) {
     if (!active() || busy) return
     try {
@@ -170,6 +180,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
     conflict,
     error,
     save,
+    retry,
     discard,
   }
 }

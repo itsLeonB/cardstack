@@ -10,6 +10,13 @@ import {
 import { clerkAuth } from "@/lib/clerk-auth"
 import { EventWorkspace } from "./event-workspace"
 import userEvent from "@testing-library/user-event"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { stubGridLayout } from "@/test-grid-layout"
 
 const firstGame = {
   id: "game-1",
@@ -46,6 +53,304 @@ const event: EventSummary = {
     },
   ],
 }
+
+it("links and focuses an over-limit Key Pokémon selection and permits correction", async () => {
+  const user = userEvent.setup()
+  stubGridLayout()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const names = Array.from({ length: 100 }, (_, index) => "Pokémon " + index)
+  const round = { ...event.rounds![0], opponentKeyPokemon: names }
+  const current = { ...event, rounds: [round] }
+  const card = {
+    id: "card-extra",
+    name: "Extra Pokémon",
+    localId: "1",
+    category: "Pokémon",
+    tags: [],
+    illustrator: "Artist",
+    imageUrl: "",
+    expansionSet: { id: "set-1", code: "SET", name: "Set", imageUrl: "" },
+    rarity: { id: "rarity-1", code: "C", name: "Common" },
+  }
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: round })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      if (String(url).includes("key-pokemon"))
+        return Response.json({
+          data: [card],
+          meta: { page: 1, limit: 60, total: 1 },
+        })
+      return Response.json({
+        data: String(url).endsWith("/events/event-1") ? current : [],
+        meta: { page: 1, limit: 24, total: 0 },
+      })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const routeTree = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <EventWorkspace
+          selection={{ eventId: event.id, roundId: round.id }}
+          onSelect={vi.fn()}
+        />
+      </QueryClientProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  render(<RouterProvider router={router} />)
+  const chooser = await screen.findByText("Choose opponent Key Pokémon")
+  await user.click(chooser)
+  await user.click(
+    await screen.findByRole("button", { name: "Select Extra Pokémon" })
+  )
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  expect(chooser.getAttribute("aria-invalid")).toBe("true")
+  expect(document.activeElement).toBe(chooser)
+  expect(
+    document.getElementById(chooser.getAttribute("aria-describedby")!)
+      ?.textContent
+  ).toMatch(/100/)
+  expect(writes).toEqual([])
+  await user.click(screen.getByRole("button", { name: "Remove Extra Pokémon" }))
+  await vi.waitFor(() =>
+    expect(chooser.getAttribute("aria-invalid")).toBe("false")
+  )
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      expect.objectContaining({ opponentKeyPokemon: names }),
+    ])
+  )
+  client.clear()
+})
+
+it("keeps recovered Round corrections editable after a confirmed rejection", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const pending = {
+    version: 1,
+    gameId: "game-1",
+    notes: "Recovered correction",
+    opponentKeyPokemon: [],
+    opponentNameOverride: "Pending Deck",
+    firstPlayer: "owner" as const,
+    result: "win" as const,
+  }
+  const key = "cardstack:event-save:v1:session-1:event-1:round-1"
+  sessionStorage.setItem(key, JSON.stringify(UpdateRoundBody.parse(pending)))
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return writes.length === 1
+          ? Response.json(
+              { code: "match_input_rejected", detail: "Correct the details." },
+              { status: 400 }
+            )
+          : Response.json({ data: event.rounds![0] })
+      }
+      return Response.json({ data: event })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const notes = await screen.findByRole("textbox", { name: "Notes (optional)" })
+  expect(notes).toHaveProperty("value", "Recovered correction")
+  await user.click(screen.getByRole("button", { name: "Retry save" }))
+  expect(await screen.findByText(/Correct them and save again/)).toBeTruthy()
+  expect(notes).toHaveProperty("value", "Recovered correction")
+  expect(
+    screen.getByRole("textbox", { name: "Opponent Deck name (optional)" })
+  ).toHaveProperty("value", "Pending Deck")
+  expect(screen.getByRole("button", { name: "Add Game" })).toHaveProperty(
+    "disabled",
+    true
+  )
+  fireEvent.change(notes, { target: { value: "Corrected after rejection" } })
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      pending,
+      {
+        ...pending,
+        notes: "Corrected after rejection",
+      },
+    ])
+  )
+  client.clear()
+})
+
+it("checks untouched Event fields when another field already has a blur error", async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) =>
+      Response.json({
+        data: String(url).includes("/decks") ? [event.deck] : [],
+        meta: { page: 1, limit: 24, total: 1 },
+      })
+    )
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace selection={{ newEvent: true }} onSelect={vi.fn()} />
+    </QueryClientProvider>
+  )
+  const name = screen.getByRole("textbox", { name: "Event name" })
+  await user.click(name)
+  await user.tab()
+  expect(await screen.findByText("Enter an Event name.")).toBeTruthy()
+  await user.click(screen.getByRole("button", { name: "Save Event" }))
+  expect(await screen.findByText("Choose a personal Deck.")).toBeTruthy()
+  expect(name).toBe(document.activeElement)
+  client.clear()
+})
+
+it("validates Round fields on blur and submit and saves corrections", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: event.rounds![0] })
+      }
+      return Response.json({ data: event })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const opponent = await screen.findByRole("textbox", {
+    name: "Opponent Deck name (optional)",
+  })
+  fireEvent.change(opponent, { target: { value: "x".repeat(201) } })
+  expect(opponent.getAttribute("aria-invalid")).not.toBe("true")
+  fireEvent.blur(opponent)
+  await vi.waitFor(() =>
+    expect(opponent.getAttribute("aria-invalid")).toBe("true")
+  )
+  const errorId = opponent.getAttribute("aria-describedby")!
+  expect(document.getElementById(errorId)?.textContent).toMatch(/200/)
+  fireEvent.change(opponent, { target: { value: "  Rival Deck  " } })
+  await vi.waitFor(() =>
+    expect(opponent.getAttribute("aria-invalid")).toBe("false")
+  )
+  const notes = screen.getByRole("textbox", { name: "Notes (optional)" })
+  fireEvent.change(notes, { target: { value: "x".repeat(10001) } })
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  expect(notes.getAttribute("aria-invalid")).toBe("true")
+  expect(document.activeElement).toBe(notes)
+  expect(writes).toEqual([])
+  fireEvent.change(notes, { target: { value: "Corrected notes" } })
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      expect.objectContaining({
+        opponentNameOverride: "Rival Deck",
+        notes: "Corrected notes",
+        version: 1,
+        gameId: "game-1",
+      }),
+    ])
+  )
+  client.clear()
+})
+
+it("shows Event field errors on blur and submit, then saves corrected values", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "POST") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: event }, { status: 201 })
+      }
+      return Response.json({
+        data: String(url).includes("/decks") ? [event.deck] : [],
+        meta: { page: 1, limit: 24, total: 0 },
+      })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace selection={{ newEvent: true }} onSelect={vi.fn()} />
+    </QueryClientProvider>
+  )
+  const name = screen.getByRole("textbox", { name: "Event name" })
+  expect(name.getAttribute("aria-invalid")).not.toBe("true")
+  await user.type(name, "   ")
+  expect(screen.queryByRole("alert")).toBeNull()
+  await user.tab()
+  expect(await screen.findByText("Enter an Event name.")).toBeTruthy()
+  expect(name.getAttribute("aria-invalid")).toBe("true")
+  expect(
+    document.getElementById(name.getAttribute("aria-describedby")!)?.textContent
+  ).toBe("Enter an Event name.")
+  await user.clear(name)
+  await user.type(name, "  Local League  ")
+  expect(screen.queryByText("Enter an Event name.")).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Save Event" }))
+  const deck = screen.getByRole("combobox", { name: "Your Deck" })
+  expect(await screen.findByText("Choose a personal Deck.")).toBeTruthy()
+  expect(deck.getAttribute("aria-invalid")).toBe("true")
+  expect(document.activeElement).toBe(deck)
+  expect(writes).toEqual([])
+  await user.click(deck)
+  await user.click(await screen.findByRole("option", { name: /Dragapult ex/ }))
+  await user.click(screen.getByRole("button", { name: "Save Event" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      expect.objectContaining({ name: "Local League", deckId: event.deck.id }),
+    ])
+  )
+  client.clear()
+})
 
 it("unlocks the same game after replaying its completed add", async () => {
   const user = userEvent.setup()

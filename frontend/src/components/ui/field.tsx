@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { RiErrorWarningLine } from "@remixicon/react"
 import { cva } from "class-variance-authority"
 import type { VariantProps } from "class-variance-authority"
 import { cn } from "cn"
@@ -215,10 +216,17 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
-      className={cn("text-sm font-normal text-destructive", className)}
+      className={cn(
+        "flex items-start gap-2 text-sm font-medium text-destructive",
+        className
+      )}
       {...props}
     >
-      {content}
+      <RiErrorWarningLine
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0"
+      />
+      <div className="min-w-0 break-words">{content}</div>
     </div>
   )
 }
