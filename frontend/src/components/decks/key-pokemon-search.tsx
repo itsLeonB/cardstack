@@ -15,12 +15,18 @@ export function KeyPokemonSearch({
   disabled = false,
   label = "Search Key Pokémon",
   inputRef,
+  onBlur,
+  invalid,
+  describedBy,
 }: {
   selectedNames: string[]
   onToggle: (card: CardSummary) => void
   disabled?: boolean
   label?: string
   inputRef?: React.Ref<HTMLInputElement>
+  onBlur?: () => void
+  invalid?: boolean
+  describedBy?: string
 }) {
   const id = useId()
   const [text, setText] = useState("")
@@ -32,10 +38,13 @@ export function KeyPokemonSearch({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <search>
-        <Field>
+        <Field data-invalid={invalid}>
           <FieldLabel htmlFor={id}>{label}</FieldLabel>
           <Input
             ref={inputRef}
+            onBlur={onBlur}
+            aria-invalid={invalid ?? false}
+            aria-describedby={describedBy}
             id={id}
             type="search"
             value={text}
