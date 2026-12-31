@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { test, expect } from "playwright/test"
+import AxeBuilder from "@axe-core/playwright"
 import {
   SIGNED_IN_TAG,
   signInAsTestUser,
@@ -37,6 +38,44 @@ test.describe("Played Matches", { tag: SIGNED_IN_TAG }, () => {
     await page.getByRole("button", { name: "Create Deck", exact: true }).click()
     await expect(page).toHaveURL(/\/decks$/)
     await page.goto("/matches/new")
+    const date = page.getByLabel("Played date")
+    await date.fill("")
+    await expect(date).toHaveAttribute("aria-invalid", "false")
+    await page.getByLabel("Event name (optional)").focus()
+    await expect(date).toHaveAttribute("aria-invalid", "true")
+    await page.getByRole("button", { name: "Save Match", exact: true }).click()
+    const deck = page.getByRole("combobox", { name: "Your Deck", exact: true })
+    await expect(deck).toBeFocused()
+    await expect(deck).toHaveAccessibleDescription(
+      "Choose your Deck before saving."
+    )
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+        await page.evaluate(() =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation.effect?.getComputedTiming().iterations !== Infinity
+              )
+              .map((animation) => animation.finished.catch(() => {}))
+          )
+        )
+        expect(
+          (await new AxeBuilder({ page }).include("form").analyze()).violations
+        ).toEqual([])
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth
+          )
+        ).toBe(true)
+      }
+    }
+    await page.emulateMedia({ colorScheme: "light" })
     await page.getByRole("combobox", { name: "Your Deck", exact: true }).click()
     const deckOptions = page.getByRole("option", {
       name: new RegExp(`^${deckName} · `),

@@ -83,10 +83,16 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
       opponentDisplayName: "",
     }
     let saved = match
+    const writes: { method: string; body: unknown }[] = []
     let finishLateRead: ((response: Response) => void) | undefined
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async (url, init) => {
+        if (init?.method === "PUT" || init?.method === "POST")
+          writes.push({
+            method: init.method,
+            body: JSON.parse(String(init.body)),
+          })
         if (init?.method === "PUT") {
           saved = { ...match, version: 2, notes: "Revised notes" }
           return Response.json({ data: saved })
@@ -156,6 +162,34 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
       await waitFor(() => expect(finishLateRead).toBeTypeOf("function"))
     }
     const user = userEvent.setup()
+    if (action === "save") {
+      const date = await screen.findByLabelText("Played date")
+      fireEvent.change(date, { target: { value: "" } })
+      expect(date.getAttribute("aria-invalid")).not.toBe("true")
+      fireEvent.blur(date)
+      await waitFor(() =>
+        expect(date.getAttribute("aria-invalid")).toBe("true")
+      )
+      const eventName = screen.getByLabelText("Event name (optional)")
+      fireEvent.change(eventName, { target: { value: "x".repeat(201) } })
+      await user.click(screen.getByRole("button", { name: "Save changes" }))
+      expect(eventName.getAttribute("aria-invalid")).toBe("true")
+      expect(date).toBe(document.activeElement)
+      expect(saved).toBe(match)
+      fireEvent.change(date, { target: { value: "2026-12-28" } })
+      fireEvent.change(eventName, { target: { value: "  Sunday League  " } })
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    }
+    if (action === "finish") {
+      await user.click(screen.getByRole("button", { name: "Finish Match" }))
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Choose Win"
+      )
+      expect(screen.getByRole("combobox", { name: "Result" })).toBe(
+        document.activeElement
+      )
+      expect(saved).toBe(match)
+    }
     await user.type(
       await screen.findByLabelText("Notes (optional)"),
       "Revised notes"
@@ -173,6 +207,28 @@ it.each(["save", "finish", "failed finish", "delayed read during finish"])(
     else
       await waitFor(() =>
         expect(screen.getByRole("status").textContent).toContain("Match saved")
+      )
+    expect(writes).toEqual([
+      {
+        method: "PUT",
+        body: {
+          deckId: "deck-1",
+          playedDate: "2026-12-28",
+          eventName: action === "save" ? "Sunday League" : "",
+          firstPlayer: "unknown",
+          notes: "Revised notes",
+          opponentNameOverride: "",
+          opponentKeyPokemon: [],
+          version: 1,
+        },
+      },
+      ...(action === "save"
+        ? []
+        : [{ method: "POST", body: { result: "win", version: 2 } }]),
+    ])
+    if (action === "failed finish")
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Details saved, but Finish was not confirmed"
       )
     expect(client.getQueryState(firstPage)?.isInvalidated).toBe(true)
     expect(client.getQueryState(secondPage)?.isInvalidated).toBe(true)
@@ -409,9 +465,15 @@ it.each([
       if (!lateStatus) {
         fireEvent.change(notes, { target: { value: "x".repeat(10001) } })
         await user.click(screen.getByRole("button", { name: "Save Match" }))
-        expect((await screen.findByRole("alert")).textContent).toContain(
-          "Check the Match details"
+        await waitFor(() =>
+          expect(notes.getAttribute("aria-invalid")).toBe("true")
         )
+        expect(notes.getAttribute("aria-describedby")).toBe("match-notes-error")
+        expect(
+          screen.getByText(
+            "Too big: expected string to have <=10000 characters"
+          )
+        ).not.toBeNull()
         expect(requests).toHaveLength(2)
         expect(sessionStorage.length).toBe(0)
         expect(notes.closest("fieldset")?.disabled).toBe(false)
