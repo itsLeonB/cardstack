@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react"
-import type { FormEvent } from "react"
+import { useCallback, useRef, useState } from "react"
+import { useForm, useStore } from "@tanstack/react-form"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import {
   createFileRoute,
@@ -18,8 +18,23 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { AddTradeItemBody } from "@/generated/endpoints/trades/trades.zod"
+import {
+  blurValidationLogic,
+  focusFirstInvalidField,
+  quantityValidator,
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
+import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -100,10 +115,7 @@ function TradeItemPicker({ slug }: { slug: string }) {
   const isGuest = useIsGuest()
   const href = useLocation({ select: (location) => location.href })
 
-  const [cardId, setCardId] = useState("")
-  const [cardName, setCardName] = useState("")
-  const [collectionId, setCollectionId] = useState("")
-  const [quantity, setQuantity] = useState("1")
+  const formElement = useRef<HTMLFormElement>(null)
   const [error, setError] = useState("")
 
   const seriesQuery = useListCatalogSeries()
@@ -116,6 +128,28 @@ function TradeItemPicker({ slug }: { slug: string }) {
   const action = useAddTradeItemAction(slug, setError, () =>
     router.history.push(`/trades/${slug}`)
   )
+
+  const form = useForm({
+    defaultValues: {
+      // SAFETY: the draft starts empty and only stores catalog Card results.
+      card: null as CardSummary | null,
+      sourceCollectionId: "",
+      quantity: "1",
+    },
+    validationLogic: blurValidationLogic,
+    onSubmit: ({ value }) => {
+      if (action.pending || !value.card) return
+      setError("")
+      action.add(
+        AddTradeItemBody.parse({
+          cardId: value.card.id,
+          sourceCollectionId: value.sourceCollectionId,
+          quantity: Number(value.quantity),
+        })
+      )
+    },
+  })
+  const selectedCard = useStore(form.store, (state) => state.values.card)
 
   const series =
     seriesQuery.data?.status === 200
@@ -147,39 +181,20 @@ function TradeItemPicker({ slug }: { slug: string }) {
       <Button
         type="button"
         size="sm"
-        variant={cardId === card.id ? "default" : "outline"}
+        variant={selectedCard?.id === card.id ? "default" : "outline"}
         aria-label={`Offer ${card.name}, ${card.expansionSet.code} No. ${card.localId}`}
-        aria-pressed={cardId === card.id}
+        aria-pressed={selectedCard?.id === card.id}
+        disabled={action.pending}
         onClick={() => {
-          setCardId(card.id)
-          setCardName(card.name)
+          form.setFieldValue("card", card)
           setError("")
         }}
       >
-        {cardId === card.id ? "Selected" : "Offer"}
+        {selectedCard?.id === card.id ? "Selected" : "Offer"}
       </Button>
     ),
-    [cardId]
+    [selectedCard, action.pending, form]
   )
-
-  function addItem(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const count = Number(quantity)
-    if (!cardId) {
-      setError("Choose a Card from the search results.")
-      return
-    }
-    if (!collectionId) {
-      setError("Choose a source Collection.")
-      return
-    }
-    if (!Number.isInteger(count) || count < 1 || count > MAX_QUANTITY) {
-      setError("Quantity must be at least 1.")
-      return
-    }
-    setError("")
-    action.add({ cardId, quantity: count, sourceCollectionId: collectionId })
-  }
 
   return (
     <>
@@ -192,96 +207,209 @@ function TradeItemPicker({ slug }: { slug: string }) {
         guest={isGuest}
         signInRedirect={href}
       />
-      <InfiniteCardResults
-        {...cardResults}
-        emptyMessage="No cards match these filters."
-        guest={isGuest}
-        signInRedirect={href}
-        renderControl={renderControl}
-      />
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2 className="text-lg">Offer a Card</h2>
-          </CardTitle>
-          {cardName && (
-            <p className="text-sm text-muted-foreground">
-              Chosen Card: {cardName}
-            </p>
-          )}
-        </CardHeader>
-        <CardContent>
-          <form
-            onSubmit={addItem}
-            noValidate
-            className="grid gap-4 sm:grid-cols-2"
-          >
-            <div className="grid gap-1">
-              <label htmlFor="picker-collection">Source Collection</label>
-              <Select
-                value={collectionId === "" ? null : collectionId}
-                onValueChange={(value) => setCollectionId(value ?? "")}
-                items={[
-                  { label: "Choose a Collection", value: null },
-                  ...collections.map((collection) => ({
-                    label: collection.title,
-                    value: collection.id,
-                  })),
-                ]}
+      <form
+        ref={formElement}
+        aria-label="Offer a Card"
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (action.pending) return
+          await submitValidatedForm(form)
+          focusFirstInvalidField(formElement.current)
+        }}
+      >
+        <form.Field
+          name="card"
+          validators={{
+            onDynamic: ({ value }) =>
+              // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+              AddTradeItemBody.shape.cardId.min(1).safeParse(value?.id).success
+                ? undefined
+                : { message: "Choose a Card from the search results." },
+          }}
+          listeners={{ onChange: revalidateBlurredField }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel id="picker-card-label">Card</FieldLabel>
+              <div
+                role="group"
+                tabIndex={-1}
+                aria-labelledby="picker-card-label"
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  !field.state.meta.isValid ? "picker-card-error" : undefined
+                }
+                className="rounded-lg aria-invalid:border aria-invalid:border-destructive"
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget))
+                    field.handleBlur()
+                }}
               >
-                <SelectTrigger id="picker-collection" className="w-full">
-                  <SelectValue placeholder="Choose a Collection" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={null}>Choose a Collection</SelectItem>
-                  {collections.map((collection) => (
-                    <SelectItem key={collection.id} value={collection.id}>
-                      {collection.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {collectionsQuery.data?.status === 200 &&
-                collections.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    Create a Collection before adding a Card.
-                  </p>
-                )}
-            </div>
-            <div className="grid gap-1">
-              <label htmlFor="picker-quantity">Quantity</label>
-              <Input
-                id="picker-quantity"
-                type="number"
-                min={1}
-                max={MAX_QUANTITY}
-                step={1}
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
+                <InfiniteCardResults
+                  {...cardResults}
+                  emptyMessage="No cards match these filters."
+                  guest={isGuest}
+                  signInRedirect={href}
+                  renderControl={renderControl}
+                />
+              </div>
+              <FieldError
+                id="picker-card-error"
+                errors={field.state.meta.errors}
               />
-            </div>
-            {error && (
-              <p
-                role="alert"
-                className="text-sm text-destructive sm:col-span-2"
-              >
-                {error}
+            </Field>
+          )}
+        </form.Field>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2 className="text-lg">Offer a Card</h2>
+            </CardTitle>
+            {selectedCard && (
+              <p className="text-sm text-muted-foreground">
+                Chosen Card: {selectedCard.name}
               </p>
             )}
-            <Button
-              type="submit"
-              disabled={
-                action.pending ||
-                collectionsQuery.isPending ||
-                !collections.length
-              }
-              className="sm:col-span-2 sm:justify-self-start"
-            >
-              {action.pending ? "Adding..." : "Add Card"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup className="grid gap-4 sm:grid-cols-2">
+              <form.Field
+                name="sourceCollectionId"
+                validators={{
+                  onDynamic: ({ value }) =>
+                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+                    AddTradeItemBody.shape.sourceCollectionId
+                      .min(1)
+                      .safeParse(value).success
+                      ? undefined
+                      : { message: "Choose a source Collection." },
+                }}
+                listeners={{ onChange: revalidateBlurredField }}
+              >
+                {(field) => (
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <FieldLabel htmlFor="picker-collection">
+                      Source Collection
+                    </FieldLabel>
+                    <Select
+                      name={field.name}
+                      value={field.state.value || null}
+                      disabled={action.pending}
+                      onValueChange={(value) => field.handleChange(value ?? "")}
+                      items={[
+                        { label: "Choose a Collection", value: null },
+                        ...collections.map((collection) => ({
+                          label: collection.title,
+                          value: collection.id,
+                        })),
+                      ]}
+                    >
+                      <SelectTrigger
+                        id="picker-collection"
+                        className="min-h-11 w-full"
+                        onBlur={field.handleBlur}
+                        aria-invalid={!field.state.meta.isValid}
+                        aria-describedby={
+                          !field.state.meta.isValid
+                            ? "picker-collection-error"
+                            : undefined
+                        }
+                      >
+                        <SelectValue placeholder="Choose a Collection" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value={null}>
+                            Choose a Collection
+                          </SelectItem>
+                          {collections.map((collection) => (
+                            <SelectItem
+                              key={collection.id}
+                              value={collection.id}
+                            >
+                              {collection.title}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FieldError
+                      id="picker-collection-error"
+                      errors={field.state.meta.errors}
+                    />
+                    {collectionsQuery.data?.status === 200 &&
+                      collections.length === 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          Create a Collection before adding a Card.
+                        </p>
+                      )}
+                  </Field>
+                )}
+              </form.Field>
+              <form.Field
+                name="quantity"
+                validators={{
+                  onDynamic: quantityValidator(
+                    // The generated integer omits the API's positive int32 range.
+                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+                    AddTradeItemBody.shape.quantity.min(1).max(MAX_QUANTITY),
+                    MAX_QUANTITY
+                  ),
+                }}
+                listeners={{ onChange: revalidateBlurredField }}
+              >
+                {(field) => (
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <FieldLabel htmlFor="picker-quantity">Quantity</FieldLabel>
+                    <Input
+                      id="picker-quantity"
+                      name={field.name}
+                      type="number"
+                      min={1}
+                      max={MAX_QUANTITY}
+                      step={1}
+                      inputMode="numeric"
+                      className="min-h-11"
+                      value={field.state.value}
+                      disabled={action.pending}
+                      aria-invalid={!field.state.meta.isValid}
+                      aria-describedby={
+                        !field.state.meta.isValid
+                          ? "picker-quantity-error"
+                          : undefined
+                      }
+                      onChange={(event) =>
+                        field.handleChange(event.target.value)
+                      }
+                      onBlur={field.handleBlur}
+                    />
+                    <FieldError
+                      id="picker-quantity-error"
+                      errors={field.state.meta.errors}
+                    />
+                  </Field>
+                )}
+              </form.Field>
+              {error && (
+                <FieldError className="sm:col-span-2">{error}</FieldError>
+              )}
+              <Button
+                type="submit"
+                disabled={
+                  action.pending ||
+                  collectionsQuery.isPending ||
+                  !collections.length
+                }
+                className="min-h-11 sm:col-span-2 sm:justify-self-start"
+              >
+                {action.pending ? "Adding..." : "Add Card"}
+              </Button>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+      </form>
       {collectionsFailed && (
         <div
           role="alert"
