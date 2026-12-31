@@ -138,6 +138,7 @@ export function ScanScreen({
         </div>
         <ScanSheet
           scans={draft.scans}
+          form={draft.form}
           seen={draft.seen}
           facets={scanFilter.facets}
           pendingCount={draft.pendingCount}

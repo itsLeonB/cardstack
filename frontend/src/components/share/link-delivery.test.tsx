@@ -39,7 +39,7 @@ describe("LinkDelivery", () => {
 
     const copy = screen.getByRole("button", { name: "Copy" })
     fireEvent.click(copy)
-    const status = screen.getByRole("status")
+    const status = await screen.findByRole("alert")
     await waitFor(() => expect(status.textContent).toContain("Attempt 1"))
     expect(status.textContent).toContain("Select it and copy it by hand")
 
@@ -89,8 +89,18 @@ describe("LinkDelivery", () => {
     render(<LinkDelivery link={LINK} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Share…" }))
-    expect(await screen.findByText(/Could not share the link/)).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy()
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("Could not share the link")
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+    expect(screen.getByRole("status").textContent).toBe("")
+    const link = screen.getByRole("textbox", { name: "Share link" })
+    expect(link.getAttribute("aria-describedby")).toBe(alert.id)
+    expect(link.hasAttribute("readonly")).toBe(true)
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }))
+    expect(await screen.findByText("Copied")).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(link.hasAttribute("aria-describedby")).toBe(false)
   })
 
   it("hides native sharing when unsupported", () => {
