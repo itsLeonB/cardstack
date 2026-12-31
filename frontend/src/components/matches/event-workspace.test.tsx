@@ -243,6 +243,8 @@ it("confirms a pending Deck replacement when Rounds now exist and keeps its payl
       />
     </QueryClientProvider>
   )
+  const picker = await screen.findByRole("combobox", { name: "Your Deck" })
+  expect(picker.textContent).toBe("Saved Deck")
   await user.click(await screen.findByRole("button", { name: "Retry save" }))
   const cancel = await screen.findByRole("button", {
     name: "Cancel",

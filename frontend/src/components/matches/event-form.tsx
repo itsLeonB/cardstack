@@ -158,7 +158,12 @@ export function EventForm({
                       ? "Loading Decks…"
                       : "Choose a personal Deck"
                   }
-                />
+                >
+                  {deckId
+                    ? (options.find((option) => option.value === deckId)
+                        ?.label ?? "Saved Deck")
+                    : undefined}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>

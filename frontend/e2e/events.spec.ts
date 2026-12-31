@@ -231,6 +231,9 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       .getByLabel("Notes (optional)")
       .fill("Played with the recorded archived Deck")
     await page.getByRole("button", { name: "Save Round", exact: true }).click()
+    await expect(
+      group.getByRole("button", { name: "Round 1 · Unknown", exact: true })
+    ).toBeVisible()
     await page.reload()
     await group
       .getByRole("button", { name: "Round 1 · Unknown", exact: true })
