@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useForm, useStore } from "@tanstack/react-form"
 import {
   SetWishlistItemBody,
@@ -8,7 +8,10 @@ import { Field, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   blurValidationLogic,
+  quantityValidator,
   revalidateBlurredField,
+  submitValidatedForm,
+  focusFirstInvalidField,
 } from "@/lib/form-validation"
 import {
   AlertDialog,
@@ -239,9 +242,15 @@ function WishlistItemControl({
   const save = useSetWishlistItem()
   const remove = useRemoveWishlistItem()
   const errorId = useId()
+  const formElement = useRef<HTMLFormElement>(null)
   const form = useForm({
     defaultValues: { quantity: String(item.wantedQuantity) },
     validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
+    onSubmit: ({ value }) => {
+      const quantity = Number(value.quantity)
+      if (quantity !== item.wantedQuantity) setQuantity(quantity)
+    },
   })
   const draft = useStore(form.store, (state) => state.values.quantity)
   const [error, setError] = useState("")
@@ -301,7 +310,15 @@ function WishlistItemControl({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <form
+      ref={formElement}
+      noValidate
+      className="flex flex-col gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!pending) void submitValidatedForm(form)
+      }}
+    >
       <p className="text-sm font-medium">
         <span className="sr-only">
           {item.ownedQuantity} owned of {shown} wanted
@@ -314,16 +331,11 @@ function WishlistItemControl({
       <form.Field
         name="quantity"
         validators={{
-          onDynamic: ({ value }) =>
+          onDynamic: quantityValidator(
             // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
-            SetWishlistItemBody.shape.quantity.safeParse(Number(value)).success
-              ? undefined
-              : {
-                  message:
-                    "Enter a whole quantity from 1 to " +
-                    MAX_WANTED.toLocaleString("en-US") +
-                    ".",
-                },
+            SetWishlistItemBody.shape.quantity,
+            MAX_WANTED
+          ),
         }}
         listeners={{ onChange: revalidateBlurredField }}
       >
@@ -365,15 +377,26 @@ function WishlistItemControl({
                 }
                 disabled={pending}
                 value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(event) => {
-                  field.handleChange(event.target.value)
-                  const result = SetWishlistItemBody.safeParse({
-                    quantity: Number(event.target.value),
-                  })
-                  if (result.success) setQuantity(result.data.quantity)
+                onBlur={(event) => {
+                  field.handleBlur()
+                  // The stepper or Remove owns the write when it receives focus.
+                  if (
+                    event.relatedTarget instanceof HTMLButtonElement &&
+                    formElement.current?.contains(event.relatedTarget)
+                  )
+                    return
+                  if (!pending) void submitValidatedForm(form)
                 }}
+                onChange={(event) => field.handleChange(event.target.value)}
               />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={pending}
+                aria-label={"Save wanted quantity of " + name}
+              >
+                Save
+              </Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -390,6 +413,6 @@ function WishlistItemControl({
         )}
       </form.Field>
       {error && <FieldError>{error}</FieldError>}
-    </div>
+    </form>
   )
 }

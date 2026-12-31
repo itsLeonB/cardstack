@@ -13,6 +13,7 @@ import {
 } from "@/generated/endpoints/wishlist/wishlist.zod"
 import {
   blurValidationLogic,
+  quantityValidator,
   focusFirstInvalidField,
   revalidateBlurredField,
   submitValidatedForm,
@@ -158,17 +159,11 @@ export function AddToWishlist({
             <form.Field
               name="quantity"
               validators={{
-                onDynamic: ({ value }) =>
+                onDynamic: quantityValidator(
                   // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
-                  SetWishlistItemBody.shape.quantity.safeParse(Number(value))
-                    .success
-                    ? undefined
-                    : {
-                        message:
-                          "Enter a whole quantity from 1 to " +
-                          MAX_WANTED.toLocaleString("en-US") +
-                          ".",
-                      },
+                  SetWishlistItemBody.shape.quantity,
+                  MAX_WANTED
+                ),
               }}
               listeners={{ onChange: revalidateBlurredField }}
             >

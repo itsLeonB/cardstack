@@ -15,6 +15,7 @@ import {
 } from "@/generated/endpoints/wishlist/wishlist.zod"
 import {
   blurValidationLogic,
+  quantityValidator,
   focusFirstInvalidField,
   revalidateBlurredField,
 } from "@/lib/form-validation"
@@ -129,6 +130,7 @@ export function PresetSheet({
 
   function previewPreset(data: WishlistPresetInputBody) {
     setError("")
+    setPreviewCount(null)
     const version = ++requestVersion.current
     preview.mutate(
       { data },
@@ -166,13 +168,7 @@ export function PresetSheet({
           )
           invalidateWishlist(queryClient)
           onOpenChange(false)
-          form.reset({
-            expansionSetIds: [],
-            rarityIds: [],
-            categories: [],
-            tags: [],
-            quantity: form.state.values.quantity,
-          })
+          form.reset({ ...defaultValues, quantity: form.state.values.quantity })
           resetPreview()
         },
         onError: () => setError("Network error."),
@@ -311,15 +307,10 @@ export function PresetSheet({
             <form.Field
               name="quantity"
               validators={{
-                onDynamic: ({ value }) =>
-                  presetFields.quantity.safeParse(Number(value)).success
-                    ? undefined
-                    : {
-                        message:
-                          "Enter a whole quantity from 1 to " +
-                          MAX_QUANTITY.toLocaleString("en-US") +
-                          ".",
-                      },
+                onDynamic: quantityValidator(
+                  presetFields.quantity,
+                  MAX_QUANTITY
+                ),
               }}
               listeners={{ onChange: revalidateBlurredField }}
             >

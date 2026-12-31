@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type * as TanStackRouter from "@tanstack/react-router"
 import { Wishlist } from "./wishlist"
@@ -347,6 +348,7 @@ describe("Wishlist", () => {
       "Enter a whole quantity"
     )
     fireEvent.change(input, { target: { value: "3" } })
+    fireEvent.blur(input)
     await settle()
     expect(screen.queryByRole("alert")).toBeNull()
     expect(mocks.setItem).toHaveBeenCalledWith({
@@ -355,6 +357,38 @@ describe("Wishlist", () => {
     })
     expect(mocks.removeItem).not.toHaveBeenCalled()
   })
+
+  it.each(["blur", "submit"])(
+    "saves the full typed quantity on %s, not each digit",
+    async (action) => {
+      vi.useRealTimers()
+      serve([item(1, 0, 2)])
+      renderWishlist()
+      const user = userEvent.setup()
+      const input = await screen.findByRole("spinbutton", {
+        name: "Wanted quantity of Card 1",
+      })
+      await user.clear(input)
+      await user.type(input, "12")
+      expect(input).toHaveProperty("value", "12")
+      expect(mocks.setItem).not.toHaveBeenCalled()
+      let finish!: (value: WishlistApi.SetWishlistItemMutationResult) => void
+      mocks.responses.set = new Promise((resolve) => {
+        finish = resolve
+      })
+      if (action === "blur") await user.click(screen.getByRole("status"))
+      else await user.keyboard("{Enter}")
+      await act(async () => {})
+      expect(mocks.setItem).toHaveBeenCalledExactlyOnceWith({
+        cardId: "card-1",
+        data: { quantity: 12 },
+      })
+      await act(async () =>
+        finish({ status: 204, data: undefined, headers: new Headers() })
+      )
+      expect(screen.getByRole("status").textContent).toBe("Want 12 of Card 1.")
+    }
+  )
 
   it("keeps fulfilled items when clearing is cancelled", async () => {
     serve([item(1, 2, 2)])

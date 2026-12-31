@@ -25,16 +25,29 @@ const categories: StringFacetOption[] = [
 
 const tags: StringFacetOption[] = [{ value: "Basic", available: true }]
 
-function renderWithQuery(ui: React.ReactElement) {
+function renderPreset() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
       mutations: { retry: false },
     },
   })
-  return render(
-    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+  const onOpenChange = vi.fn()
+  const onAnnounce = vi.fn()
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <PresetSheet
+        open
+        onOpenChange={onOpenChange}
+        onAnnounce={onAnnounce}
+        expansionSets={expansionSets}
+        rarities={rarities}
+        categories={categories}
+        tags={tags}
+      />
+    </QueryClientProvider>
   )
+  return { ...view, onOpenChange, onAnnounce }
 }
 
 describe("PresetSheet", () => {
@@ -51,17 +64,7 @@ describe("PresetSheet", () => {
       })
     )
     vi.stubGlobal("fetch", fetchMock)
-    renderWithQuery(
-      <PresetSheet
-        open
-        onOpenChange={vi.fn()}
-        onAnnounce={vi.fn()}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
-    )
+    renderPreset()
     expect(screen.queryByRole("alert")).toBeNull()
     await userEvent.click(screen.getByRole("button", { name: "Preview" }))
     expect((await screen.findByRole("alert")).textContent).toContain(
@@ -89,19 +92,7 @@ describe("PresetSheet", () => {
         })
       })
     )
-    const onOpenChange = vi.fn()
-    const onAnnounce = vi.fn()
-    renderWithQuery(
-      <PresetSheet
-        open
-        onOpenChange={onOpenChange}
-        onAnnounce={onAnnounce}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
-    )
+    const { onOpenChange, onAnnounce } = renderPreset()
     for (const name of ["Set 1", "Common", "Pokémon", "Basic"])
       await userEvent.click(screen.getByRole("button", { name }))
     await userEvent.click(screen.getByRole("button", { name: "Preview" }))
@@ -186,18 +177,7 @@ describe("PresetSheet", () => {
           )
         })
       )
-      const onOpenChange = vi.fn()
-      renderWithQuery(
-        <PresetSheet
-          open
-          onOpenChange={onOpenChange}
-          onAnnounce={vi.fn()}
-          expansionSets={expansionSets}
-          rarities={rarities}
-          categories={categories}
-          tags={tags}
-        />
-      )
+      const { onOpenChange } = renderPreset()
       await userEvent.click(screen.getByRole("button", { name: "Set 1" }))
       await userEvent.click(screen.getByRole("button", { name: "Preview" }))
       if (action === "apply") {
@@ -235,17 +215,7 @@ describe("PresetSheet", () => {
         })
     )
     vi.stubGlobal("fetch", fetchMock)
-    renderWithQuery(
-      <PresetSheet
-        open
-        onOpenChange={vi.fn()}
-        onAnnounce={vi.fn()}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
-    )
+    renderPreset()
     await userEvent.click(screen.getByRole("button", { name: "Set 1" }))
     await userEvent.click(screen.getByRole("button", { name: "Preview" }))
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -266,18 +236,44 @@ describe("PresetSheet", () => {
     ).toHaveProperty("disabled", true)
   })
 
-  it("renders with the correct heading", () => {
-    renderWithQuery(
-      <PresetSheet
-        open={true}
-        onOpenChange={vi.fn()}
-        onAnnounce={vi.fn()}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
+  it("requires a fresh successful preview after a repeat preview fails", async () => {
+    let attempt = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        attempt += 1
+        return new Response(
+          JSON.stringify(
+            attempt === 2
+              ? { detail: "Preview failed." }
+              : { data: { count: 5, cards: [] } }
+          ),
+          {
+            status: attempt === 2 ? 500 : 200,
+            headers: { "content-type": "application/json" },
+          }
+        )
+      })
     )
+    renderPreset()
+    await userEvent.click(screen.getByRole("button", { name: "Set 1" }))
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }))
+    await screen.findByText("5 Cards will be added")
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }))
+    await screen.findByText("Preview failed.")
+    expect(screen.queryByText("5 Cards will be added")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Add to Wishlist" })
+    ).toHaveProperty("disabled", true)
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }))
+    await screen.findByText("5 Cards will be added")
+    expect(
+      screen.getByRole("button", { name: "Add to Wishlist" })
+    ).toHaveProperty("disabled", false)
+  })
+
+  it("renders with the correct heading", () => {
+    renderPreset()
 
     expect(
       screen.getByRole("heading", { name: "Fill from sets" })
@@ -285,51 +281,21 @@ describe("PresetSheet", () => {
   })
 
   it("shows expansion sets as wrapping chips", () => {
-    renderWithQuery(
-      <PresetSheet
-        open={true}
-        onOpenChange={vi.fn()}
-        onAnnounce={vi.fn()}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
-    )
+    renderPreset()
 
     expect(screen.getByRole("button", { name: "Set 1" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Set 2" })).toBeDefined()
   })
 
   it("shows optional category filters", () => {
-    renderWithQuery(
-      <PresetSheet
-        open={true}
-        onOpenChange={vi.fn()}
-        onAnnounce={vi.fn()}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
-    )
+    renderPreset()
 
     expect(screen.getByRole("button", { name: "Pokémon" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Trainer" })).toBeDefined()
   })
 
   it("has a quantity stepper that starts at 1", () => {
-    renderWithQuery(
-      <PresetSheet
-        open={true}
-        onOpenChange={vi.fn()}
-        onAnnounce={vi.fn()}
-        expansionSets={expansionSets}
-        rarities={rarities}
-        categories={categories}
-        tags={tags}
-      />
-    )
+    renderPreset()
 
     expect(screen.getByText("Quantity per Card")).toBeDefined()
     expect(
