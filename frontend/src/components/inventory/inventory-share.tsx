@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import {
   useGetInventorySharing,
   useShareInventory,
@@ -28,12 +29,14 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
           Share
         </Button>
         {!state.isFetching && (
-          <div role="alert" className="flex items-center gap-2">
-            <p className="text-sm text-destructive">Could not load sharing</p>
-            <Button variant="outline" onClick={() => void state.refetch()}>
-              Retry
-            </Button>
-          </div>
+          <FieldError>
+            <div className="flex flex-wrap items-center gap-2">
+              <p>Could not load sharing</p>
+              <Button variant="outline" onClick={() => void state.refetch()}>
+                Retry
+              </Button>
+            </div>
+          </FieldError>
         )}
       </div>
     )

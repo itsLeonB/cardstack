@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useId, useState } from "react"
+import { FieldError } from "@/components/ui/field"
 import { RiShareLine } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,41 +11,54 @@ export function LinkDelivery({
   link: string
   label?: string
 }) {
-  const [message, setMessage] = useState("")
+  const [outcome, setOutcome] = useState<
+    "copied" | "copy-error" | "share-error"
+  >()
   const [copyFailureCount, setCopyFailureCount] = useState(0)
+  const errorId = useId()
   const canShare = Boolean(globalThis.navigator?.share)
+  const error =
+    outcome === "copy-error"
+      ? `Could not copy the link. Select it and copy it by hand. Attempt ${copyFailureCount}.`
+      : outcome === "share-error"
+        ? "Could not share the link. You can copy it or select it and copy it by hand."
+        : undefined
 
   async function copyLink() {
-    setMessage("")
+    setOutcome(undefined)
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard unavailable")
       await navigator.clipboard.writeText(link)
       setCopyFailureCount(0)
-      setMessage("Copied")
+      setOutcome("copied")
     } catch {
       setCopyFailureCount((count) => count + 1)
-      setMessage("Could not copy the link. Select it and copy it by hand.")
+      setOutcome("copy-error")
     }
   }
 
   async function shareLink() {
-    setMessage("")
+    setOutcome(undefined)
     try {
       await navigator.share({ url: link })
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return
-      setMessage(
-        "Could not share the link. You can copy it or select it and copy it by hand."
-      )
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return
+      setOutcome("share-error")
     }
   }
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
-        <Input readOnly aria-label={label} value={link} />
+        <Input
+          readOnly
+          aria-label={label}
+          value={link}
+          aria-describedby={error ? errorId : undefined}
+        />
         <Button
+          type="button"
           variant="outline"
           className="min-h-11"
           onClick={() => void copyLink()}
@@ -53,6 +67,7 @@ export function LinkDelivery({
         </Button>
         {canShare && (
           <Button
+            type="button"
             variant="outline"
             className="min-h-11"
             onClick={() => void shareLink()}
@@ -63,10 +78,9 @@ export function LinkDelivery({
         )}
       </div>
       <p role="status" aria-live="polite" className="text-sm">
-        {message.startsWith("Could not copy")
-          ? `${message} Attempt ${copyFailureCount}.`
-          : message}
+        {outcome === "copied" ? "Copied" : ""}
       </p>
+      {error && <FieldError id={errorId}>{error}</FieldError>}
     </div>
   )
 }

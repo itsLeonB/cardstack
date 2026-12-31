@@ -161,6 +161,8 @@ describe("Collection Share button", () => {
     expect(copied.searchParams.get("name")).toBe("Pika & friends")
 
     fireEvent.click(screen.getByRole("button", { name: "Whole list" }))
+    fireEvent.blur(screen.getByRole("button", { name: "Whole list" }))
+    expect(screen.queryByRole("alert")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Copy" }))
     await screen.findByText("Copied")
     expect(writeText).toHaveBeenLastCalledWith(linkFor())
