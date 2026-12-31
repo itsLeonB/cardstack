@@ -19,6 +19,7 @@ async function eventApi(
   method = "GET",
   body?: DeckBody | CreateEventInputBody | CreateRoundInputBody
 ) {
+  await page.waitForFunction(() => Boolean(window.Clerk?.session))
   return page.evaluate(
     async ({ apiPath, apiMethod, apiBody }) => {
       const token = await window.Clerk.session?.getToken()
