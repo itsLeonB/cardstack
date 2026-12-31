@@ -371,7 +371,7 @@ function TradeItemPicker({ slug }: { slug: string }) {
                       max={MAX_QUANTITY}
                       step={1}
                       inputMode="numeric"
-                      className="min-h-11"
+                      className="min-h-11 text-foreground"
                       value={field.state.value}
                       disabled={action.pending}
                       aria-invalid={!field.state.meta.isValid}
@@ -397,6 +397,10 @@ function TradeItemPicker({ slug }: { slug: string }) {
               )}
               <Button
                 type="submit"
+                // Blur can move the button out from under the pointer before click.
+                onMouseDown={(event) => {
+                  if (event.button === 0) event.preventDefault()
+                }}
                 disabled={
                   action.pending ||
                   collectionsQuery.isPending ||

@@ -102,6 +102,17 @@ test.describe("Wishlist Preset", { tag: SIGNED_IN_TAG }, () => {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme })
         await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+        await page.evaluate(() =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation.effect?.getComputedTiming().iterations !== Infinity
+              )
+              .map((animation) => animation.finished.catch(() => {}))
+          )
+        )
         expect(
           (await new AxeBuilder({ page }).include('[role="dialog"]').analyze())
             .violations
