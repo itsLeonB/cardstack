@@ -316,9 +316,22 @@ describe("BinderView", () => {
     await screen.findByText("Page 1 of 20")
 
     fireEvent.click(screen.getByRole("button", { name: "Change layout" }))
-    fireEvent.change(screen.getByLabelText("Rows per Page"), {
-      target: { value: "3" },
-    })
+    const rows = screen.getByLabelText("Rows per Page")
+    const columns = screen.getByLabelText("Columns per Page")
+    fireEvent.change(rows, { target: { value: "" } })
+    fireEvent.change(columns, { target: { value: "7" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Save layout" }))
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2))
+    expect(rows.getAttribute("aria-invalid")).toBe("true")
+    expect(columns.getAttribute("aria-invalid")).toBe("true")
+    await waitFor(() => expect(document.activeElement).toBe(rows))
+    expect(binder.requests.some((request) => request.method === "PUT")).toBe(
+      false
+    )
+    fireEvent.change(rows, { target: { value: "3" } })
+    fireEvent.change(columns, { target: { value: "2" } })
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     fireEvent.click(screen.getByRole("button", { name: "Save layout" }))
 
     expect(
@@ -383,9 +396,16 @@ describe("CreateBinderPanel", () => {
     renderWithClient(<CreateBinderPanel collectionId="col-1" />)
     fireEvent.click(screen.getByRole("button", { name: "Make this a binder" }))
 
+    const rows = screen.getByLabelText("Rows per Page")
+    fireEvent.change(rows, { target: { value: "0" } })
+    fireEvent.blur(rows)
+    await screen.findByRole("alert")
     const user = userEvent.setup()
     await user.click(screen.getByRole("combobox", { name: "Layout" }))
-    await user.click(await screen.findByText("3 × 4 (rows × columns)"))
+    await user.click(
+      await screen.findByRole("option", { name: "3 × 4 (rows × columns)" })
+    )
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     await user.click(screen.getByRole("button", { name: "Create binder" }))
 
     await vi.waitFor(() =>
@@ -399,21 +419,37 @@ describe("CreateBinderPanel", () => {
     )
   })
 
-  it("refuses a Leaf count above 100 without sending a request", () => {
+  it("validates Leaves on blur and updates the error during correction", async () => {
     const binder = fakeBinder({ exists: false })
     stubBinderApi(binder)
     renderWithClient(<CreateBinderPanel collectionId="col-1" />)
     fireEvent.click(screen.getByRole("button", { name: "Make this a binder" }))
 
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Leaves" }), {
-      target: { value: "101" },
-    })
+    const leaves = screen.getByRole("spinbutton", { name: "Leaves" })
+    fireEvent.change(leaves, { target: { value: "101" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.blur(leaves)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toContain("A binder holds from 1 to 100 Leaves.")
+    expect(leaves.getAttribute("aria-invalid")).toBe("true")
+    expect(leaves.getAttribute("aria-describedby")).toBe(error.id)
     fireEvent.click(screen.getByRole("button", { name: "Create binder" }))
-
-    expect(
-      screen.getByText("A binder holds from 1 to 100 Leaves.")
-    ).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(leaves))
     expect(binder.requests).toHaveLength(0)
+
+    fireEvent.change(leaves, { target: { value: "1.5" } })
+    expect(screen.getByRole("alert")).toBeTruthy()
+    fireEvent.change(leaves, { target: { value: "2" } })
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Create binder" }))
+    await vi.waitFor(() =>
+      expect(binder.requests).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          body: { rows: 3, columns: 3, leafCount: 2 },
+        })
+      )
+    )
   })
 
   it("invalidates the Collection when unmounted during a create", async () => {

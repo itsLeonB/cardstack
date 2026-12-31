@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { useForm } from "@tanstack/react-form"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import {
+  SearchCatalogCardsQueryParams,
+  searchCatalogCardsQueryNameMax,
+} from "@/generated/endpoints/catalog/catalog.zod"
+import {
+  blurValidationLogic,
+  focusFirstInvalidField,
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   useClearBinderSlot,
@@ -23,6 +35,9 @@ import {
   useInfiniteCardResultsProps,
   useInfiniteCatalogCards,
 } from "@/lib/infinite-catalog-cards"
+
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: searchFields } = SearchCatalogCardsQueryParams
 
 type SlotAction = "place" | "replace" | "move" | "clear" | "markUnidentified"
 
@@ -209,11 +224,7 @@ export function SlotPanel({
         />
       )}
 
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <FieldError>{error}</FieldError>}
     </section>
   )
 }
@@ -228,32 +239,78 @@ function CardPicker({
   onPick: (cardId: string) => void
   onCancel: () => void
 }) {
-  const [draft, setDraft] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)
+  const formElement = useRef<HTMLFormElement>(null)
   // Opening the search puts the cursor in its name field.
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
   // Results load only once a name is submitted, so an empty search never lists the catalog.
   const [name, setName] = useState<string | null>(null)
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setName(draft.trim() || null)
-  }
+  const form = useForm({
+    defaultValues: { name: "" },
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
+    onSubmit: ({ value }) => setName(value.name.trim() || null),
+  })
 
   return (
     <div className="flex flex-col gap-3">
-      <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-2">
-        <Input
-          ref={inputRef}
-          type="search"
-          aria-label="Card name"
-          placeholder="e.g. Pikachu"
-          className="max-w-xs"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-        />
+      <form
+        ref={formElement}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submitValidatedForm(form)
+        }}
+        className="flex flex-wrap items-end gap-2"
+      >
+        <form.Field
+          name="name"
+          validators={{
+            onDynamic: ({ value }) =>
+              searchFields.name.safeParse(value.trim()).success
+                ? undefined
+                : {
+                    message:
+                      "Use at most " +
+                      searchCatalogCardsQueryNameMax +
+                      " characters for the Card name.",
+                  },
+          }}
+          listeners={{ onChange: revalidateBlurredField }}
+        >
+          {(field) => (
+            <Field
+              className="max-w-xs"
+              data-invalid={!field.state.meta.isValid}
+            >
+              <FieldLabel htmlFor="binder-card-name" className="sr-only">
+                Card name
+              </FieldLabel>
+              <Input
+                ref={inputRef}
+                id="binder-card-name"
+                name={field.name}
+                type="search"
+                placeholder="e.g. Pikachu"
+                value={field.state.value}
+                onChange={(event) => field.handleChange(event.target.value)}
+                onBlur={field.handleBlur}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  !field.state.meta.isValid
+                    ? "binder-card-name-error"
+                    : undefined
+                }
+              />
+              <FieldError
+                id="binder-card-name-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
         <Button type="submit" variant="outline">
           Search cards
         </Button>
