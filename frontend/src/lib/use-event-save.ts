@@ -97,6 +97,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         let warning = ""
         try {
           removeAttempt(payload)
+          setAttempt(null)
         } catch {
           warning =
             "Saved, but browser storage cleanup failed. Enable storage before recording another game."

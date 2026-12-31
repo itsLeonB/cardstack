@@ -144,6 +144,7 @@ it("reports a confirmed save even if cleanup fails", async () => {
     throw new Error("Storage unavailable")
   })
   await act(() => hook.result.current.save(original))
+  expect(hook.result.current.locked).toBe(true)
   expect(hook.onSaved).toHaveBeenCalledWith(
     { status: 201, data: {} },
     expect.stringContaining("Saved, but")

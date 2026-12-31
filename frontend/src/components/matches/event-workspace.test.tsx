@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, expect, it, vi } from "vitest"
 import type { EventSummary } from "@/generated/models"
 import {
+  AddPlayedGameBody,
   UpdateEventBody,
   UpdateRoundBody,
 } from "@/generated/endpoints/events/events.zod"
@@ -45,6 +46,62 @@ const event: EventSummary = {
     },
   ],
 }
+
+it("unlocks the same game after replaying its completed add", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  sessionStorage.setItem(
+    "cardstack:event-save:v1:session-1:event-1:round-1:add-game",
+    JSON.stringify(
+      AddPlayedGameBody.parse({
+        version: 1,
+        creationKey: "0190a000-0000-7000-8000-000000000003",
+      })
+    )
+  )
+  // Game 2 already exists; another tab removed Game 1 before reload.
+  const survivingGame = { ...firstGame, id: "game-2", version: 3 }
+  const round = {
+    ...event.rounds![0],
+    game: survivingGame,
+    games: [survivingGame],
+  }
+  const saved = { ...event, rounds: [round] }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "POST")
+        return Response.json(
+          { data: { ...round, addedGameId: survivingGame.id } },
+          { status: 201 }
+        )
+      return Response.json(
+        String(url).endsWith("/events/event-1")
+          ? { data: saved }
+          : { data: [saved], meta: { page: 1, limit: 24, total: 1 } }
+      )
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: round.id }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const notes = await screen.findByRole("textbox", { name: "Notes (optional)" })
+  expect(notes.matches(":disabled")).toBe(true)
+  await user.click(screen.getByRole("button", { name: "Retry Add Game" }))
+  await vi.waitFor(() => expect(notes.matches(":disabled")).toBe(false))
+  await user.type(notes, " corrected")
+  expect(notes).toHaveProperty("value", "Saved notes corrected")
+  client.clear()
+})
 
 it("recovers a legacy BO1 correction after the Round becomes BO3", async () => {
   vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
@@ -193,7 +250,22 @@ it.each(["same games", "first game deleted", "selected game deleted"])(
       expect(
         screen.queryByRole("textbox", { name: "Notes (optional)" })
       ).toBeNull()
-      expect(screen.getByRole("button", { name: "Discard draft" })).toBeTruthy()
+      const discard = screen.getByRole("button", { name: "Discard draft" })
+      const storageKey = "cardstack:event-save:v1:session-1:event-1:round-1"
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => {
+        throw new Error("Storage unavailable")
+      })
+      await user.click(discard)
+      expect(
+        (
+          await screen.findByText(
+            "Could not discard the draft. Restore browser storage and try again."
+          )
+        ).getAttribute("role")
+      ).toBe("alert")
+      expect(sessionStorage.getItem(storageKey)).not.toBeNull()
+      await user.click(discard)
+      expect(sessionStorage.getItem(storageKey)).toBeNull()
     } else {
       expect(
         await screen.findByRole("textbox", { name: "Notes (optional)" })

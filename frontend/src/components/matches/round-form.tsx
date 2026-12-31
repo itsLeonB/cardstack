@@ -117,6 +117,7 @@ export function RoundForm({
           This Played Game no longer exists. Your pending correction is kept.
           Return to Events or discard this draft.
         </p>
+        {save.error && <p role="alert">{save.error}</p>}
         <Button type="button" variant="outline" onClick={onClose}>
           Back to Events
         </Button>
