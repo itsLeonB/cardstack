@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { z } from "zod"
+import { GetAdminCardQueryParams } from "@/generated/endpoints/admin/admin.zod"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,9 +42,23 @@ export function DeleteCardForm() {
   const seriesQuery = useListCatalogSeries()
   const remove = useDeleteAdminCard()
 
-  const [setId, setSetId] = useState("")
-  const [cardId, setCardId] = useState("")
-  const [localId, setLocalId] = useState("")
+  const formElement = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: { setId: "", cardId: "", localId: "" },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    onSubmitInvalid: () =>
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus(),
+    onSubmit: () => ask(),
+  })
+  const { setId, cardId, localId } = useStore(
+    form.store,
+    (state) => state.values
+  )
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [deleted, setDeleted] = useState<string | null>(null)
@@ -57,19 +74,14 @@ export function DeleteCardForm() {
 
   useEffect(() => {
     if (selectedId && card) {
-      setSetId(card.expansionSetId)
-      setLocalId(card.localId)
+      form.setFieldValue("setId", card.expansionSetId)
+      form.setFieldValue("localId", card.localId)
     }
-  }, [card, selectedId])
+  }, [card, selectedId, form])
 
-  function handleAsk(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function ask() {
     setError(null)
     setDeleted(null)
-    if (!setId || !number) {
-      setError("Choose an expansion set and enter a collector number.")
-      return
-    }
     if (lookup.state === "checking" || lookup.state === "failed") {
       setError(
         lookup.state === "checking"
@@ -94,8 +106,10 @@ export function DeleteCardForm() {
           setConfirming(false)
           if (response.status === 204) {
             setDeleted(`${setCode} ${number}`)
-            setCardId("")
-            setLocalId("")
+            form.reset(
+              { ...form.state.values, cardId: "", localId: "" },
+              { keepDefaultValues: true }
+            )
             return
           }
           setError(response.data.detail ?? "Could not delete the card.")
@@ -108,60 +122,171 @@ export function DeleteCardForm() {
     )
   }
 
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: lookupFields } = GetAdminCardQueryParams
+  const fields = {
+    cardId: lookupFields.cardId.unwrap(),
+    setId: selectedId
+      ? z.string()
+      : lookupFields.expansionSetId.unwrap().min(1, "Choose an expansion set."),
+    localId: z
+      .string()
+      .trim()
+      .pipe(
+        selectedId
+          ? z.string()
+          : z
+              .string()
+              .min(1, "Collector number is required.")
+              .pipe(lookupFields.localId.unwrap())
+      ),
+  }
+
   return (
-    <form onSubmit={handleAsk} noValidate aria-label="Delete card">
+    <form
+      ref={formElement}
+      onSubmit={async (event) => {
+        event.preventDefault()
+        setError(null)
+        setDeleted(null)
+        await form.validateAllFields("submit")
+        await form.handleSubmit()
+      }}
+      noValidate
+      aria-label="Delete card"
+    >
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="delete-card-id">Card ID</FieldLabel>
-          <Input
-            id="delete-card-id"
-            value={cardId}
-            onChange={(e) => setCardId(e.target.value)}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-describedby="delete-card-id-help"
-          />
-          <FieldDescription id="delete-card-id-help">
-            Optional. Use the Card ID to choose a specific print when numbers
-            are shared. Clear it to use set and number.
-          </FieldDescription>
-        </Field>
-        <Field data-disabled={selectedId !== ""}>
-          <FieldLabel htmlFor="delete-card-set">Expansion set</FieldLabel>
-          <select
-            id="delete-card-set"
-            disabled={selectedId !== ""}
-            className={SELECT_CLASS}
-            value={setId}
-            onChange={(e) => setSetId(e.target.value)}
-          >
-            <option value="">Choose a set</option>
-            {sets.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.code} — {s.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field data-disabled={selectedId !== ""}>
-          <FieldLabel htmlFor="delete-card-number">Collector number</FieldLabel>
-          <Input
-            id="delete-card-number"
-            disabled={selectedId !== ""}
-            value={localId}
-            onChange={(e) => setLocalId(e.target.value)}
-          />
-          <FieldDescription>
-            {card ? `Found: ${card.name}. ` : ""}
-            {lookup.state === "missing" ? "There is no card there. " : ""}
-            Removes the card, its image and its embeddings for good.
-          </FieldDescription>
-        </Field>
+        <form.Field
+          name="cardId"
+          validators={{ onDynamic: fields.cardId }}
+          listeners={{
+            onChange: ({ fieldApi }) => {
+              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
+            },
+          }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="delete-card-id">Card ID</FieldLabel>
+              <Input
+                className="dark:aria-invalid:border-destructive"
+                id="delete-card-id"
+                name={field.name}
+                disabled={remove.isPending}
+                onBlur={field.handleBlur}
+                aria-invalid={!field.state.meta.isValid}
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby={`delete-card-id-help${field.state.meta.isValid ? "" : " delete-card-id-error"}`}
+              />
+              <FieldDescription id="delete-card-id-help">
+                Optional. Use the Card ID to choose a specific print when
+                numbers are shared. Clear it to use set and number.
+              </FieldDescription>
+              <FieldError
+                id="delete-card-id-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="setId"
+          validators={{ onDynamic: fields.setId }}
+          listeners={{
+            onChange: ({ fieldApi }) => {
+              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
+            },
+          }}
+        >
+          {(field) => (
+            <Field
+              data-disabled={selectedId !== ""}
+              data-invalid={!field.state.meta.isValid}
+            >
+              <FieldLabel htmlFor="delete-card-set">Expansion set</FieldLabel>
+              <select
+                id="delete-card-set"
+                name={field.name}
+                disabled={selectedId !== "" || remove.isPending}
+                onBlur={field.handleBlur}
+                aria-describedby={
+                  field.state.meta.isValid ? undefined : "delete-card-set-error"
+                }
+                aria-invalid={!field.state.meta.isValid}
+                className={`${SELECT_CLASS} aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20`}
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+              >
+                <option value="">Choose a set</option>
+                {sets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+              </select>
+              <FieldError
+                id="delete-card-set-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="localId"
+          validators={{ onDynamic: fields.localId }}
+          listeners={{
+            onChange: ({ fieldApi }) => {
+              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
+            },
+          }}
+        >
+          {(field) => (
+            <Field
+              data-disabled={selectedId !== ""}
+              data-invalid={!field.state.meta.isValid}
+            >
+              <FieldLabel htmlFor="delete-card-number">
+                Collector number
+              </FieldLabel>
+              <Input
+                className="dark:aria-invalid:border-destructive"
+                id="delete-card-number"
+                name={field.name}
+                disabled={selectedId !== "" || remove.isPending}
+                onBlur={field.handleBlur}
+                aria-describedby={
+                  field.state.meta.isValid
+                    ? "delete-card-number-help"
+                    : "delete-card-number-error delete-card-number-help"
+                }
+                aria-invalid={!field.state.meta.isValid}
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+              <FieldDescription id="delete-card-number-help">
+                {card ? `Found: ${card.name}. ` : ""}
+                {lookup.state === "missing" ? "There is no card there. " : ""}
+                Removes the card, its image and its embeddings for good.
+              </FieldDescription>
+              <FieldError
+                id="delete-card-number-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
         {error && <FieldError>{error}</FieldError>}
         {deleted && <p role="status">Deleted {deleted}.</p>}
         <Field>
-          <Button type="submit" variant="destructive">
+          <Button
+            type="submit"
+            variant="destructive"
+            disabled={remove.isPending}
+          >
             Delete card
           </Button>
         </Field>
