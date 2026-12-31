@@ -1,6 +1,9 @@
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { CreateEventBody } from "@/generated/endpoints/events/events.zod"
+import {
+  CreateEventBody,
+  CreateEventResponse,
+} from "@/generated/endpoints/events/events.zod"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { useEventSave } from "./use-event-save"
 
@@ -15,7 +18,17 @@ const corrected = {
   creationKey: "corrected-key",
   name: "Corrected Event",
 }
-const saved = { id: "event-1", name: "League" }
+const saved = {
+  id: "event-1",
+  name: "League",
+  createdAt: "2026-06-01T00:00:00Z",
+  date: "2026-06-01",
+  deck: { id: "deck-1", displayName: "Deck", keyPokemon: [], nameOverride: "" },
+  playedGameCount: 0,
+  roundCount: 0,
+  rounds: [],
+  version: 1,
+}
 const storageKey = "cardstack:event-save:v1:session-a:new-event"
 
 function publishSession(id: string) {
@@ -39,6 +52,7 @@ function setup(
     useEventSave({
       name: "new-event",
       schema: CreateEventBody,
+      responseSchema: CreateEventResponse,
       request,
       onSaved,
     })
@@ -76,6 +90,8 @@ it.each([
   { status: 204, data: { data: saved } },
   { status: 400, data: { code: "validation_failed" } },
   { status: 200, data: {} },
+  { status: 201, data: { data: {} } },
+  { status: 200, data: { data: { id: "event-1" } } },
   { status: 201, data: null },
   { status: 200, data: { data: null } },
   { status: 201, data: { data: "not a record" } },

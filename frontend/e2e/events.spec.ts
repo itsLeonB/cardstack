@@ -670,7 +670,7 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
     await expect(
       page.getByText("Enter an Event name.", { exact: true })
     ).toBeVisible()
-    await expect(name).toHaveAttribute("aria-describedby", "event-name-error")
+    await expect(name).toHaveAccessibleDescription("Enter an Event name.")
     await name.fill("Corrected Event")
     await expect(
       page.getByText("Enter an Event name.", { exact: true })
@@ -686,6 +686,17 @@ test.describe("Private Events", { tag: SIGNED_IN_TAG }, () => {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme })
         await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+        await page.evaluate(() =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation.effect?.getComputedTiming().iterations !== Infinity
+              )
+              .map((animation) => animation.finished.catch(() => {}))
+          )
+        )
         expect(
           (
             await new AxeBuilder({ page })

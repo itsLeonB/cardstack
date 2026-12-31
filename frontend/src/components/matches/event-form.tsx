@@ -33,6 +33,7 @@ import {
 import { createEvent, updateEvent } from "@/generated/endpoints/events/events"
 import {
   CreateEventBody,
+  CreateEventResponse,
   UpdateEventBody,
 } from "@/generated/endpoints/events/events.zod"
 import type { EventSummary } from "@/generated/models"
@@ -42,6 +43,10 @@ import { useMatchDeckChoices } from "@/lib/played-matches"
 import { useEventSave } from "@/lib/use-event-save"
 import { SaveActions } from "@/lib/event-save-actions"
 import { newSubmissionId } from "@/lib/submission-id"
+import {
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 
 const eventSaveSchema = z.union([CreateEventBody, UpdateEventBody])
 const keepDeck = "keep"
@@ -60,6 +65,7 @@ export function EventForm({
   const save = useEventSave({
     name: event ? `${event.id}:event` : "new-event",
     schema: eventSaveSchema,
+    responseSchema: CreateEventResponse,
     request: async (input) =>
       "creationKey" in input
         ? await createEvent(input)
@@ -153,7 +159,7 @@ export function EventForm({
       onSubmit={(e) => {
         e.preventDefault()
         if (save.locked) void retry()
-        else void form.handleSubmit()
+        else void submitValidatedForm(form)
       }}
     >
       <h2 className="text-xl font-semibold">
@@ -165,12 +171,7 @@ export function EventForm({
           <form.Field
             name="name"
             validators={{ onDynamic: fields.name }}
-            listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
-            }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
             {(field) => (
               <Field data-invalid={!field.state.meta.isValid}>
@@ -197,12 +198,7 @@ export function EventForm({
           <form.Field
             name="date"
             validators={{ onDynamic: fields.date }}
-            listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
-            }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
             {(field) => (
               <Field data-invalid={!field.state.meta.isValid}>
@@ -230,12 +226,7 @@ export function EventForm({
           <form.Field
             name="deckId"
             validators={{ onDynamic: fields.deckId }}
-            listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
-            }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
             {(field) => (
               <Field data-invalid={!field.state.meta.isValid}>

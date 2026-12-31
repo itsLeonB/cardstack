@@ -36,6 +36,8 @@ import {
 } from "@/generated/endpoints/events/events"
 import {
   AddPlayedGameBody,
+  AddPlayedGameResponse,
+  CreateRoundResponse,
   CreateRoundBody,
   UpdateRoundBody,
 } from "@/generated/endpoints/events/events.zod"
@@ -51,16 +53,17 @@ import { readInSession } from "@/lib/session"
 import { matchResults } from "@/lib/played-matches"
 import { useEventSave } from "@/lib/use-event-save"
 import { newSubmissionId } from "@/lib/submission-id"
+import {
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 
 const roundSaveSchema = z.union([CreateRoundBody, UpdateRoundBody])
 // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
 const { shape: roundFields } = CreateRoundBody.omit({ creationKey: true })
 
 type RoundSave = ReturnType<
-  typeof useEventSave<
-    z.infer<typeof roundSaveSchema>,
-    Awaited<ReturnType<typeof createRound | typeof updateRound>>
-  >
+  typeof useEventSave<z.infer<typeof roundSaveSchema>, RoundSummary>
 >
 
 export function ResultBadge({ result }: { result?: string }) {
@@ -88,6 +91,7 @@ export function RoundForm({
   const save = useEventSave({
     name: `${event.id}:${round?.id ?? "new-round"}`,
     schema: roundSaveSchema,
+    responseSchema: CreateRoundResponse,
     request: async (input) =>
       "creationKey" in input
         ? await createRound(event.id, input)
@@ -179,7 +183,7 @@ function RoundEditor({
   useEffect(() => {
     if (focusGame) selectedGame.current?.focus()
   }, [focusGame])
-  const initial = save.locked ? save.restored : null
+  const [initial] = useState(() => (save.locked ? save.restored : null))
   const formElement = useRef<HTMLFormElement>(null)
   const fields = {
     ...roundFields,
@@ -226,7 +230,7 @@ function RoundEditor({
     result,
   } = useStore(form.store, (state) => state.values)
   const pristine = useStore(form.store, (state) => state.isDefaultValue)
-  const dirty = Boolean(round && !pristine)
+  const dirty = Boolean(round && (!pristine || initial))
   const [searchOpen, setSearchOpen] = useState(false)
   const [version] = useState(round?.game.version ?? 1)
   const finished = Boolean(game?.result)
@@ -236,6 +240,7 @@ function RoundEditor({
   const add = useEventSave({
     name: `${event.id}:${round?.id ?? "new-round"}:add-game`,
     schema: AddPlayedGameBody,
+    responseSchema: AddPlayedGameResponse,
     request: (input) => addPlayedGame(event.id, round!.id, input),
     onSaved: (next, warning) => onRoundChanged(next, next.addedGameId, warning),
   })
@@ -283,7 +288,7 @@ function RoundEditor({
       onSubmit={(e) => {
         e.preventDefault()
         if (save.locked) void save.retry()
-        else void form.handleSubmit()
+        else void submitValidatedForm(form)
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -409,12 +414,7 @@ function RoundEditor({
           <form.Field
             name="opponentNameOverride"
             validators={{ onDynamic: fields.opponentNameOverride }}
-            listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
-            }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
             {(field) => (
               <Field data-invalid={!field.state.meta.isValid}>
@@ -444,12 +444,7 @@ function RoundEditor({
           <form.Field
             name="opponentKeyPokemon"
             validators={{ onDynamic: fields.opponentKeyPokemon }}
-            listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
-            }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
             {(field) => (
               <Field data-invalid={!field.state.meta.isValid}>
@@ -571,12 +566,7 @@ function RoundEditor({
           <form.Field
             name="notes"
             validators={{ onDynamic: fields.notes }}
-            listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
-            }}
+            listeners={{ onChange: revalidateBlurredField }}
           >
             {(field) => (
               <Field data-invalid={!field.state.meta.isValid}>

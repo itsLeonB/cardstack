@@ -5,19 +5,18 @@ import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
 
 // Persist before sending: a lost response must not turn a retry into a new record.
-export function useEventSave<T, R extends { status: number; data: unknown }>({
+export function useEventSave<T, D>({
   name,
   schema,
   request,
+  responseSchema,
   onSaved,
 }: {
   name: string
   schema: z.ZodType<T>
-  request: (input: T) => Promise<R>
-  onSaved: (
-    data: Extract<R["data"], { data: object }>["data"],
-    warning: string
-  ) => void
+  request: (input: T) => Promise<{ status: number; data: unknown }>
+  responseSchema: z.ZodType<{ data: D }>
+  onSaved: (data: D, warning: string) => void
 }) {
   const version = useDeckSessionVersion()
   const sessionId = clerkAuth.currentSessionId()
@@ -96,9 +95,10 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
         () => request(payload)
       )
       if (!active()) return
+      const accepted = responseSchema.safeParse(response.data)
       if (
         (response.status === 200 || response.status === 201) &&
-        hasSaveData<R["data"]>(response.data)
+        accepted.success
       ) {
         let warning = ""
         try {
@@ -108,7 +108,7 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
           warning =
             "Saved, but browser storage cleanup failed. Enable storage before recording another game."
         }
-        onSaved(response.data.data, warning)
+        onSaved(accepted.data.data, warning)
       } else if (
         response.status === 400 &&
         z
@@ -183,9 +183,4 @@ export function useEventSave<T, R extends { status: number; data: unknown }>({
     retry,
     discard,
   }
-}
-
-function hasSaveData<T>(data: T): data is Extract<T, { data: object }> {
-  return z.object({ data: z.record(z.string(), z.unknown()) }).safeParse(data)
-    .success
 }

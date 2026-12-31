@@ -47,6 +47,103 @@ const event: EventSummary = {
   ],
 }
 
+it("keeps recovered Round corrections editable after a confirmed rejection", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const pending = {
+    version: 1,
+    gameId: "game-1",
+    notes: "Recovered correction",
+    opponentNameOverride: "Pending Deck",
+    firstPlayer: "owner" as const,
+    result: "win" as const,
+  }
+  const key = "cardstack:event-save:v1:session-1:event-1:round-1"
+  sessionStorage.setItem(key, JSON.stringify(UpdateRoundBody.parse(pending)))
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return writes.length === 1
+          ? Response.json(
+              { code: "match_input_rejected", detail: "Correct the details." },
+              { status: 400 }
+            )
+          : Response.json({ data: event.rounds![0] })
+      }
+      return Response.json({ data: event })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace
+        selection={{ eventId: event.id, roundId: "round-1" }}
+        onSelect={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const notes = await screen.findByRole("textbox", { name: "Notes (optional)" })
+  expect(notes).toHaveProperty("value", "Recovered correction")
+  await user.click(screen.getByRole("button", { name: "Retry save" }))
+  expect(await screen.findByText(/Correct them and save again/)).toBeTruthy()
+  expect(notes).toHaveProperty("value", "Recovered correction")
+  expect(
+    screen.getByRole("textbox", { name: "Opponent Deck name (optional)" })
+  ).toHaveProperty("value", "Pending Deck")
+  expect(screen.getByRole("button", { name: "Add Game" })).toHaveProperty(
+    "disabled",
+    true
+  )
+  fireEvent.change(notes, { target: { value: "Corrected after rejection" } })
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      pending,
+      {
+        ...pending,
+        opponentKeyPokemon: [],
+        notes: "Corrected after rejection",
+      },
+    ])
+  )
+  client.clear()
+})
+
+it("checks untouched Event fields when another field already has a blur error", async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url) =>
+      Response.json({
+        data: String(url).includes("/decks") ? [event.deck] : [],
+        meta: { page: 1, limit: 24, total: 1 },
+      })
+    )
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <EventWorkspace selection={{ newEvent: true }} onSelect={vi.fn()} />
+    </QueryClientProvider>
+  )
+  const name = screen.getByRole("textbox", { name: "Event name" })
+  await user.click(name)
+  await user.tab()
+  expect(await screen.findByText("Enter an Event name.")).toBeTruthy()
+  await user.click(screen.getByRole("button", { name: "Save Event" }))
+  expect(await screen.findByText("Choose a personal Deck.")).toBeTruthy()
+  expect(name).toBe(document.activeElement)
+  client.clear()
+})
+
 it("validates Round fields on blur and submit and saves corrections", async () => {
   const user = userEvent.setup()
   vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
@@ -142,7 +239,9 @@ it("shows Event field errors on blur and submit, then saves corrected values", a
   await user.tab()
   expect(await screen.findByText("Enter an Event name.")).toBeTruthy()
   expect(name.getAttribute("aria-invalid")).toBe("true")
-  expect(name.getAttribute("aria-describedby")).toBe("event-name-error")
+  expect(
+    document.getElementById(name.getAttribute("aria-describedby")!)?.textContent
+  ).toBe("Enter an Event name.")
   await user.clear(name)
   await user.type(name, "  Local League  ")
   expect(screen.queryByText("Enter an Event name.")).toBeNull()
