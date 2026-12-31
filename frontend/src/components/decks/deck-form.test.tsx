@@ -19,6 +19,7 @@ afterEach(() => vi.unstubAllGlobals())
 it("stores saved detail data and invalidates the real Deck list key before returning to it", async () => {
   const deck: DeckSummary = {
     id: "deck-1",
+    archived: false,
     nameOverride: "",
     displayName: "Dragapult ex",
     keyPokemon: [

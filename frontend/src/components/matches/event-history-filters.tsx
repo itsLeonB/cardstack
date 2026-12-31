@@ -19,7 +19,7 @@ export function EventHistoryFilters({
   selection: EventSelection
   onSelect: (selection: EventSelection) => void
 }) {
-  const choices = useMatchDeckChoices()
+  const choices = useMatchDeckChoices(true)
   const decks =
     choices.data?.pages.flatMap((page) =>
       page.status === 200 ? (page.data.data ?? []) : []

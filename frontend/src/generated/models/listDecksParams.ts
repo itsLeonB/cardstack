@@ -8,6 +8,10 @@
 
 export type ListDecksParams = {
 /**
+ * Include archived Decks for library management, not Event selection.
+ */
+includeArchived?: boolean;
+/**
  * @minimum 1
  */
 page?: number;

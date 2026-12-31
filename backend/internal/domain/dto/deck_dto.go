@@ -11,18 +11,25 @@ type DeckSummary struct {
 	ID           uuid.UUID        `json:"id"`
 	NameOverride string           `json:"nameOverride"`
 	DisplayName  string           `json:"displayName"`
+	Archived     bool             `json:"archived"`
 	KeyPokemon   []DeckKeyPokemon `json:"keyPokemon"`
 }
 
 type DeckListRequest struct {
-	ProfileID uuid.UUID
-	Page      int
-	Limit     int
+	IncludeArchived bool
+	ProfileID       uuid.UUID
+	Page            int
+	Limit           int
 }
 
 type DeckLookup struct {
 	ProfileID uuid.UUID
 	ID        uuid.UUID
+}
+
+type DeckArchiveRequest struct {
+	DeckLookup
+	Archived bool
 }
 
 type DeckRequest struct {

@@ -357,3 +357,158 @@ func TestDeckEditsNeverChangeInventoryAndClearOverride(t *testing.T) {
 	assert.NotEmpty(t, deck.Data.KeyPokemon[0].Name)
 	assert.Nil(t, deck.Data.KeyPokemon[0].Card)
 }
+
+func TestDeckArchivePreservesEventHistory(t *testing.T) {
+	api := newTestAPI(t)
+	owner, other := api.newUserToken(t), api.newUserToken(t)
+	cards := deckCards(t, api, "Archive Budew", "Archive Dusknoir")
+	deck := createPlayedMatchDeck(t, api, owner, cards[:1], "Recorded build")
+	replacement := createPlayedMatchDeck(t, api, owner, cards[1:], "Other build")
+	path := "/decks/" + deck.ID.String()
+	eventPath := createEventPath(t, api, owner, deck.ID)
+	before := eventData[dto.EventSummary](t, api.Get(eventPath, bearer(owner)), http.StatusOK)
+	archive := map[string]any{"archived": true}
+	assert.Equal(t, http.StatusUnauthorized, api.Put(path+"/archive", archive).Code)
+	assert.Equal(t, http.StatusNotFound, api.Put(path+"/archive", bearer(other), archive).Code)
+	require.Equal(t, http.StatusNoContent, api.Put(path+"/archive", bearer(owner), archive).Code)
+	loaded := eventData[dto.DeckSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+	assert.True(t, loaded.Archived)
+	assert.Equal(t, deck.ID, loaded.ID)
+	assert.Equal(t, deck.KeyPokemon, loaded.KeyPokemon)
+	assert.Equal(t, deck.DisplayName, loaded.DisplayName)
+	assert.Equal(t, before, eventData[dto.EventSummary](t, api.Get(eventPath, bearer(owner)), http.StatusOK))
+	active := eventData[[]dto.DeckSummary](t, api.Get("/decks", bearer(owner)), http.StatusOK)
+	require.Len(t, active, 1)
+	assert.Equal(t, replacement.ID, active[0].ID)
+	all := eventData[[]dto.DeckSummary](t, api.Get("/decks?includeArchived=true", bearer(owner)), http.StatusOK)
+	require.Len(t, all, 2)
+	assert.Empty(t, eventData[[]dto.DeckSummary](t, api.Get("/decks?includeArchived=true", bearer(other)), http.StatusOK))
+	assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(other)).Code)
+
+	newEvent := map[string]any{"creationKey": uuid.NewString(), "name": "New", "date": "2026-12-02", "deckId": deck.ID}
+	assert.Equal(t, http.StatusBadRequest, api.Post("/events", bearer(owner), newEvent).Code)
+	edit := map[string]any{"saveKey": uuid.NewString(), "version": 1, "name": "Corrected", "date": "2026-12-03", "deckId": deck.ID}
+	assert.Equal(t, http.StatusBadRequest, api.Put(eventPath, bearer(owner), edit).Code)
+	delete(edit, "deckId")
+	corrected := eventData[dto.EventSummary](t, api.Put(eventPath, bearer(owner), edit), http.StatusOK)
+	assert.Equal(t, before.Deck, corrected.Deck)
+	round := eventData[dto.RoundSummary](t, api.Post(eventPath+"/rounds", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "notes": "Resumed"}), http.StatusCreated)
+	fixed := eventData[dto.RoundSummary](t, api.Put(eventPath+"/rounds/"+round.ID.String(), bearer(owner), map[string]any{"version": 1, "result": "win", "notes": "Finished"}), http.StatusOK)
+	assert.Equal(t, "win", fixed.Game.Result)
+	assert.Equal(t, before.Deck, eventData[dto.EventSummary](t, api.Get(eventPath, bearer(owner)), http.StatusOK).Deck)
+
+	require.Equal(t, http.StatusNoContent, api.Put(path+"/archive", bearer(owner), map[string]any{"archived": false}).Code)
+	loaded = eventData[dto.DeckSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+	assert.False(t, loaded.Archived)
+	assert.Equal(t, deck, loaded)
+	assert.Len(t, eventData[[]dto.DeckSummary](t, api.Get("/decks", bearer(owner)), http.StatusOK), 2)
+	created := eventData[dto.EventSummary](t, api.Post("/events", bearer(owner), newEvent), http.StatusCreated)
+	assert.Equal(t, before.Deck, created.Deck)
+}
+
+func TestDeckDeletionProtectsPlayAndInventory(t *testing.T) {
+	api := newTestAPI(t)
+	owner, other := api.newUserToken(t), api.newUserToken(t)
+	cards := deckCards(t, api, "Lifecycle Budew")
+	collection := newPlainCollection(t, api, owner, 0)
+	entriesPath := "/collections/" + collection + "/entries"
+	require.Equal(t, http.StatusCreated, api.Post(entriesPath, bearer(owner), map[string]any{"cardId": cards[0], "quantity": 7}).Code)
+	unchanged := map[string]string{}
+	for _, path := range []string{"/collections", entriesPath, "/inventory/cards"} {
+		resp := api.Get(path, bearer(owner))
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+		unchanged[path] = resp.Body.String()
+	}
+	for _, history := range []string{"unused", "empty Event", "populated Event", "legacy Match"} {
+		for _, archived := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/archived=%t", history, archived), func(t *testing.T) {
+				deck := createPlayedMatchDeck(t, api, owner, cards, history)
+				path := "/decks/" + deck.ID.String()
+				var eventPath string
+				var event dto.EventSummary
+				var legacy dto.PlayedMatchSummary
+				switch history {
+				case "empty Event", "populated Event":
+					eventPath = createEventPath(t, api, owner, deck.ID)
+					if history == "populated Event" {
+						eventData[dto.RoundSummary](t, api.Post(eventPath+"/rounds", bearer(owner), map[string]any{"creationKey": uuid.NewString(), "result": "win"}), http.StatusCreated)
+					}
+					event = eventData[dto.EventSummary](t, api.Get(eventPath, bearer(owner)), http.StatusOK)
+				case "legacy Match":
+					legacy = createPlayedMatch(t, api, owner, map[string]any{"deckId": deck.ID})
+				}
+				if archived {
+					require.Equal(t, http.StatusNoContent, api.Put(path+"/archive", bearer(owner), map[string]any{"archived": true}).Code)
+				}
+				assert.Equal(t, http.StatusUnauthorized, api.Delete(path).Code)
+				assert.Equal(t, http.StatusNotFound, api.Delete(path, bearer(other)).Code)
+				if history == "unused" {
+					require.Equal(t, http.StatusNoContent, api.Delete(path, bearer(owner)).Code)
+					assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(owner)).Code)
+					assert.Equal(t, http.StatusNotFound, api.Put(path+"/archive", bearer(owner), map[string]any{"archived": false}).Code)
+				} else {
+					require.Equal(t, http.StatusConflict, api.Delete(path, bearer(owner)).Code)
+					loaded := eventData[dto.DeckSummary](t, api.Get(path, bearer(owner)), http.StatusOK)
+					assert.Equal(t, archived, loaded.Archived)
+					if eventPath != "" {
+						assert.Equal(t, event, eventData[dto.EventSummary](t, api.Get(eventPath, bearer(owner)), http.StatusOK))
+					} else {
+						assert.Equal(t, legacy, getPlayedMatch(t, api, owner, legacy.ID))
+					}
+				}
+			})
+		}
+	}
+	for path, before := range unchanged {
+		after := api.Get(path, bearer(owner))
+		require.Equal(t, http.StatusOK, after.Code, after.Body.String())
+		assert.JSONEq(t, before, after.Body.String(), path)
+	}
+}
+
+func TestDeckDeletionWithCompetingReferences(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.newUserToken(t)
+	cards := deckCards(t, api, "Concurrent lifecycle Budew")
+	original := createPlayedMatchDeck(t, api, owner, cards, "Original")
+	for _, reference := range []string{"new Event", "replacement Event Deck", "legacy Match"} {
+		t.Run(reference, func(t *testing.T) {
+			for range 5 {
+				deck := createPlayedMatchDeck(t, api, owner, cards, "Competing")
+				path := "/decks/" + deck.ID.String()
+				writePath := "/events"
+				body := map[string]any{"creationKey": uuid.NewString(), "name": "Concurrent", "date": "2026-12-04", "deckId": deck.ID}
+				wantWrite := http.StatusCreated
+				switch reference {
+				case "replacement Event Deck":
+					writePath = createEventPath(t, api, owner, original.ID)
+					body = map[string]any{"saveKey": uuid.NewString(), "version": 1, "name": "Concurrent", "date": "2026-12-04", "deckId": deck.ID}
+					wantWrite = http.StatusOK
+				case "legacy Match":
+					writePath = "/matches"
+					body = map[string]any{"creationKey": uuid.NewString(), "deckId": deck.ID}
+				}
+				started, written := make(chan struct{}), make(chan int)
+				go func() {
+					<-started
+					if reference == "replacement Event Deck" {
+						written <- api.Put(writePath, bearer(owner), body).Code
+					} else {
+						written <- api.Post(writePath, bearer(owner), body).Code
+					}
+				}()
+				close(started)
+				deleted := api.Delete(path, bearer(owner)).Code
+				writeStatus := <-written
+				if deleted == http.StatusNoContent {
+					require.Equal(t, http.StatusNotFound, writeStatus)
+					assert.Equal(t, http.StatusNotFound, api.Get(path, bearer(owner)).Code)
+				} else {
+					require.Equal(t, http.StatusConflict, deleted)
+					require.Equal(t, wantWrite, writeStatus)
+					assert.Equal(t, http.StatusOK, api.Get(path, bearer(owner)).Code)
+				}
+			}
+		})
+	}
+}

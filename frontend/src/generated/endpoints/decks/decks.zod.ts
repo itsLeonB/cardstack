@@ -11,6 +11,7 @@ import * as zod from 'zod';
 /**
  * @summary List the current user's personal Decks
  */
+export const listDecksQueryIncludeArchivedDefault = false;
 export const listDecksQueryPageDefault = 1;
 
 export const listDecksQueryLimitDefault = 24;
@@ -19,12 +20,14 @@ export const listDecksQueryLimitMax = 100;
 
 
 export const ListDecksQueryParams = zod.object({
+  "includeArchived": zod.boolean().default(listDecksQueryIncludeArchivedDefault).describe('Include archived Decks for library management, not Event selection.'),
   "page": zod.int().min(1).default(listDecksQueryPageDefault),
   "limit": zod.int().min(1).max(listDecksQueryLimitMax).default(listDecksQueryLimitDefault)
 })
 
 export const ListDecksResponse = zod.object({
   "data": zod.array(zod.object({
+  "archived": zod.boolean(),
   "displayName": zod.string(),
   "id": zod.string(),
   "keyPokemon": zod.array(zod.object({
@@ -75,6 +78,7 @@ export const CreateDeckBody = zod.object({
 
 export const CreateDeckResponse = zod.object({
   "data": zod.object({
+  "archived": zod.boolean(),
   "displayName": zod.string(),
   "id": zod.string(),
   "keyPokemon": zod.array(zod.object({
@@ -153,6 +157,15 @@ export const SearchDeckKeyPokemonResponse = zod.object({
 })
 
 /**
+ * @summary Permanently delete an owned Deck only when no Event or legacy Match uses it
+ */
+export const DeleteDeckParams = zod.object({
+  "id": zod.string()
+})
+
+export const DeleteDeckResponse = zod.void()
+
+/**
  * @summary Get one of the current user's personal Decks
  */
 export const GetDeckParams = zod.object({
@@ -161,6 +174,7 @@ export const GetDeckParams = zod.object({
 
 export const GetDeckResponse = zod.object({
   "data": zod.object({
+  "archived": zod.boolean(),
   "displayName": zod.string(),
   "id": zod.string(),
   "keyPokemon": zod.array(zod.object({
@@ -210,6 +224,7 @@ export const UpdateDeckBody = zod.object({
 
 export const UpdateDeckResponse = zod.object({
   "data": zod.object({
+  "archived": zod.boolean(),
   "displayName": zod.string(),
   "id": zod.string(),
   "keyPokemon": zod.array(zod.object({
@@ -239,4 +254,17 @@ export const UpdateDeckResponse = zod.object({
   "nameOverride": zod.string()
 })
 })
+
+/**
+ * @summary Archive or restore an owned Deck without changing play history
+ */
+export const SetDeckArchivedParams = zod.object({
+  "id": zod.string()
+})
+
+export const SetDeckArchivedBody = zod.object({
+  "archived": zod.boolean()
+})
+
+export const SetDeckArchivedResponse = zod.void()
 

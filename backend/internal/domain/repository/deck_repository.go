@@ -14,8 +14,9 @@ type DeckRepository interface {
 	WithReadSnapshot(context.Context, func(context.Context) error) error
 	crud.Repository[entity.Deck]
 	GetOwnedDeck(context.Context, uuid.UUID, uuid.UUID, bool) (entity.Deck, error)
+	HasPlayHistory(context.Context, uuid.UUID) (bool, error)
 	FindPokemon(context.Context, []uuid.UUID) ([]entity.Card, error)
-	FindPage(context.Context, uuid.UUID, int, int) ([]entity.Deck, int, error)
+	FindPage(context.Context, uuid.UUID, int, int, bool) ([]entity.Deck, int, error)
 	ReplaceKeyPokemon(context.Context, uuid.UUID, []entity.DeckKeyPokemon) error
 	FindRepresentatives(context.Context, []uuid.UUID) ([]entity.Card, error)
 	SearchPokemon(context.Context, string, int, int) ([]entity.Card, int, error)
@@ -62,6 +63,18 @@ func (r *deckRepository) GetOwnedDeck(ctx context.Context, profileID, id uuid.UU
 	return deck, nil
 }
 
+func (r *deckRepository) HasPlayHistory(ctx context.Context, id uuid.UUID) (bool, error) {
+	db, err := r.GetGormInstance(ctx)
+	if err != nil {
+		return false, err
+	}
+	var used bool
+	if err := db.Raw("SELECT EXISTS (SELECT 1 FROM events WHERE deck_id = ? UNION ALL SELECT 1 FROM played_matches WHERE deck_id = ?)", id, id).Scan(&used).Error; err != nil {
+		return false, ungerr.Wrap(err, "checking Deck play history")
+	}
+	return used, nil
+}
+
 func (r *deckRepository) ReplaceKeyPokemon(ctx context.Context, deckID uuid.UUID, keys []entity.DeckKeyPokemon) error {
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
@@ -80,12 +93,15 @@ func pastLastPage(total int64, page, limit int) bool {
 	return page < 1 || limit < 1 || total == 0 || int64(page-1) > (total-1)/int64(limit)
 }
 
-func (r *deckRepository) FindPage(ctx context.Context, profileID uuid.UUID, page, limit int) ([]entity.Deck, int, error) {
+func (r *deckRepository) FindPage(ctx context.Context, profileID uuid.UUID, page, limit int, includeArchived bool) ([]entity.Deck, int, error) {
 	db, err := r.GetGormInstance(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
 	query := db.Model(&entity.Deck{}).Where("profile_id = ?", profileID)
+	if !includeArchived {
+		query = query.Where("archived = false")
+	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, ungerr.Wrap(err, "counting decks")

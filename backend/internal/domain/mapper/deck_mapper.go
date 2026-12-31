@@ -32,5 +32,5 @@ func ToDeckSummary(deck entity.Deck, byName map[string]dto.CardSummary) dto.Deck
 	if display == "" {
 		display = strings.Join(ezutil.MapSlice(keys, func(key dto.DeckKeyPokemon) string { return key.Name }), " / ")
 	}
-	return dto.DeckSummary{ID: deck.ID, NameOverride: deck.NameOverride, DisplayName: display, KeyPokemon: keys}
+	return dto.DeckSummary{Archived: deck.Archived, ID: deck.ID, NameOverride: deck.NameOverride, DisplayName: display, KeyPokemon: keys}
 }

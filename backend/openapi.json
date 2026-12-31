@@ -87,6 +87,18 @@
         ],
         "type": "object"
       },
+      "ArchiveDeckInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "type": "object"
+      },
       "BinderGridBody": {
         "additionalProperties": false,
         "properties": {
@@ -2945,6 +2957,9 @@
       "DeckSummary": {
         "additionalProperties": false,
         "properties": {
+          "archived": {
+            "type": "boolean"
+          },
           "displayName": {
             "type": "string"
           },
@@ -2968,6 +2983,7 @@
           "id",
           "nameOverride",
           "displayName",
+          "archived",
           "keyPokemon"
         ],
         "type": "object"
@@ -10263,6 +10279,17 @@
         "operationId": "list-decks",
         "parameters": [
           {
+            "description": "Include archived Decks for library management, not Event selection.",
+            "explode": false,
+            "in": "query",
+            "name": "includeArchived",
+            "schema": {
+              "default": false,
+              "description": "Include archived Decks for library management, not Event selection.",
+              "type": "boolean"
+            }
+          },
+          {
             "explode": false,
             "in": "query",
             "name": "page",
@@ -10464,6 +10491,53 @@
       }
     },
     "/decks/{id}": {
+      "delete": {
+        "operationId": "delete-deck",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Permanently delete an owned Deck only when no Event or legacy Match uses it",
+        "tags": [
+          "decks"
+        ]
+      },
       "get": {
         "operationId": "get-deck",
         "parameters": [
@@ -10578,6 +10652,65 @@
           }
         ],
         "summary": "Replace one of the current user's personal Decks",
+        "tags": [
+          "decks"
+        ]
+      }
+    },
+    "/decks/{id}/archive": {
+      "put": {
+        "operationId": "set-deck-archived",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveDeckInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable: a handler returned a deadline error before the response started."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Archive or restore an owned Deck without changing play history",
         "tags": [
           "decks"
         ]

@@ -81,7 +81,7 @@ export function EventForm({
     choices.data?.pages.flatMap((page) =>
       page.status === 200 ? (page.data.data ?? []) : []
     ) ?? []
-  const options = buildDeckOptions(decks, deckId)
+  const options = buildDeckOptions(decks)
   // Editing keeps the recorded details unless the player picks a Deck.
   if (event)
     options.unshift({
@@ -158,7 +158,12 @@ export function EventForm({
                       ? "Loading Decks…"
                       : "Choose a personal Deck"
                   }
-                />
+                >
+                  {deckId
+                    ? (options.find((option) => option.value === deckId)
+                        ?.label ?? "Saved Deck")
+                    : undefined}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>

@@ -204,6 +204,9 @@ func (s *eventService) recordDeck(ctx context.Context, event *entity.Event, deck
 	if err != nil {
 		return err
 	}
+	if deck.Archived {
+		return apperr.WithCode(ungerr.BadRequestError("restore this Deck before selecting it for an Event"), apperr.CodeMatchInputRejected)
+	}
 	snapshot := mapper.ToDeckSummary(deck, nil)
 	event.DeckID, event.DeckNameOverride, event.DeckDisplayName = deck.ID, snapshot.NameOverride, snapshot.DisplayName
 	event.DeckKeyPokemon = ezutil.MapSlice(snapshot.KeyPokemon, func(k dto.DeckKeyPokemon) string { return k.Name })
