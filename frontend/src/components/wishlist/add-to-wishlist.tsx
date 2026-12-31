@@ -1,4 +1,22 @@
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
+import { useForm, useStore } from "@tanstack/react-form"
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  SetWishlistItemBody,
+  setWishlistItemBodyQuantityMax as MAX_WANTED,
+} from "@/generated/endpoints/wishlist/wishlist.zod"
+import {
+  blurValidationLogic,
+  focusFirstInvalidField,
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 import { useQueryClient } from "@tanstack/react-query"
 import { RiAddLine, RiSubtractLine } from "@remixicon/react"
 import { SignInLink } from "@/components/auth/sign-in-link"
@@ -14,8 +32,6 @@ import type { CardSummary } from "@/generated/models"
 import { NETWORK_ERROR } from "@/lib/collections"
 import { useSession } from "@/lib/session"
 import { invalidateWishlist, useWishlistWanted } from "@/lib/wishlist"
-
-const MAX_WANTED = 2147483647
 
 /**
  * Wanted quantity stepper and the action that saves it. The API replaces the
@@ -59,23 +75,34 @@ export function AddToWishlist({
     savedWanted.updatedAt === wantedUpdatedAt
       ? savedWanted.quantity
       : wanted
-  const [quantity, setQuantity] = useState(wanted ?? 1)
+  const id = useId()
+  const formElement = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: { quantity: String(currentWanted ?? 1) },
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
+    onSubmit: ({ value }) => saveItem(Number(value.quantity)),
+  })
+  const quantity = Number(
+    useStore(form.store, (state) => state.values.quantity)
+  )
   const [error, setError] = useState("")
   const [open, setOpen] = useState(false)
 
   function changeOpen(nextOpen: boolean) {
     setOpen(nextOpen)
     if (nextOpen) {
-      setQuantity(currentWanted ?? 1)
+      form.reset({ quantity: String(currentWanted ?? 1) })
       setError("")
     }
   }
 
-  function saveItem() {
-    if (save.isPending || quantity < 1) return
+  function saveItem(wantedQuantity: number) {
+    if (save.isPending) return
+    const data = SetWishlistItemBody.parse({ quantity: wantedQuantity })
     setError("")
     save.mutate(
-      { cardId, data: { quantity } },
+      { cardId, data },
       {
         onSuccess: (response) => {
           if (response.status !== 204) {
@@ -85,10 +112,10 @@ export function AddToWishlist({
             )
             return
           }
-          onAnnounce(`Want ${quantity} of ${cardName}.`)
+          onAnnounce(`Want ${wantedQuantity} of ${cardName}.`)
           setSavedWanted({
             original: wanted,
-            quantity,
+            quantity: wantedQuantity,
             updatedAt: wantedUpdatedAtRef.current,
           })
           invalidateWishlist(queryClient)
@@ -116,58 +143,112 @@ export function AddToWishlist({
         aria-label={`Wishlist for ${cardName}`}
         className="motion-reduce:duration-0 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
       >
-        <div className="flex flex-col gap-3">
-          <h2 className="font-heading font-medium">Wishlist for {cardName}</h2>
-          <p className="text-sm">Wanted quantity: {quantity}</p>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-11"
-              aria-label={`Decrease wanted quantity of ${cardName}`}
-              disabled={quantity <= 1 || save.isPending}
-              onClick={() => setQuantity(quantity - 1)}
+        <form
+          ref={formElement}
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!save.isPending) void submitValidatedForm(form)
+          }}
+        >
+          <FieldGroup className="gap-3">
+            <h2 className="font-heading font-medium">
+              Wishlist for {cardName}
+            </h2>
+            <form.Field
+              name="quantity"
+              validators={{
+                onDynamic: ({ value }) =>
+                  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+                  SetWishlistItemBody.shape.quantity.safeParse(Number(value))
+                    .success
+                    ? undefined
+                    : {
+                        message:
+                          "Enter a whole quantity from 1 to " +
+                          MAX_WANTED.toLocaleString("en-US") +
+                          ".",
+                      },
+              }}
+              listeners={{ onChange: revalidateBlurredField }}
             >
-              <RiSubtractLine aria-hidden="true" />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-11"
-              aria-label={`Increase wanted quantity of ${cardName}`}
-              disabled={quantity >= MAX_WANTED || save.isPending}
-              onClick={() => setQuantity(quantity + 1)}
-            >
-              <RiAddLine aria-hidden="true" />
-            </Button>
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              disabled={save.isPending}
-              onClick={() => changeOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              className="min-h-11"
-              disabled={save.isPending || quantity < 1}
-              onClick={saveItem}
-            >
-              {save.isPending ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        </div>
+              {(field) => (
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <FieldLabel htmlFor={id}>Wanted quantity</FieldLabel>
+                  <p className="text-sm">Wanted quantity: {quantity}</p>
+                  <Input
+                    id={id}
+                    name={field.name}
+                    type="number"
+                    min={1}
+                    max={MAX_WANTED}
+                    step={1}
+                    inputMode="numeric"
+                    value={field.state.value}
+                    disabled={save.isPending}
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      !field.state.meta.isValid ? id + "-error" : undefined
+                    }
+                    onChange={(event) => field.handleChange(event.target.value)}
+                    onBlur={field.handleBlur}
+                  />
+                  <FieldError
+                    id={id + "-error"}
+                    errors={field.state.meta.errors}
+                  />
+                </Field>
+              )}
+            </form.Field>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11"
+                aria-label={`Decrease wanted quantity of ${cardName}`}
+                disabled={quantity <= 1 || save.isPending}
+                onClick={() =>
+                  form.setFieldValue("quantity", String(quantity - 1))
+                }
+              >
+                <RiSubtractLine aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11"
+                aria-label={`Increase wanted quantity of ${cardName}`}
+                disabled={quantity >= MAX_WANTED || save.isPending}
+                onClick={() =>
+                  form.setFieldValue("quantity", String(quantity + 1))
+                }
+              >
+                <RiAddLine aria-hidden="true" />
+              </Button>
+            </div>
+            {error && <FieldError>{error}</FieldError>}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={save.isPending}
+                onClick={() => changeOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={save.isPending}
+              >
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </FieldGroup>
+        </form>
       </PopoverContent>
     </Popover>
   )

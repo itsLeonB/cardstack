@@ -281,6 +281,11 @@ describe("Wishlist", () => {
     const before = list.mock.calls.length
     fireEvent.click(screen.getByRole("button", { name: "Clear fulfilled" }))
     await settle()
+    expect(mocks.clear).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear fulfilled Cards" })
+    )
+    await settle()
 
     expect(mocks.clear).toHaveBeenCalledTimes(1)
     expect(screen.getByRole("status").textContent).toBe(
@@ -297,6 +302,11 @@ describe("Wishlist", () => {
     await settle()
 
     fireEvent.click(screen.getByRole("button", { name: "Clear fulfilled" }))
+    await settle()
+    expect(mocks.clear).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear fulfilled Cards" })
+    )
     await settle()
 
     expect(screen.getByRole("alert").textContent).toBe("boom")
@@ -320,6 +330,42 @@ describe("Wishlist", () => {
     })
     expect(screen.getByRole("status").textContent).toBe("Want 3 of Card 1.")
     expect(screen.getByText("0 / 3")).toBeTruthy()
+  })
+
+  it("does not save an invalid typed wanted quantity and accepts its correction", async () => {
+    serve([item(1, 2, 2)])
+    renderWishlist()
+    await settle()
+    const input = screen.getByRole("spinbutton", {
+      name: "Wanted quantity of Card 1",
+    })
+    fireEvent.change(input, { target: { value: "0" } })
+    expect(mocks.setItem).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    await settle()
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Enter a whole quantity"
+    )
+    fireEvent.change(input, { target: { value: "3" } })
+    await settle()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(mocks.setItem).toHaveBeenCalledWith({
+      cardId: "card-1",
+      data: { quantity: 3 },
+    })
+    expect(mocks.removeItem).not.toHaveBeenCalled()
+  })
+
+  it("keeps fulfilled items when clearing is cancelled", async () => {
+    serve([item(1, 2, 2)])
+    renderWishlist()
+    await settle()
+    fireEvent.click(screen.getByRole("button", { name: "Clear fulfilled" }))
+    await settle()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await settle()
+    expect(mocks.clear).not.toHaveBeenCalled()
+    expect(screen.getByText("2 / 2")).toBeTruthy()
   })
 
   it("never wants less than one", async () => {

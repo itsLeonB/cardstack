@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright"
 import { test, expect } from "playwright/test"
 import type { Route } from "playwright/test"
 
@@ -39,7 +40,7 @@ function json(route: Route, body: StubBody) {
 test.describe("Wishlist Preset", { tag: SIGNED_IN_TAG }, () => {
   useSignedInSuite()
 
-  test("opens the preset sheet from the Wishlist page and shows live preview count", async ({
+  test("validates preset choices and applies the previewed quantities once", async ({
     page,
   }) => {
     // The sheet's options: the whole catalog's facets, unfiltered.
@@ -91,11 +92,47 @@ test.describe("Wishlist Preset", { tag: SIGNED_IN_TAG }, () => {
     const sheet = page.getByRole("heading", { name: "Fill from sets" })
     await expect(sheet).toBeVisible()
 
+    await page.getByRole("button", { name: "Preview" }).click()
+    await expect(page.getByRole("alert")).toContainText(
+      "Select at least one Expansion Set."
+    )
+    await expect(page.getByRole("button", { name: "Set 1" })).toBeFocused()
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+        expect(
+          (await new AxeBuilder({ page }).include('[role="dialog"]').analyze())
+            .violations
+        ).toEqual([])
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth
+          )
+        ).toBe(true)
+      }
+    }
     await page.getByRole("button", { name: "Set 1" }).click()
+    await page.getByRole("button", { name: "Common", exact: true }).click()
+    await page.getByRole("button", { name: "Pokémon", exact: true }).click()
+    await page.getByRole("spinbutton", { name: "Quantity per Card" }).fill("3")
     await page.getByRole("button", { name: "Preview" }).click()
     await expect(page.getByText("5 Cards will be added")).toBeVisible()
 
+    const applied = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/wishlist/preset/apply")
+    )
     await page.getByRole("button", { name: "Add to Wishlist" }).click()
+    expect((await applied).postDataJSON()).toEqual({
+      expansionSetIds: ["set-1"],
+      rarityIds: ["rarity-1"],
+      categories: ["Pokémon"],
+      tags: [],
+      quantity: 3,
+    })
 
     await expect(sheet).not.toBeVisible()
   })
