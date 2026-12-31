@@ -26,7 +26,7 @@ A bullet marked **(user app)** names modules that exist only in `frontend/`; `ad
 
 ## UI
 
-- **(user app)** Format displayed dates with `formatReleaseDate` from `@/lib/date`, and relative ages with `formatAge`, instead of showing bare date strings. Keep ISO values in `<time dateTime>` attributes and native date inputs so browsers retain locale-based input display.
+- Format displayed dates with date helpers instead of showing bare date strings. In the user app, use `formatReleaseDate` and `formatAge` from `@/lib/date`. Keep ISO values in `<time dateTime>` attributes and native date inputs so browsers retain locale-based input display.
 - Read and set the theme through `ThemeProvider` / `useTheme`; don't touch the `dark` class or `localStorage` directly.
 - Use `text-muted-foreground` only where contrast is verified, and never `text-primary` (amber) for text on light surfaces. Style inline links with `text-foreground` and an underline.
 - Make a whole card the click target with the stretched-link pattern: the title is the one `Link` whose `after:absolute after:inset-0` pseudo-element covers the `relative` card, and secondary actions sit above it with `relative z-10`. Don't nest interactive elements inside the link or wrap the card in an anchor.
