@@ -82,6 +82,8 @@ describe("the Card screen", () => {
 
     await screen.findByRole("heading", { name: "Card" })
     screen.getByRole("heading", { name: "Delete a card" })
+    screen.getByRole("form", { name: "Preview Card merge" })
+    screen.getByRole("button", { name: "Preview merge" })
     expect(router.state.location.pathname).toBe("/cards")
   })
 })
