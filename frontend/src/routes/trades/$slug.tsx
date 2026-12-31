@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/layout/page-header"
 import { pageHead, NOINDEX_META } from "@/lib/site"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { TradeItemView, TradeView } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
@@ -246,11 +247,7 @@ function TradeSide({
             Add Card
           </Button>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <FieldError>{error}</FieldError>}
       </CardContent>
     </Card>
   )
@@ -315,11 +312,7 @@ function ConfirmTrade({ trade }: { trade: TradeView }) {
           exchange.
         </p>
       )}
-      {action.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {action.error}
-        </p>
-      )}
+      {action.error && <FieldError>{action.error}</FieldError>}
       <Button disabled={action.pending} onClick={action.confirm}>
         {action.pending ? "Confirming..." : "Confirm handover"}
       </Button>
