@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useRef } from "react"
+import { useForm } from "@tanstack/react-form"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -14,7 +15,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { BINDER_PRESETS, MAX_GRID, MAX_LEAVES, presetIdFor } from "@/lib/binder"
+import { BINDER_PRESETS, presetIdFor } from "@/lib/binder"
+import {
+  CreateBinderBody,
+  UpdateBinderGridBody,
+  createBinderBodyLeafCountDefault,
+  createBinderBodyLeafCountMax,
+  createBinderBodyRowsMax,
+  createBinderBodyColumnsMax,
+  updateBinderGridBodyRowsMax,
+  updateBinderGridBodyColumnsMax,
+} from "@/generated/endpoints/binder/binder.zod"
+import {
+  blurValidationLogic,
+  focusFirstInvalidField,
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
+
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: createFields } = CreateBinderBody
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: gridFields } = UpdateBinderGridBody
 
 export interface BinderLayoutValues {
   rows: number
@@ -35,17 +57,6 @@ interface BinderLayoutFormProps {
   onSubmit: (values: BinderLayoutValues) => void
 }
 
-function parseWhole(text: string, min: number, max: number) {
-  const trimmed = text.trim()
-  const parsed = Number(trimmed)
-  return trimmed !== "" &&
-    Number.isInteger(parsed) &&
-    parsed >= min &&
-    parsed <= max
-    ? parsed
-    : null
-}
-
 export function BinderLayoutForm({
   initial,
   withLeafCount,
@@ -56,119 +67,152 @@ export function BinderLayoutForm({
   onCancel,
   onSubmit,
 }: BinderLayoutFormProps) {
-  const [rows, setRows] = useState(String(initial?.rows ?? 3))
-  const [columns, setColumns] = useState(String(initial?.columns ?? 3))
-  const [leafCount, setLeafCount] = useState("10")
-  const [validationError, setValidationError] = useState<string | null>(null)
+  const formElement = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: {
+      rows: String(initial?.rows ?? 3),
+      columns: String(initial?.columns ?? 3),
+      leafCount: String(createBinderBodyLeafCountDefault),
+    },
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(formElement.current),
+    onSubmit: ({ value }) => {
+      if (isPending) return
+      const grid = { rows: Number(value.rows), columns: Number(value.columns) }
+      onSubmit(
+        withLeafCount
+          ? CreateBinderBody.parse({
+              ...grid,
+              leafCount: Number(value.leafCount),
+            })
+          : UpdateBinderGridBody.parse(grid)
+      )
+    },
+  })
 
   function choosePreset(id: string) {
     const preset = BINDER_PRESETS.find((p) => p.id === id)
     if (!preset) return
-    setRows(String(preset.rows))
-    setColumns(String(preset.columns))
-  }
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setValidationError(null)
-
-    const parsedRows = parseWhole(rows, 1, MAX_GRID)
-    const parsedColumns = parseWhole(columns, 1, MAX_GRID)
-    if (parsedRows === null || parsedColumns === null) {
-      setValidationError("Rows and columns must each be from 1 to 6.")
-      return
-    }
-    if (!withLeafCount) {
-      onSubmit({ rows: parsedRows, columns: parsedColumns })
-      return
-    }
-    const parsedLeaves = parseWhole(leafCount, 1, MAX_LEAVES)
-    if (parsedLeaves === null) {
-      setValidationError("A binder holds from 1 to 100 Leaves.")
-      return
-    }
-    onSubmit({
-      rows: parsedRows,
-      columns: parsedColumns,
-      leafCount: parsedLeaves,
-    })
+    form.setFieldValue("rows", String(preset.rows))
+    form.setFieldValue("columns", String(preset.columns))
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form
+      ref={formElement}
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!isPending) void submitValidatedForm(form)
+      }}
+      noValidate
+    >
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="binder-preset">Layout</FieldLabel>
-          <Select
-            value={presetIdFor(Number(rows), Number(columns))}
-            onValueChange={(next) => {
-              if (next) choosePreset(next)
-            }}
-            items={[
-              ...BINDER_PRESETS.map((preset) => ({
-                label: `${preset.label} (rows × columns)`,
-                value: preset.id,
-              })),
-              { label: "Custom", value: "custom" },
-            ]}
+          <form.Subscribe
+            selector={(state) => [state.values.rows, state.values.columns]}
           >
-            <SelectTrigger id="binder-preset">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {BINDER_PRESETS.map((preset) => (
-                <SelectItem key={preset.id} value={preset.id}>
-                  {preset.label} (rows × columns)
-                </SelectItem>
-              ))}
-              <SelectItem value="custom">Custom</SelectItem>
-            </SelectContent>
-          </Select>
+            {([rows, columns]) => (
+              <Select
+                value={presetIdFor(Number(rows), Number(columns))}
+                onValueChange={(next) => {
+                  if (next) choosePreset(next)
+                }}
+                items={[
+                  ...BINDER_PRESETS.map((preset) => ({
+                    label: preset.label + " (rows × columns)",
+                    value: preset.id,
+                  })),
+                  { label: "Custom", value: "custom" },
+                ]}
+              >
+                <SelectTrigger id="binder-preset">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {BINDER_PRESETS.map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>
+                      {preset.label} (rows × columns)
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="custom">Custom</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </form.Subscribe>
         </Field>
-        <Field>
-          <FieldLabel htmlFor="binder-rows">Rows per Page</FieldLabel>
-          <Input
-            id="binder-rows"
-            type="number"
-            min={1}
-            max={MAX_GRID}
-            step={1}
-            inputMode="numeric"
-            value={rows}
-            onChange={(event) => setRows(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="binder-columns">Columns per Page</FieldLabel>
-          <Input
-            id="binder-columns"
-            type="number"
-            min={1}
-            max={MAX_GRID}
-            step={1}
-            inputMode="numeric"
-            value={columns}
-            onChange={(event) => setColumns(event.target.value)}
-          />
-        </Field>
-        {withLeafCount && (
-          <Field>
-            <FieldLabel htmlFor="binder-leaves">Leaves</FieldLabel>
-            <Input
-              id="binder-leaves"
-              type="number"
-              min={1}
-              max={MAX_LEAVES}
-              step={1}
-              inputMode="numeric"
-              value={leafCount}
-              onChange={(event) => setLeafCount(event.target.value)}
-            />
-          </Field>
-        )}
-        {(validationError ?? errorMessage) && (
-          <FieldError>{validationError ?? errorMessage}</FieldError>
-        )}
+        {(["rows", "columns", "leafCount"] as const)
+          .filter((name) => withLeafCount || name !== "leafCount")
+          .map((name) => {
+            const label =
+              name === "rows"
+                ? "Rows per Page"
+                : name === "columns"
+                  ? "Columns per Page"
+                  : "Leaves"
+            const max =
+              name === "leafCount"
+                ? createBinderBodyLeafCountMax
+                : name === "rows"
+                  ? withLeafCount
+                    ? createBinderBodyRowsMax
+                    : updateBinderGridBodyRowsMax
+                  : withLeafCount
+                    ? createBinderBodyColumnsMax
+                    : updateBinderGridBodyColumnsMax
+            const constraint =
+              name === "leafCount"
+                ? createFields.leafCount
+                : (withLeafCount ? createFields : gridFields)[name]
+            const message =
+              name === "leafCount"
+                ? "A binder holds from 1 to 100 Leaves."
+                : "Rows and columns must each be from 1 to 6."
+            const id = "binder-" + name
+            return (
+              <form.Field
+                key={name}
+                name={name}
+                validators={{
+                  onDynamic: ({ value }) =>
+                    constraint.safeParse(Number(value)).success
+                      ? undefined
+                      : { message },
+                }}
+                listeners={{ onChange: revalidateBlurredField }}
+              >
+                {(field) => (
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <FieldLabel htmlFor={id}>{label}</FieldLabel>
+                    <Input
+                      id={id}
+                      name={field.name}
+                      type="number"
+                      min={1}
+                      max={max}
+                      step={1}
+                      inputMode="numeric"
+                      required
+                      value={field.state.value}
+                      onChange={(event) =>
+                        field.handleChange(event.target.value)
+                      }
+                      onBlur={field.handleBlur}
+                      aria-invalid={!field.state.meta.isValid}
+                      aria-describedby={
+                        !field.state.meta.isValid ? id + "-error" : undefined
+                      }
+                    />
+                    <FieldError
+                      id={id + "-error"}
+                      errors={field.state.meta.errors}
+                    />
+                  </Field>
+                )}
+              </form.Field>
+            )
+          })}
+        {errorMessage && <FieldError>{errorMessage}</FieldError>}
         <Field orientation="horizontal">
           <Button
             type="submit"

@@ -193,7 +193,28 @@ describe("binder Slot actions", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Row 1, column 1: empty" })
     )
-    await searchAndPlace("Place a Card", "Pikachu")
+    fireEvent.click(screen.getByRole("button", { name: "Place a Card" }))
+    const name = screen.getByRole("searchbox", { name: "Card name" })
+    fireEvent.change(name, { target: { value: "x".repeat(65) } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.blur(name)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toContain(
+      "Use at most 64 characters for the Card name."
+    )
+    expect(name.getAttribute("aria-invalid")).toBe("true")
+    expect(name.getAttribute("aria-describedby")).toBe(error.id)
+    fireEvent.click(screen.getByRole("button", { name: "Search cards" }))
+    await waitFor(() => expect(document.activeElement).toBe(name))
+    expect(
+      binder.requests.some((request) => request.path === "/catalog/cards")
+    ).toBe(false)
+    fireEvent.change(name, { target: { value: "  Pik  " } })
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Search cards" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Place Pikachu" })
+    )
 
     expect(
       await screen.findByRole("button", {
