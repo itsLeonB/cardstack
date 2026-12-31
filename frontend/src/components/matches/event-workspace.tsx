@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { EventSummary } from "@/generated/models"
 import { errorDetail } from "@/lib/collections"
+import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
 import { useEvent, useInfiniteEvents } from "@/lib/events"
 
@@ -314,7 +315,7 @@ function EventGroup({
           {event.name}
         </span>
         <span className="mt-2 flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm">
-          <time dateTime={event.date}>{event.date}</time>
+          <time dateTime={event.date}>{formatReleaseDate(event.date)}</time>
           <span className="min-w-0 [overflow-wrap:anywhere] break-words">
             Played with {event.deck.displayName}
           </span>

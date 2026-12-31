@@ -48,6 +48,7 @@ import type {
 } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { errorDetail } from "@/lib/collections"
+import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
 import { matchResults } from "@/lib/played-matches"
@@ -300,7 +301,8 @@ function RoundEditor({
       <div className="flex min-w-0 flex-col gap-1 text-sm">
         <p className="font-medium break-words">{event.name}</p>
         <p>
-          Event date: <time dateTime={event.date}>{event.date}</time>
+          Event date:{" "}
+          <time dateTime={event.date}>{formatReleaseDate(event.date)}</time>
         </p>
         <p className="break-words">Played with {event.deck.displayName}</p>
         <p className="break-words">
