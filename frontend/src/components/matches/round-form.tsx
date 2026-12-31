@@ -475,9 +475,6 @@ function RoundEditor({
                   </div>
                 )}
                 <details
-                  aria-describedby={
-                    field.state.meta.isValid ? undefined : "round-pokemon-error"
-                  }
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget))
                       field.handleBlur()
@@ -486,7 +483,15 @@ function RoundEditor({
                     setSearchOpen(toggle.currentTarget.open)
                   }
                 >
-                  <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+                  <summary
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      field.state.meta.isValid
+                        ? undefined
+                        : "round-pokemon-error"
+                    }
+                    className="cursor-pointer rounded-sm border border-transparent px-2 py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring aria-invalid:border-destructive"
+                  >
                     Choose opponent Key Pokémon
                   </summary>
                   {searchOpen && (

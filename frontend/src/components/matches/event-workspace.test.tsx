@@ -10,6 +10,13 @@ import {
 import { clerkAuth } from "@/lib/clerk-auth"
 import { EventWorkspace } from "./event-workspace"
 import userEvent from "@testing-library/user-event"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { stubGridLayout } from "@/test-grid-layout"
 
 const firstGame = {
   id: "game-1",
@@ -46,6 +53,89 @@ const event: EventSummary = {
     },
   ],
 }
+
+it("links and focuses an over-limit Key Pokémon selection and permits correction", async () => {
+  const user = userEvent.setup()
+  stubGridLayout()
+  vi.spyOn(clerkAuth, "currentSessionId").mockReturnValue("session-1")
+  vi.spyOn(clerkAuth, "getToken").mockResolvedValue(null)
+  const names = Array.from({ length: 100 }, (_, index) => "Pokémon " + index)
+  const round = { ...event.rounds![0], opponentKeyPokemon: names }
+  const current = { ...event, rounds: [round] }
+  const card = {
+    id: "card-extra",
+    name: "Extra Pokémon",
+    localId: "1",
+    category: "Pokémon",
+    tags: [],
+    illustrator: "Artist",
+    imageUrl: "",
+    expansionSet: { id: "set-1", code: "SET", name: "Set", imageUrl: "" },
+    rarity: { id: "rarity-1", code: "C", name: "Common" },
+  }
+  const writes: unknown[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)))
+        return Response.json({ data: round })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      if (String(url).includes("key-pokemon"))
+        return Response.json({
+          data: [card],
+          meta: { page: 1, limit: 60, total: 1 },
+        })
+      return Response.json({
+        data: String(url).endsWith("/events/event-1") ? current : [],
+        meta: { page: 1, limit: 24, total: 0 },
+      })
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const routeTree = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <EventWorkspace
+          selection={{ eventId: event.id, roundId: round.id }}
+          onSelect={vi.fn()}
+        />
+      </QueryClientProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  render(<RouterProvider router={router} />)
+  const chooser = await screen.findByText("Choose opponent Key Pokémon")
+  await user.click(chooser)
+  await user.click(
+    await screen.findByRole("button", { name: "Select Extra Pokémon" })
+  )
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  expect(chooser.getAttribute("aria-invalid")).toBe("true")
+  expect(document.activeElement).toBe(chooser)
+  expect(
+    document.getElementById(chooser.getAttribute("aria-describedby")!)
+      ?.textContent
+  ).toMatch(/100/)
+  expect(writes).toEqual([])
+  await user.click(screen.getByRole("button", { name: "Remove Extra Pokémon" }))
+  await vi.waitFor(() =>
+    expect(chooser.getAttribute("aria-invalid")).toBe("false")
+  )
+  await user.click(screen.getByRole("button", { name: "Save Round" }))
+  await vi.waitFor(() =>
+    expect(writes).toEqual([
+      expect.objectContaining({ opponentKeyPokemon: names }),
+    ])
+  )
+  client.clear()
+})
 
 it("keeps recovered Round corrections editable after a confirmed rejection", async () => {
   const user = userEvent.setup()
