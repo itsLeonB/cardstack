@@ -145,6 +145,7 @@ it("keeps recovered Round corrections editable after a confirmed rejection", asy
     version: 1,
     gameId: "game-1",
     notes: "Recovered correction",
+    opponentKeyPokemon: [],
     opponentNameOverride: "Pending Deck",
     firstPlayer: "owner" as const,
     result: "win" as const,
@@ -197,7 +198,6 @@ it("keeps recovered Round corrections editable after a confirmed rejection", asy
       pending,
       {
         ...pending,
-        opponentKeyPokemon: [],
         notes: "Corrected after rejection",
       },
     ])
