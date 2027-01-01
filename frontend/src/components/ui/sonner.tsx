@@ -7,7 +7,7 @@ import { cn } from "cn"
 const focus =
   "focus-visible:outline-solid! focus-visible:outline-2! focus-visible:outline-foreground! focus-visible:outline-offset-2"
 const action = cn(
-  "col-start-2 -col-end-1 h-auto! min-h-11 max-w-full text-[length:inherit]! wrap-anywhere whitespace-normal",
+  "col-start-2 -col-end-1 h-auto! min-h-11 max-w-full text-toast! wrap-anywhere whitespace-normal",
   focus
 )
 
@@ -78,13 +78,7 @@ export function Toaster() {
       <Sonner
         ref={region}
         theme={theme}
-        className={cn(
-          "right-auto! left-1/2! z-45! transform-[translateX(-50%)]!",
-          "[--border-radius:var(--radius)]! [--normal-bg:var(--popover)]! [--normal-border:var(--border)]! [--normal-text:var(--popover-foreground)]!",
-          "w-[min(28rem,100%_-_2_*_var(--gutter))]! [--gutter:max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))]",
-          "bottom-[calc(var(--keyboard,0px)_+_var(--clearance))]! [--clearance:calc(1rem_+_env(safe-area-inset-bottom,0px))]",
-          "max-md:[--clearance:calc(5rem_+_env(safe-area-inset-bottom,0px))]"
-        )}
+        className="inset-x-0! toast-viewport! z-45! mx-auto! max-w-md transform-none! sonner-theme!"
         position="bottom-center"
         duration={Infinity}
         closeButton
@@ -92,13 +86,13 @@ export function Toaster() {
           closeButtonAriaLabel: "Dismiss notification",
           classNames: {
             toast: cn(
-              "group/toast grid! w-full! grid-cols-[auto_minmax(0,1fr)_auto] items-start! gap-2! p-3! text-[0.9375rem]! wrap-anywhere",
-              "max-h-[calc(var(--visible-height,100dvh)_-_var(--clearance)_-_1rem_-_env(safe-area-inset-top))] touch-pan-y! overflow-y-auto"
+              "group/toast grid! w-full! grid-cols-toast items-start! gap-2! p-3! text-toast! wrap-anywhere",
+              "max-h-toast touch-pan-y! overflow-y-auto"
             ),
             content: "col-start-2 row-start-1",
-            icon: "col-start-1 row-start-1 mx-0! my-[0.2em] group-data-[type=error]/toast:text-destructive",
+            icon: "col-start-1 row-start-1 mx-0! my-toast-icon group-data-[type=error]/toast:text-destructive",
             closeButton: cn(
-              "static! col-start-3 row-start-1 size-11! transform-none! [&_svg]:size-4.5",
+              "static! col-start-3 row-start-1 size-11! transform-none! *:size-4.5",
               focus
             ),
             actionButton: action,
