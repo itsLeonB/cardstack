@@ -28,6 +28,7 @@ import {
 } from "@/generated/endpoints/trades/trades"
 import type { TradeSummary } from "@/generated/models"
 import { NETWORK_ERROR } from "@/lib/collections"
+import { authLostHandled } from "@/lib/http"
 import { formatAge } from "@/lib/date"
 import { pageHead } from "@/lib/site"
 import { CANCELLABLE_STATUSES, tradeStatusLabel } from "@/lib/trade-status"
@@ -60,6 +61,7 @@ function TradesPage() {
                     })
                     return
                   }
+                  if (authLostHandled(response)) return
                   toast.error(
                     response.data.detail ?? "Could not start this Trade."
                   )
@@ -138,6 +140,7 @@ function DiscardTradeDialog({ slug }: { slug: string }) {
       { slug },
       {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status !== 204) {
             setError(response.data.detail ?? "Could not discard this Trade.")
             return
@@ -241,6 +244,7 @@ function TradeRow({ trade }: { trade: TradeSummary }) {
                   { slug },
                   {
                     onSuccess: (response) => {
+                      if (authLostHandled(response)) return
                       void queryClient.invalidateQueries({
                         queryKey: getListTradesQueryKey(),
                       })

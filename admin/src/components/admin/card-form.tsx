@@ -9,10 +9,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CardImageReadiness } from "@/components/admin/card-image-readiness"
 import {
   SELECT_CLASS,
+  revalidateBlurredField,
   flattenSets,
   useCardLookup,
 } from "@/components/admin/form-shared"
 import type { CardLookup } from "@/components/admin/form-shared"
+import { OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -111,6 +113,11 @@ interface Saved {
   hidden: boolean
 }
 
+interface UploadTarget {
+  cardId: string | undefined
+  file: File | null
+}
+
 /**
  * Enters or corrects one Card (docs/adr/0019) in two sections. Entering a set
  * and collector number looks the Card up: one that exists is loaded into the
@@ -158,6 +165,10 @@ export function CardForm() {
     useStore(form.store, (state) => state.values)
   const pending = useStore(form.store, (state) => state.isSubmitting)
   const imageElement = useRef<HTMLFormElement>(null)
+  const uploadTarget: UploadTarget = {
+    cardId: undefined,
+    file: null,
+  }
   const imageForm = useForm({
     // SAFETY: The empty file field also accepts a File from the browser picker.
     defaultValues: { file: null as File | null },
@@ -169,7 +180,16 @@ export function CardForm() {
       imageElement.current
         ?.querySelector<HTMLElement>('[aria-invalid="true"]')
         ?.focus(),
-    onSubmit: async () => handleUpload(),
+    onSubmitMeta: uploadTarget,
+    onSubmit: async ({ meta, value }) => {
+      if (meta.cardId !== existing?.id || meta.file !== value.file) {
+        setImageError(
+          "The selection changed. Check the Card and image before uploading again."
+        )
+        return
+      }
+      await handleUpload()
+    },
   })
   const file = useStore(imageForm.store, (state) => state.values.file)
   const imagePending = useStore(imageForm.store, (state) => state.isSubmitting)
@@ -226,17 +246,6 @@ export function CardForm() {
         )
       }
       return card.data.data
-    },
-  })
-
-  const upload = useMutation({
-    mutationFn: async (image: File) => {
-      if (!existing) {
-        throw new CardUploadError(
-          `There is no card ${setCode} ${number} yet. Save its details first.`
-        )
-      }
-      await uploadCardImage(existing.id, image)
     },
   })
 
@@ -356,10 +365,27 @@ export function CardForm() {
     }
 
     try {
+      const details = form.state.values
+      const photo = imageForm.state.values.file
       const card = await save.mutateAsync(write)
       setSaved({ setCode, localId: number, hidden: !card.imageUrl })
+      const current = form.state.values
+      // A refetch after creation must not replace edits to that same new Card.
+      if (
+        "create" in write &&
+        current !== details &&
+        current.cardId === cardId &&
+        current.setId === setId &&
+        current.localId.trim() === number
+      )
+        loadedId.current = card.id
       lookup.refresh()
-      if (!advance) return
+      if (
+        !advance ||
+        details !== current ||
+        photo !== imageForm.state.values.file
+      )
+        return
       form.reset(
         {
           ...form.state.values,
@@ -399,7 +425,13 @@ export function CardForm() {
     }
 
     try {
-      await upload.mutateAsync(file)
+      if (!existing) {
+        setImageError(
+          `There is no card ${setCode} ${number} yet. Save its details first.`
+        )
+        return
+      }
+      await uploadCardImage(existing.id, file)
       void queryClient.invalidateQueries({
         queryKey: ["card-source-records", setId],
       })
@@ -456,10 +488,7 @@ export function CardForm() {
             name="setId"
             validators={{ onDynamic: fields.setId }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -488,6 +517,7 @@ export function CardForm() {
                     </option>
                   ))}
                 </select>
+                <OptionReadError query={series} label="Expansion Sets" />
                 <FieldError
                   id="card-set-error"
                   errors={field.state.meta.errors}
@@ -499,10 +529,7 @@ export function CardForm() {
             name="localId"
             validators={{ onDynamic: fields.localId }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -544,10 +571,7 @@ export function CardForm() {
             name="name"
             validators={{ onDynamic: fields.name }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -576,10 +600,7 @@ export function CardForm() {
             name="kind"
             validators={{ onDynamic: fields.kind }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -618,10 +639,7 @@ export function CardForm() {
             name="rarityId"
             validators={{ onDynamic: fields.rarityId }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -648,6 +666,7 @@ export function CardForm() {
                     </option>
                   ))}
                 </select>
+                <OptionReadError query={rarities} label="rarities" />
                 <FieldError
                   id="card-rarity-error"
                   errors={field.state.meta.errors}
@@ -659,10 +678,7 @@ export function CardForm() {
             name="illustrator"
             validators={{ onDynamic: fields.illustrator }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -727,7 +743,7 @@ export function CardForm() {
           setImageError(null)
           setUploaded(null)
           await imageForm.validateAllFields("submit")
-          await imageForm.handleSubmit()
+          await imageForm.handleSubmit({ cardId: existing?.id, file })
         }}
         noValidate
         aria-label="Card image"
@@ -740,10 +756,7 @@ export function CardForm() {
               onDynamicAsync: validateImage,
             }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (

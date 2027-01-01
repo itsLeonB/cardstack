@@ -72,6 +72,15 @@ export function KeyPokemonSearch({
               aria-pressed={selected}
               aria-label={`${selected ? "Selected" : "Select"} ${card.name}`}
               disabled={disabled}
+              // Deck validation on search blur can move Select before mouseup.
+              onMouseDown={(event) => {
+                if (
+                  event.button === 0 &&
+                  onBlur &&
+                  document.activeElement?.id === id
+                )
+                  event.preventDefault()
+              }}
               onClick={() => onToggle(card)}
             >
               {selected && (

@@ -6,7 +6,11 @@ import {
   UpdateExpansionSetBody,
 } from "@/generated/endpoints/admin/admin.zod"
 import { useQueryClient } from "@tanstack/react-query"
-import { SELECT_CLASS } from "@/components/admin/form-shared"
+import {
+  SELECT_CLASS,
+  revalidateBlurredField,
+} from "@/components/admin/form-shared"
+import { OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -218,9 +222,7 @@ export function ExpansionSetForm() {
           name="code"
           validators={{ onDynamic: fields.code }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (
@@ -258,9 +260,7 @@ export function ExpansionSetForm() {
           name="name"
           validators={{ onDynamic: fields.name }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (
@@ -291,9 +291,7 @@ export function ExpansionSetForm() {
           name="releaseDate"
           validators={{ onDynamic: fields.releaseDate }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (
@@ -327,9 +325,7 @@ export function ExpansionSetForm() {
           name="seriesId"
           validators={{ onDynamic: fields.seriesId }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (
@@ -356,6 +352,7 @@ export function ExpansionSetForm() {
                   </option>
                 ))}
               </select>
+              <OptionReadError query={seriesQuery} label="Series" />
               <FieldError
                 id="set-series-error"
                 errors={field.state.meta.errors}

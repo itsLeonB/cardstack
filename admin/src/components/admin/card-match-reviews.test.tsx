@@ -483,50 +483,61 @@ it("discloses a moved Card's destination Expansion Set before creating it", asyn
   ).toBeTruthy()
 })
 
-it("shows a failed preview inside the confirmation dialog without saving", async () => {
-  const submissions: unknown[] = []
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input))
-      if (url.pathname.endsWith("/preview"))
-        return Response.json(
-          { detail: "Every review needs a target Card" },
-          { status: 409 }
-        )
-      if (init?.method === "POST")
-        submissions.push(JSON.parse(String(init.body)))
-      return Response.json({
-        data: [],
-        meta: {
-          total: 0,
-          page: 1,
-          limit: 20,
-          pending: 1,
-          pendingAll: 1,
-          saved: 0,
-          expansionSets: [],
-          reasons: [],
-        },
+it.each([
+  [
+    Response.json(
+      { detail: "Every review needs a target Card" },
+      { status: 409 }
+    ),
+    "Every review needs a target Card",
+  ],
+  [
+    new Response("<private proxy>", { status: 502 }),
+    "Could not preview the reviews.",
+  ],
+] as const)(
+  "shows a safe failed preview inside the confirmation dialog without saving: %s",
+  async (failure, message) => {
+    const submissions: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith("/preview")) return failure
+        if (init?.method === "POST")
+          submissions.push(JSON.parse(String(init.body)))
+        return Response.json({
+          data: [],
+          meta: {
+            total: 0,
+            page: 1,
+            limit: 20,
+            pending: 1,
+            pendingAll: 1,
+            saved: 0,
+            expansionSets: [],
+            reasons: [],
+          },
+        })
       })
+    )
+    renderReviews()
+    const trigger = await screen.findByRole("button", {
+      name: "Confirm all as same Card",
     })
-  )
-  renderReviews()
-  const trigger = await screen.findByRole("button", {
-    name: "Confirm all as same Card",
-  })
-  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
-  fireEvent.click(trigger)
-  const dialog = await screen.findByRole("alertdialog")
-  expect(await within(dialog).findByRole("alert")).toHaveProperty(
-    "textContent",
-    "Every review needs a target Card"
-  )
-  expect(submissions).toEqual([])
-  expect(
-    within(dialog).getByRole("button", { name: /Confirm.*reviews/ })
-  ).toHaveProperty("disabled", true)
-})
+    await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("alertdialog")
+    expect(await within(dialog).findByRole("alert")).toHaveProperty(
+      "textContent",
+      message
+    )
+    expect(submissions).toEqual([])
+    expect(
+      within(dialog).getByRole("button", { name: /Confirm.*reviews/ })
+    ).toHaveProperty("disabled", true)
+  }
+)
 
 it("discards a late preview after changing Expansion Sets and blocks confirmation while reviews refresh", async () => {
   let finishPreview!: (response: Response) => void

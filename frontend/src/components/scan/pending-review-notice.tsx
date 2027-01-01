@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -137,7 +138,7 @@ export function PendingReviewNotice({
         </Fragment>
       ))}{" "}
       {reviews.length === 1 ? "has" : "have"} a pending scan
-      {error && <p role="alert">{error}</p>}
+      {error && <FieldError>{error}</FieldError>}
       <AlertDialog
         open={retiring !== undefined}
         onOpenChange={(open) => {

@@ -811,6 +811,9 @@ describe("ScanPageFlow", () => {
     answerAt(0, fourConfident[0])
     await waitFor(() => expect(matchCalls).toBe(4))
     await pick(user, 1, 1, "Empty")
+    await user.tab()
+    screen.getByText("Matching the cells…")
+    expect(screen.queryByText(/Review every cell/)).toBeNull()
     expect(confirmButton().hasAttribute("disabled")).toBe(true)
 
     answerAt(0, fourConfident[1])

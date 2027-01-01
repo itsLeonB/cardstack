@@ -200,9 +200,9 @@ describe("PendingReviewNotice", () => {
       })
     try {
       await user.click(button)
-      expect((await screen.findByRole("alert")).textContent).toMatch(
-        /Could not clean up/
-      )
+      const alert = await screen.findByRole("alert")
+      expect(alert.textContent).toMatch(/Could not clean up/)
+      expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
       expect((await loadPageReview(saved))?.confirmation).toBe("confirmed")
       failure.mockRestore()
       await user.click(

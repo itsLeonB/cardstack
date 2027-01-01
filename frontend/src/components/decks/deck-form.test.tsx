@@ -98,6 +98,20 @@ async function renderForm(
   return { requests, client, user: userEvent.setup() }
 }
 
+it("does not insert a validation error above Select while the first pick is pressed", async () => {
+  const { user } = await renderForm()
+  await user.click(
+    screen.getByRole("searchbox", { name: "Search Key Pokémon" })
+  )
+  const select = await screen.findByRole("button", {
+    name: "Select Dragapult ex",
+  })
+  await user.pointer({ target: select, keys: "[MouseLeft>]" })
+  expect(screen.queryByRole("alert")).toBeNull()
+  await user.pointer({ target: select, keys: "[/MouseLeft]" })
+  screen.getByRole("button", { name: "Remove Dragapult ex" })
+})
+
 it("validates a new Deck on blur and submit, then saves the corrected selection and trimmed name", async () => {
   const { requests, client, user } = await renderForm()
   const search = screen.getByRole("searchbox", { name: "Search Key Pokémon" })

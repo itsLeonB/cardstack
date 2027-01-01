@@ -47,6 +47,7 @@ import type {
   RoundSummary,
 } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { PlayDeletionError } from "@/lib/events"
 import { errorDetail } from "@/lib/collections"
 import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
@@ -258,7 +259,7 @@ function RoundEditor({
             { version }
           )
           if (response.status !== 200)
-            throw new Error(
+            throw new PlayDeletionError(
               errorDetail(response, "Could not delete this Played Game.")
             )
           return response.data.data
@@ -686,7 +687,11 @@ function RoundEditor({
               </AlertDialogDescription>
             </AlertDialogHeader>
             {deletion.isError && (
-              <FieldError>{deletion.error.message}</FieldError>
+              <FieldError>
+                {deletion.error instanceof PlayDeletionError
+                  ? deletion.error.message
+                  : "Could not delete this Played Game."}
+              </FieldError>
             )}
             <AlertDialogFooter>
               <AlertDialogCancel ref={cancel} disabled={deletion.isPending}>
