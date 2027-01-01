@@ -78,6 +78,7 @@ function mountForm() {
       <DeleteCardForm />
     </QueryClientProvider>
   )
+  return queryClient
 }
 
 it("retries failed set choices without clearing the draft", async () => {
@@ -180,6 +181,27 @@ it("deletes only the selected same-number print by Card ID", async () => {
 })
 
 describe("DeleteCardForm", () => {
+  it("blocks an open delete confirmation when the lookup refetch fails", async () => {
+    const calls = stubApi({
+      lookup: vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(FOUND())
+        .mockRejectedValue(new Error("offline")),
+    })
+    const client = mountForm()
+    await screen.findByRole("option", { name: /SM-P/ })
+    await chooseFound()
+    openConfirm()
+    const dialog = await screen.findByRole("alertdialog")
+    await client.refetchQueries()
+    await screen.findByText(/Could not check/)
+    expect(
+      within(dialog).getByRole("button", { name: "Delete" })
+    ).toHaveProperty("disabled", true)
+    confirm()
+    expect(deletes(calls)).toEqual([])
+  })
+
   it("validates the collector number on blur and clears the linked error during correction", async () => {
     const calls = stubApi()
     await renderForm()

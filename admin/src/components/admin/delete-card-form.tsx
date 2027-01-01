@@ -94,7 +94,7 @@ export function DeleteCardForm() {
   }
 
   function handleConfirm() {
-    if (!card) return
+    if (!card || lookupBlocked) return
     remove.mutate(
       { id: card.id },
       {
@@ -301,7 +301,7 @@ export function DeleteCardForm() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              disabled={remove.isPending}
+              disabled={remove.isPending || lookupBlocked}
               onClick={handleConfirm}
             >
               {remove.isPending ? "Deleting..." : "Delete"}

@@ -172,7 +172,9 @@ it("shows evidence impacts and defers paid work without blocking another pair", 
   const blocked = await screen.findByText(
     "Paid embedding work is unfinished or unresolved"
   )
-  expect(blocked.closest('[role="alert"]')?.querySelector("svg")).not.toBeNull()
+  const alert = screen.getByRole("alert")
+  expect(alert.contains(blocked)).toBe(true)
+  expect(alert.querySelector("svg")).not.toBeNull()
   expect(
     screen.getByText(/Scan feedback keeps its owners and private photo links/)
   ).toBeTruthy()
