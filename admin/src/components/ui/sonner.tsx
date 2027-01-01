@@ -6,7 +6,7 @@ import { cn } from "cn"
 // Sonner injects unlayered styles; only conflicting utilities need priority.
 const focus =
   "focus-visible:outline-solid! focus-visible:outline-2! focus-visible:outline-foreground! focus-visible:outline-offset-2"
-const action = cn(
+const actionClasses = cn(
   "col-start-2 -col-end-1 h-auto! min-h-11 max-w-full text-toast! wrap-anywhere whitespace-normal",
   focus
 )
@@ -95,8 +95,8 @@ export function Toaster() {
               "static! col-start-3 row-start-1 size-11! transform-none! *:size-4.5",
               focus
             ),
-            actionButton: action,
-            cancelButton: action,
+            actionButton: actionClasses,
+            cancelButton: actionClasses,
           },
         }}
       />

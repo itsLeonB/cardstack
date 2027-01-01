@@ -7,6 +7,7 @@ import {
   useShareInventory,
   useUnshareInventory,
 } from "@/generated/endpoints/inventory/inventory"
+import { authLostHandled } from "@/lib/http"
 import { NETWORK_ERROR } from "@/lib/collections"
 import { stringifySharedCatalogSearch } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -46,6 +47,7 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
     if (next)
       share.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 200) await state.refetch()
           else
             setError(
@@ -57,6 +59,7 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
     else
       unshare.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 204) await state.refetch()
           else
             setError(

@@ -22,6 +22,7 @@ import {
   withPageReviewLock,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
+import { authLostHandled } from "@/lib/http"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import {
   invalidatePendingReviews,
@@ -45,6 +46,7 @@ export function PendingReviewNotice({
   const [retiring, setRetiring] = useState<PendingPageReview>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [saved, setSaved] = useState(false)
 
   async function retire(review: PendingPageReview) {
     const attemptId = review.confirmationAttemptId
@@ -52,8 +54,9 @@ export function PendingReviewNotice({
     setBusy(true)
     setRetiring(undefined)
     setError(undefined)
+    setSaved(false)
     try {
-      await withPageReviewLock(review, async () => {
+      const expired = await withPageReviewLock(review, async () => {
         const stored = await loadPageReview(review)
         if (
           !stored ||
@@ -76,6 +79,7 @@ export function PendingReviewNotice({
           review.page,
           attemptId
         )
+        if (authLostHandled(response)) return true
         if (response.status !== 200)
           throw new Error("Could not check the save result")
         const parsed = ResolveBinderPageConfirmationResponse.safeParse(
@@ -84,10 +88,9 @@ export function PendingReviewNotice({
         if (!parsed.success) throw new Error("Unknown save result")
         const { outcome } = parsed.data.data
         await resolvePageReviewConfirmation(review, outcome, true)
-        if (outcome === "saved")
-          setError("This Page was saved. Clean up its local review below.")
+        setSaved(outcome === "saved")
       })
-      void invalidatePendingReviews(queryClient)
+      if (!expired) void invalidatePendingReviews(queryClient)
     } catch (reason) {
       setError(
         reason instanceof PageReviewBlockedError
@@ -138,6 +141,11 @@ export function PendingReviewNotice({
         </Fragment>
       ))}{" "}
       {reviews.length === 1 ? "has" : "have"} a pending scan
+      {saved && (
+        <p role="status">
+          This Page was saved. Clean up its local review below.
+        </p>
+      )}
       {error && <FieldError>{error}</FieldError>}
       <AlertDialog
         open={retiring !== undefined}

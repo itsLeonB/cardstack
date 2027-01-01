@@ -17,6 +17,7 @@ import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import {
   bulkUpdateCollectionEntries,
   getListCollectionEntriesQueryOptions,
+  listCollectionEntries,
 } from "@/generated/endpoints/inventory/inventory"
 import {
   placeBinderCards,
@@ -32,6 +33,7 @@ import {
   invalidateCollectionCounts,
   invalidateCollectionEntries,
 } from "@/lib/collections"
+import { authLostHandled } from "@/lib/http"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import { invalidateMasterInventory } from "@/lib/master-inventory"
 
@@ -166,6 +168,7 @@ export function ReviewStep({
       const response = await placeBinderCards(collectionId, {
         items: rows.slice(i, i + MAX_CARD_IDS_PER_REQUEST),
       })
+      if (authLostHandled(response)) return "expired"
       if (response.status !== 200)
         throw new RequestError(
           response.data.detail ?? "Could not add these cards."
@@ -188,13 +191,11 @@ export function ReviewStep({
     )
     // Fresh, not cached: the targets must come from what the Collection holds now.
     for (const cardId of chunked(missing.map((r) => r.cardId))) {
-      const response = await queryClient.fetchQuery({
-        ...getListCollectionEntriesQueryOptions(collectionId, {
-          cardId,
-          limit: MAX_CARD_IDS_PER_REQUEST,
-        }),
-        staleTime: 0,
+      const response = await listCollectionEntries(collectionId, {
+        cardId,
+        limit: MAX_CARD_IDS_PER_REQUEST,
       })
+      if (authLostHandled(response)) return "expired"
       if (response.status !== 200)
         throw new RequestError("Could not read the Collection's quantities.")
       const current = new Map(
@@ -222,6 +223,7 @@ export function ReviewStep({
       const response = await bulkUpdateCollectionEntries(collectionId, {
         items: items.slice(i, i + MAX_CARD_IDS_PER_REQUEST),
       })
+      if (authLostHandled(response)) return "expired"
       if (response.status !== 200)
         throw new RequestError(
           response.data.detail ?? "Could not add these cards."
@@ -244,9 +246,12 @@ export function ReviewStep({
     setError(null)
     const progress: CommitProgress = { placed: {}, declined: {}, sent: false }
     let failed = false
+    let expired = false
     try {
-      if (binder) await placeInBinder(progress)
-      else await addToPlainCollection(progress)
+      const result = binder
+        ? await placeInBinder(progress)
+        : await addToPlainCollection(progress)
+      expired = result === "expired"
     } catch (e) {
       failed = true
       const count = Object.keys(progress.placed).length
@@ -272,9 +277,9 @@ export function ReviewStep({
       onCommitted({
         placed: progress.placed,
         declined: progress.declined,
-        failed,
+        failed: failed || expired,
       })
-      if (progress.sent) {
+      if (progress.sent && !expired) {
         if (binder) refreshAfterSlotWrite(queryClient, collectionId)
         else {
           invalidateMasterInventory(queryClient)

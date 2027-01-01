@@ -43,6 +43,7 @@ import type {
   CardSummary,
 } from "@/generated/models"
 import { invalidateBinder, refreshAfterSlotWrite } from "@/lib/binder"
+import { authLostHandled } from "@/lib/http"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
@@ -452,12 +453,15 @@ export function ScanPageFlow({
           response.status >= 500 ||
           response.status === 409 ||
           !refusal.success
-        )
+        ) {
+          if (authLostHandled(response)) return
           throw new Error("The save result is unknown")
+        }
         if (!memoryFallback) await setPageReviewConfirmation(key, undefined)
         confirmation.current = undefined
         setConfirmationState(undefined)
-        setError(refusal.data.detail ?? "Could not save this Page.")
+        if (!authLostHandled(response))
+          setError(refusal.data.detail ?? "Could not save this Page.")
         return
       }
       const parsed = ReplaceBinderPageResponse.safeParse(response.data)
@@ -553,6 +557,7 @@ export function ScanPageFlow({
           page.page,
           attemptId
         )
+        if (authLostHandled(response)) return
         if (response.status !== 200)
           throw new Error(
             errorDetail(response, "Could not check the save result.") ??
@@ -565,6 +570,7 @@ export function ScanPageFlow({
         const { outcome, result } = parsed.data.data
         if (outcome === "not-saved" && !retire) {
           const fresh = await getBinderPage(collectionId, page.page)
+          if (authLostHandled(fresh)) return
           if (fresh.status === 404) {
             setRescanRequired(true)
             setError(

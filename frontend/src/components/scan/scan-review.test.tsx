@@ -6,8 +6,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react"
+import { toast } from "sonner"
+import { createAuthLostHandler, SESSION_EXPIRED_MESSAGE } from "@/lib/auth-lost"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
 import { ScanScreen } from "./scan-screen"
 import { getListMasterInventoryQueryKey } from "@/generated/endpoints/inventory/inventory"
 import type { FrameSource } from "@/lib/frame-source"
@@ -255,6 +258,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  setOnAuthLost(null)
+  setTokenGetter(null)
+  rearmAuthLost()
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -471,6 +477,76 @@ describe("adding to the Collection", () => {
     expect(await loadDraft("user-1", "col-1")).toEqual([scan(2)])
   })
 
+  it("leaves expiry during the fresh quantity read to sign-out", async () => {
+    await seed([scan(1, 2)])
+    held.set("card-1", 4)
+    const client = new QueryClient()
+    await openReview(client)
+    await screen.findByText("Holds 4")
+    const notice = vi.spyOn(toast, "error")
+    let finish!: () => void
+    const signOut = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    setTokenGetter(async ({ skipCache } = {}) => ({
+      token: skipCache ? "fresh" : "old",
+      sessionId: "one",
+    }))
+    setOnAuthLost(
+      createAuthLostHandler(client, {
+        endSession: () => signOut,
+        attemptedPath: () => "/collections/col-1/scan",
+        redirectToLogin: vi.fn(),
+      })
+    )
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).includes("/entries?") && init?.method === "GET"
+        ? Promise.resolve(json({ detail: "Expired" }, 401))
+        : fakeApi(input, init)
+    )
+    try {
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add to Collection" })
+      )
+      await waitFor(() =>
+        expect(notice).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE)
+      )
+      expect(
+        await screen.findByRole("button", { name: "Add to Collection" })
+      ).toHaveProperty("disabled", false)
+      expect(notice).toHaveBeenCalledOnce()
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(bulks).toEqual([])
+      expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
+    } finally {
+      finish()
+      notice.mockRestore()
+    }
+  })
+
+  it.each([401, 503, "offline"] as const)(
+    "reports a fresh quantity read failure locally without a session (%s)",
+    async (failure) => {
+      await seed([scan(1)])
+      held.set("card-1", 4)
+      await openReview()
+      await screen.findByText("Holds 4")
+      if (failure === "offline")
+        vi.mocked(fetch).mockRejectedValueOnce(new TypeError("offline"))
+      else vi.mocked(fetch).mockResolvedValueOnce(json({}, failure))
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add to Collection" })
+      )
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        failure === "offline"
+          ? "Could not reach the server"
+          : "Could not read the Collection's quantities"
+      )
+      expect(bulks).toEqual([])
+    }
+  )
+
   it("keeps the draft and says so when the request fails", async () => {
     await seed([scan(1)])
     bulkMode = "error"
@@ -621,6 +697,32 @@ describe("marked Scans", () => {
 describe("adding to a binder", () => {
   beforeEach(() => {
     binder = { cardTotal: 0 }
+  })
+
+  it("keeps refused copies without reporting or refreshing on handled expiry", async () => {
+    await seed([scan(1, 2)])
+    await openReview()
+    await screen.findByText("Empty Slots: 10 of 10")
+    const expired = vi.fn()
+    setTokenGetter(async ({ skipCache } = {}) => ({
+      token: skipCache ? "fresh" : "old",
+      sessionId: "one",
+    }))
+    setOnAuthLost(expired)
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).endsWith("/placements")
+        ? Promise.resolve(json({ detail: "Expired" }, 401))
+        : fakeApi(input, init)
+    )
+    const reads = readsOf("/binder/pages/1")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce())
+    await screen.findByRole("button", { name: "Add to Collection" })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(readsOf("/binder/pages/1")).toBe(reads)
+    expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
   })
 
   it("places each copy in an empty Slot, one line per Card, and returns to the Collection", async () => {

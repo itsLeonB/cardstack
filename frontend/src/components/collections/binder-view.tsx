@@ -65,6 +65,7 @@ import type {
 import { discardMismatchedReviews } from "@/lib/page-review-leaf"
 import type { LeafChange } from "@/lib/page-review-shift"
 import { useSession } from "@/lib/session"
+import { authLostHandled } from "@/lib/http"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   invalidateBinder,
@@ -170,6 +171,7 @@ export function BinderView({
       const response = await getBinderPage(collectionId, requestedPage, {
         signal,
       })
+      if (authLostHandled(response)) return null
       return { ...response, revision, writeGeneration }
     },
     placeholderData: keepPreviousData,
@@ -182,7 +184,7 @@ export function BinderView({
   const totalPages = binderPage
     ? pageOf(binderPage.layout.leafCount, "back")
     : 0
-  const loadError = errorDetail(query.data, NETWORK_ERROR)
+  const loadError = errorDetail(query.data ?? undefined, NETWORK_ERROR)
   const currentPage = binderPage?.page ?? requestedPage
 
   const [addingPage, setAddingPage] = useState(false)
@@ -209,8 +211,7 @@ export function BinderView({
 
   const rows = binderPage?.layout.rows
   const columns = binderPage?.layout.columns
-  const pageUnavailable =
-    !binderPage && (query.isError || query.data !== undefined)
+  const pageUnavailable = !binderPage && (query.isError || query.data != null)
   useEffect(() => {
     setReviewsChecked(false)
     if (!userId) {
@@ -275,7 +276,7 @@ export function BinderView({
     if (!userId || !insertion) return
     setAddingPage(true)
     try {
-      await withPageReviewLock(insertion, async () => {
+      const expired = await withPageReviewLock(insertion, async () => {
         await loadPageReviewRevision(insertion)
         const current = await loadPageInsertion(insertion)
         if (!current || current.operationId !== insertion.operationId) {
@@ -292,6 +293,7 @@ export function BinderView({
             id: collectionId,
             data: current.request,
           })
+          if (authLostHandled(response)) return true
           if (
             response.status !== 201 &&
             !insertionRefused(
@@ -309,6 +311,7 @@ export function BinderView({
         setInsertion({ ...current, outcome: resolved })
         setInsertion(await recoverPageInsertion(current, resolved))
       })
+      if (expired) return
       invalidateBinder(queryClient, collectionId)
       setLeafError(null)
       setReviewsVersion((version) => version + 1)
@@ -526,6 +529,10 @@ export function BinderView({
           setInsertion(prepared)
           // Claim first: autosave cannot add a final-Page review after this snapshot.
           const fresh = await getBinderPage(collectionId, binderPage.page)
+          if (authLostHandled(fresh)) {
+            setInsertion(await recoverPageInsertion(prepared, "refused"))
+            return
+          }
           if (fresh.status !== 200)
             throw new PageReviewBlockedError(
               errorDetail(fresh, "Could not read the current binder.") ?? ""
@@ -555,6 +562,7 @@ export function BinderView({
             id: collectionId,
             data: prepared.request!,
           })
+          if (authLostHandled(response)) return
           if (response.status !== 201) {
             if (
               !insertionRefused(
@@ -697,6 +705,7 @@ export function BinderView({
         if (response.status !== 201) {
           if (response.status >= 400 && response.status < 500) {
             await finishLeafChange(journal, "refused")
+            if (authLostHandled(response)) return
             toast.error(errorDetail(response, "Could not add a Leaf.") ?? "")
             return
           }
@@ -756,6 +765,7 @@ export function BinderView({
         if (response.status !== 200) {
           if (response.status >= 400 && response.status < 500) {
             await finishLeafChange(journal, "refused")
+            if (authLostHandled(response)) return
             setLeafError(
               errorDetail(response, "Could not remove this Leaf.") ?? null
             )
@@ -813,6 +823,7 @@ export function BinderView({
       },
       {
         onSuccess: (response) => {
+          if (authLostHandled(response)) return
           if (response.status !== 200) {
             setLayoutError(
               errorDetail(response, "Could not change this Layout.") ?? null
@@ -832,6 +843,7 @@ export function BinderView({
       { id: collectionId },
       {
         onSuccess: (response) => {
+          if (authLostHandled(response)) return
           if (response.status !== 204) {
             toast.error(
               errorDetail(response, "Could not remove this binder.") ?? ""

@@ -14,7 +14,7 @@ import {
   useCardLookup,
 } from "@/components/admin/form-shared"
 import type { CardLookup } from "@/components/admin/form-shared"
-import { OptionReadError } from "./option-read-error"
+import { CardLookupError, OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -100,7 +100,7 @@ function lookupNote(
     case "missing":
       return "New card."
     case "failed":
-      return "Could not check whether this card exists."
+      return ""
     case "idle":
       return "Choose a set and enter a number to load the card, if there is one."
   }
@@ -213,20 +213,46 @@ export function CardForm() {
   // Loads the Card the lookup found into every field of the form, and empties
   // the fields again once the entry no longer names a Card, so one Card's
   // values are never saved under another's number.
+  const written = useRef<{
+    id: string
+    draft: typeof form.state.values
+  } | null>(null)
   const loadedId = useRef<string | null>(null)
   useEffect(() => {
+    const draft = written.current?.draft
+    if (
+      draft &&
+      (draft.cardId.trim() !== selectedId ||
+        draft.setId !== setId ||
+        draft.localId.trim() !== number)
+    )
+      written.current = null
+    // A failed refresh is not a change of print. Keep its draft through Retry.
+    if (
+      written.current &&
+      (lookup.state === "failed" || lookup.state === "checking")
+    )
+      return
     if (selectedId && existing) {
       form.setFieldValue("setId", existing.expansionSetId)
       form.setFieldValue("localId", existing.localId)
     }
     const id = existing?.id ?? null
+    const savedDraft = written.current
+    written.current = null
     if (id === loadedId.current) return
     loadedId.current = id
+    if (existing && savedDraft?.id === existing.id) {
+      // The create response can supply a default rarity. Keep edits made during either request.
+      if (!savedDraft.draft.rarityId && !form.state.values.rarityId)
+        form.setFieldValue("rarityId", existing.rarityId)
+      return
+    }
     form.setFieldValue("name", existing?.name ?? "")
     form.setFieldValue("kind", existing ? kindOf(existing) : "Pokémon")
     form.setFieldValue("rarityId", existing?.rarityId ?? "")
     form.setFieldValue("illustrator", existing?.illustrator ?? "")
-  }, [existing, selectedId, form])
+  }, [existing, selectedId, setId, number, lookup.state, form])
 
   const save = useMutation({
     mutationFn: async (write: CardWrite) => {
@@ -249,19 +275,8 @@ export function CardForm() {
     },
   })
 
-  /** Why the entry cannot be written or uploaded to yet, if it cannot. */
-  function lookupProblem(): string | null {
-    if (lookup.state === "checking") {
-      return "Still checking whether this card exists. Try again in a moment."
-    }
-    if (lookup.state === "failed") {
-      return "Could not check whether this card exists. Try again."
-    }
-    if (selectedId && lookup.state === "missing") {
-      return "No Card matches this ID."
-    }
-    return null
-  }
+  const lookupBlocked = lookup.state === "checking" || lookup.state === "failed"
+  const missingPrint = selectedId && lookup.state === "missing"
 
   useEffect(() => {
     if (!file || !imageValid) return
@@ -331,12 +346,13 @@ export function CardForm() {
 
   /** Saves the card; with `advance`, keeps the set and readies the next number. */
   async function submit(advance: boolean) {
+    if (advance && imageForm.state.isSubmitting) return
     setError(null)
     setSaved(null)
 
-    const problem = lookupProblem()
-    if (problem) {
-      setError(problem)
+    if (lookupBlocked) return
+    if (missingPrint) {
+      setError("No Card matches this ID.")
       return
     }
 
@@ -370,15 +386,12 @@ export function CardForm() {
       const card = await save.mutateAsync(write)
       setSaved({ setCode, localId: number, hidden: !card.imageUrl })
       const current = form.state.values
-      // A refetch after creation must not replace edits to that same new Card.
       if (
-        "create" in write &&
-        current !== details &&
         current.cardId === cardId &&
         current.setId === setId &&
         current.localId.trim() === number
       )
-        loadedId.current = card.id
+        written.current = { id: card.id, draft: details }
       lookup.refresh()
       if (
         !advance ||
@@ -417,10 +430,9 @@ export function CardForm() {
       setImageError("Choose an expansion set and enter a collector number.")
       return
     }
-    if (!file) return
-    const problem = lookupProblem()
-    if (problem) {
-      setImageError(problem)
+    if (!file || lookupBlocked || form.state.isSubmitting) return
+    if (missingPrint) {
+      setImageError("No Card matches this ID.")
       return
     }
 
@@ -554,7 +566,7 @@ export function CardForm() {
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
                 <FieldDescription id="card-number-help">
-                  {selectedId && lookup.state === "missing"
+                  {missingPrint
                     ? "No Card matches this ID."
                     : lookupNote(lookup.state, setCode, number)}{" "}
                   A card with no image is hidden from browse, search and
@@ -705,6 +717,9 @@ export function CardForm() {
               </Field>
             )}
           </form.Field>
+          {lookup.state === "failed" && (
+            <CardLookupError retry={lookup.refresh} />
+          )}
           {error && <FieldError>{error}</FieldError>}
           {saved && (
             <p role="status">
@@ -714,13 +729,13 @@ export function CardForm() {
             </p>
           )}
           <Field>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending || lookupBlocked}>
               {pending ? "Saving..." : "Save"}
             </Button>
             <Button
               type="button"
               variant="outline"
-              disabled={pending}
+              disabled={pending || imagePending || lookupBlocked}
               onClick={async () => {
                 setError(null)
                 setSaved(null)
@@ -806,7 +821,10 @@ export function CardForm() {
             </p>
           )}
           <Field>
-            <Button type="submit" disabled={imagePending}>
+            <Button
+              type="submit"
+              disabled={imagePending || pending || lookupBlocked}
+            >
               {imagePending ? "Uploading..." : "Upload image"}
             </Button>
           </Field>

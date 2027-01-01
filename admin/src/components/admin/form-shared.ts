@@ -67,6 +67,7 @@ export function useCardLookup(
   if (!enabled) return { state: "idle", card: null, refresh }
   const card = query.data?.status === 200 ? query.data.data.data : null
   if (query.isFetching) return { state: "checking", card, refresh }
+  if (query.isError) return { state: "failed", card: null, refresh }
   if (card) return { state: "found", card, refresh }
   return {
     state: query.data?.status === 404 ? "missing" : "failed",

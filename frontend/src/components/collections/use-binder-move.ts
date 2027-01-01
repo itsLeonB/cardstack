@@ -4,6 +4,7 @@ import { useMoveBinderSlot } from "@/generated/endpoints/binder/binder"
 import type { BinderSlot } from "@/generated/models"
 import { refreshAfterMove, slotKey } from "@/lib/binder"
 import type { SlotRef } from "@/lib/binder"
+import { authLostHandled } from "@/lib/http"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import { useSession } from "@/lib/session"
 import {
@@ -71,6 +72,7 @@ export function useBinderMove(collectionId: string) {
         { id: collectionId, data: { from: moving.source, to: target } },
         {
           onSuccess: (response) => {
+            if (authLostHandled(response)) return
             if (response.status !== 200) {
               setMoveError(
                 errorDetail(response, "Could not move this card.") ?? null

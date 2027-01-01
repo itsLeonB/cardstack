@@ -100,11 +100,8 @@ function TradesList() {
     <section className="flex flex-col gap-2">
       <h2 className="text-sm font-medium">Your Trades</h2>
       {trades === null ? (
-        <div
-          role="alert"
-          className="flex flex-col items-start gap-2 text-sm text-destructive"
-        >
-          <p>Could not load your Trades.</p>
+        <div className="flex flex-col items-start gap-2">
+          <FieldError>Could not load your Trades.</FieldError>
           <Button
             type="button"
             className="min-h-11"

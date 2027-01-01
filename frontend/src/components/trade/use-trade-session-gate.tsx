@@ -6,6 +6,7 @@ import { SignInLink } from "@/components/auth/sign-in-link"
 import { NotFoundView } from "@/components/layout/not-found"
 import { PageContainer } from "@/components/layout/page-container"
 import { PageHeader } from "@/components/layout/page-header"
+import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import { clerkAuth } from "@/lib/clerk-auth"
 import { useIsGuest } from "@/lib/session"
@@ -54,9 +55,7 @@ export function useTradeSessionGate({
     return (
       <PageContainer>
         <PageHeader title={title} />
-        <p role="alert" className="text-sm text-destructive">
-          Could not load this Trade.
-        </p>
+        <FieldError>Could not load this Trade.</FieldError>
         <div>
           <Button
             variant="outline"

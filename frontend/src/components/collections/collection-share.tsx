@@ -2,6 +2,7 @@ import { useState } from "react"
 import { RiShareLine } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
+import { authLostHandled } from "@/lib/http"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
@@ -79,8 +80,10 @@ export function CollectionShare({
 
   function outcome(fallback: string) {
     return {
-      onSuccess: (response: Parameters<typeof errorDetail>[0]) =>
-        setError(errorDetail(response, fallback)),
+      onSuccess: (response: NonNullable<Parameters<typeof errorDetail>[0]>) => {
+        if (authLostHandled(response)) return
+        setError(errorDetail(response, fallback))
+      },
       onError: () => setError(NETWORK_ERROR),
     }
   }

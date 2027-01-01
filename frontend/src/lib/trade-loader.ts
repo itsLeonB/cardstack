@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { authLostHandled } from "@/lib/http"
 import { NETWORK_ERROR } from "@/lib/collections"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
@@ -160,7 +161,7 @@ export function useAddTradeItemAction(
         { slug, data },
         {
           onSuccess: async (response) => {
-            if (!sync.current()) return
+            if (!sync.current() || authLostHandled(response)) return
             if (response.status !== 200) {
               onError(
                 response.data.detail ??
@@ -194,7 +195,7 @@ export function useRemoveTradeItemAction(
         { slug, itemId },
         {
           onSuccess: (response) => {
-            if (!sync.current()) return
+            if (!sync.current() || authLostHandled(response)) return
             if (response.status === 200) void sync.refresh(slug, response)
             else
               onError(
@@ -246,14 +247,14 @@ export function useJoinTradeAction(slug: string) {
         { slug },
         {
           onSuccess: async (response) => {
-            if (!sync.current()) return
+            if (!sync.current() || authLostHandled(response)) return
             if (response.status === 200) {
               void sync.refresh(slug)
             } else if (response.data.code === "trade_seat_taken") {
               setSeatTaken(true)
               try {
                 const current = await getTrade(slug)
-                if (!sync.current()) return
+                if (!sync.current() || authLostHandled(current)) return
                 if (current.status === 200) void sync.refresh(slug)
                 else if (current.status !== 404)
                   toast.error(
@@ -283,7 +284,7 @@ function participationResultHandlers(
 ) {
   return {
     onSuccess: (response: acceptTradeResponse | confirmTradeResponse) => {
-      if (!sync.current()) return
+      if (!sync.current() || authLostHandled(response)) return
       if (response.status !== 200)
         reportError(response.data.detail ?? errorMessage)
       void sync.refresh(slug)
