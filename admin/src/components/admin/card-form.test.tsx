@@ -54,6 +54,8 @@ const stored = () =>
   json(200, {
     data: {
       id: "c9",
+      expansionSetId: "set-1",
+      localId: "002",
       name: "Typo",
       category: "Trainer",
       tags: ["Supporter"],
@@ -132,6 +134,7 @@ function mountForm() {
       <CardForm />
     </QueryClientProvider>
   )
+  return queryClient
 }
 
 it.each([
@@ -154,9 +157,10 @@ it.each([
 )
 
 async function renderForm() {
-  mountForm()
+  const client = mountForm()
   await screen.findByRole("option", { name: /SM-P/ })
   await screen.findByRole("option", { name: "Double Rare" })
+  return client
 }
 
 function fill(fields: Record<string, string>) {
@@ -453,6 +457,23 @@ describe("CardForm details, a new card", () => {
     )
   })
 
+  it("does not create from a cached 404 after a failed refetch", async () => {
+    const calls = stubApi({
+      lookup: vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(missing())
+        .mockRejectedValue(new Error("offline")),
+    })
+    const client = await renderForm()
+    await enter("002")
+    fill({ Name: "Draft" })
+    await client.refetchQueries()
+    await screen.findByRole("button", { name: "Retry lookup" })
+    expect(screen.queryByText(NEW_CARD)).toBeNull()
+    save()
+    expect(writes(calls)).toEqual([])
+  })
+
   it("sends nothing while the lookup cannot say whether the card exists", async () => {
     let finish!: (response: Response) => void
     const reply = new Promise<Response>((resolve) => {
@@ -525,6 +546,51 @@ describe("CardForm details, an existing card", () => {
       rarityId: "r-2",
       illustrator: "Arita",
     })
+  })
+
+  it("keeps an unsaved print and photo through a failed refetch and Retry", async () => {
+    const calls = stubApi({
+      lookup: vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(stored())
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(stored())
+        .mockRejectedValue(new Error("offline")),
+    })
+    const client = await renderForm()
+    fill({ "Card ID": "c9" })
+    await screen.findByDisplayValue("Typo")
+    fill({ Name: "Draft", Illustrator: "Artist" })
+    await chooseImage()
+
+    await client.refetchQueries()
+    const retry = await screen.findByRole("button", { name: "Retry lookup" })
+    expect(value("Name")).toBe("Draft")
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true
+    )
+    expect(screen.getByRole("button", { name: "Upload image" })).toHaveProperty(
+      "disabled",
+      true
+    )
+    save()
+    upload()
+    fireEvent.click(retry)
+    await screen.findByText(EXISTING_CARD)
+    expect(value("Card ID")).toBe("c9")
+    expect(value("Name")).toBe("Draft")
+    expect(value("Illustrator")).toBe("Artist")
+    expect(value("Type")).toBe("Supporter")
+    expect(value("Rarity")).toBe("r-2")
+    expect(
+      screen.getByRole("img", { name: "Preview of the chosen image" })
+    ).toBeTruthy()
+    expect(writes(calls)).toEqual([])
+
+    fill({ "Card ID": "c10" })
+    await screen.findByRole("button", { name: "Retry lookup" })
+    expect(value("Name")).toBe("")
   })
 
   it("keeps edits to the same print when the refresh after updating fails", async () => {
