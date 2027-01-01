@@ -17,6 +17,7 @@ import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import {
   bulkUpdateCollectionEntries,
   getListCollectionEntriesQueryOptions,
+  listCollectionEntries,
 } from "@/generated/endpoints/inventory/inventory"
 import {
   placeBinderCards,
@@ -190,12 +191,9 @@ export function ReviewStep({
     )
     // Fresh, not cached: the targets must come from what the Collection holds now.
     for (const cardId of chunked(missing.map((r) => r.cardId))) {
-      const response = await queryClient.fetchQuery({
-        ...getListCollectionEntriesQueryOptions(collectionId, {
-          cardId,
-          limit: MAX_CARD_IDS_PER_REQUEST,
-        }),
-        staleTime: 0,
+      const response = await listCollectionEntries(collectionId, {
+        cardId,
+        limit: MAX_CARD_IDS_PER_REQUEST,
       })
       if (authLostHandled(response)) return "expired"
       if (response.status !== 200)
