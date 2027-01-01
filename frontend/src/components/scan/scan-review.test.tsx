@@ -11,6 +11,8 @@ import { createAuthLostHandler, SESSION_EXPIRED_MESSAGE } from "@/lib/auth-lost"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { resetCache } from "@/lib/session"
 import { ScanScreen } from "./scan-screen"
 import { getListMasterInventoryQueryKey } from "@/generated/endpoints/inventory/inventory"
 import type { FrameSource } from "@/lib/frame-source"
@@ -258,6 +260,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  clerkAuth.publish(null)
   setOnAuthLost(null)
   setTokenGetter(null)
   rearmAuthLost()
@@ -476,6 +479,52 @@ describe("adding to the Collection", () => {
     expect(added).not.toHaveBeenCalled()
     expect(await loadDraft("user-1", "col-1")).toEqual([scan(2)])
   })
+
+  it.each(["success after switch", "rejection after logout"])(
+    "ignores a stale quantity read: %s",
+    async (outcome) => {
+      const publish = (id: string) =>
+        clerkAuth.publish({
+          session: { id, getToken: async () => id },
+          addListener: () => () => {},
+          signOut: async () => {},
+        })
+      publish("one")
+      setTokenGetter(clerkAuth.getToken, clerkAuth.currentSessionId)
+      await seed([scan(1, 2)])
+      held.set("card-1", 4)
+      const client = new QueryClient()
+      await openReview(client)
+      await screen.findByText("Holds 4")
+      let resolve!: (response: Response) => void
+      let reject!: (error: Error) => void
+      vi.mocked(fetch).mockImplementationOnce(
+        () =>
+          new Promise<Response>((accept, fail) => {
+            resolve = accept
+            reject = fail
+          })
+      )
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add to Collection" })
+      )
+      await waitFor(() => expect(readsOf("/entries?")).toBe(2))
+      if (outcome === "success after switch") publish("two")
+      else clerkAuth.publish(null)
+      resetCache(client)
+      if (outcome === "success after switch")
+        resolve(json({ data: [{ card: cardOf(1), quantity: 4 }] }))
+      else reject(new TypeError("offline"))
+
+      await waitFor(() => expect(screen.queryByText("Adding…")).toBeNull())
+      expect(bulks).toEqual([])
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Add to Collection" })
+      ).toHaveProperty("disabled", false)
+      expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
+    }
+  )
 
   it("leaves expiry during the fresh quantity read to sign-out", async () => {
     await seed([scan(1, 2)])

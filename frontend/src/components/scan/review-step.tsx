@@ -33,6 +33,7 @@ import {
   invalidateCollectionCounts,
   invalidateCollectionEntries,
 } from "@/lib/collections"
+import { clerkAuth } from "@/lib/clerk-auth"
 import { authLostHandled } from "@/lib/http"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import { invalidateMasterInventory } from "@/lib/master-inventory"
@@ -185,7 +186,10 @@ export function ReviewStep({
     }
   }
 
-  async function addToPlainCollection(progress: CommitProgress) {
+  async function addToPlainCollection(
+    progress: CommitProgress,
+    version: number
+  ) {
     const missing = rows.filter(
       (r) => targets.current.get(r.cardId)?.added !== r.quantity
     )
@@ -195,7 +199,11 @@ export function ReviewStep({
         cardId,
         limit: MAX_CARD_IDS_PER_REQUEST,
       })
-      if (authLostHandled(response)) return "expired"
+      if (
+        clerkAuth.currentSessionVersion() !== version ||
+        authLostHandled(response)
+      )
+        return "expired"
       if (response.status !== 200)
         throw new RequestError("Could not read the Collection's quantities.")
       const current = new Map(
@@ -219,6 +227,7 @@ export function ReviewStep({
         "Lower the quantity for this card before adding again."
       )
     for (let i = 0; i < items.length; i += MAX_CARD_IDS_PER_REQUEST) {
+      if (clerkAuth.currentSessionVersion() !== version) return "expired"
       progress.sent = true
       const response = await bulkUpdateCollectionEntries(collectionId, {
         items: items.slice(i, i + MAX_CARD_IDS_PER_REQUEST),
@@ -244,16 +253,19 @@ export function ReviewStep({
 
   async function commit() {
     setError(null)
+    const version = clerkAuth.currentSessionVersion()
     const progress: CommitProgress = { placed: {}, declined: {}, sent: false }
     let failed = false
     let expired = false
     try {
       const result = binder
         ? await placeInBinder(progress)
-        : await addToPlainCollection(progress)
+        : await addToPlainCollection(progress, version)
       expired = result === "expired"
     } catch (e) {
       failed = true
+      if (!progress.sent && clerkAuth.currentSessionVersion() !== version)
+        return
       const count = Object.keys(progress.placed).length
       if (binder && !(e instanceof RequestError)) {
         // The answer was lost, so the copies may already be in the binder: the
