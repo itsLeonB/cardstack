@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { toast } from "sonner"
+import { createAuthLostHandler, SESSION_EXPIRED_MESSAGE } from "@/lib/auth-lost"
+import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
 import userEvent from "@testing-library/user-event"
 import { NETWORK_ERROR } from "@/lib/collections"
 import {
@@ -197,6 +199,9 @@ function clerkState(state: ClerkState) {
 
 afterEach(() => {
   cleanup()
+  setTokenGetter(null)
+  setOnAuthLost(null)
+  rearmAuthLost()
   vi.useRealTimers()
   clerkAuth.onSessionChange(null)
   clerkAuth.publish(null)
@@ -267,6 +272,107 @@ async function renderTradePage(path = PAGE) {
 }
 
 describe("Trade page", () => {
+  it.each(["Join this Trade", "Accept the Trade"])(
+    "leaves expiry to sign-out without refreshing after %s",
+    async (name) => {
+      clerkState("signed-in")
+      const rejected = { status: 401, body: { detail: "Action refused" } }
+      const { requests } = stubTradeApi({
+        get: {
+          status: 200,
+          body: {
+            data:
+              name === "Join this Trade"
+                ? tradeView()
+                : tradeView({
+                    status: "negotiating",
+                    isParticipant: true,
+                    isOwner: true,
+                    otherName: "Misty",
+                  }),
+          },
+        },
+        join: rejected,
+        accept: rejected,
+      })
+      const { queryClient } = await renderTradePage()
+      const button = await screen.findByRole("button", { name })
+      const notice = vi.spyOn(toast, "error")
+      let finish!: () => void
+      const signOut = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      setTokenGetter(async ({ skipCache } = {}) => ({
+        token: skipCache ? "fresh" : "old",
+        sessionId: "one",
+      }))
+      setOnAuthLost(
+        createAuthLostHandler(queryClient, {
+          endSession: () => signOut,
+          attemptedPath: () => PAGE,
+          redirectToLogin: vi.fn(),
+        })
+      )
+      fireEvent.click(button)
+      await waitFor(() => {
+        expect(notice).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE)
+        expect(queryClient.isMutating()).toBe(0)
+      })
+      expect(notice).toHaveBeenCalledTimes(1)
+      expect(requests.filter((r) => r === "GET " + TRADE_PATH)).toHaveLength(1)
+      finish()
+    }
+  )
+
+  it("retries a failed Trade read without leaving the detail page", async () => {
+    clerkState("signed-in")
+    const get = { status: 500, body: { data: tradeView() } }
+    stubTradeApi({ get })
+    await renderTradePage()
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("Could not load this Trade")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    get.status = 200
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(
+      await screen.findByRole("button", { name: "Join this Trade" })
+    ).toBeTruthy()
+  })
+
+  it("keeps the offer quantity through a Collections retry", async () => {
+    clerkState("signed-in")
+    stubGridLayout()
+    stubTradeApi({
+      get: {
+        status: 200,
+        body: {
+          data: tradeView({
+            status: "negotiating",
+            isParticipant: true,
+            isOwner: true,
+          }),
+        },
+      },
+      collectionReplies: [
+        { status: 500, body: {} },
+        {
+          status: 200,
+          body: { data: [{ id: "collection-1", title: "Binder" }] },
+        },
+      ],
+    })
+    await renderTradePage(PAGE + "/add-item")
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("Could not load your Collections")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    fireEvent.change(screen.getByLabelText("Quantity"), {
+      target: { value: "4" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Retry Collections" }))
+    await userEvent.setup().click(screen.getByLabelText("Source Collection"))
+    await screen.findByRole("option", { name: "Binder" })
+    expect(screen.getByLabelText<HTMLInputElement>("Quantity").value).toBe("4")
+  })
   it("does not restore an old poll after sessions change from A to B to A", async () => {
     clerkState("signed-in")
     const clerk = fakeClerk("sess_1")

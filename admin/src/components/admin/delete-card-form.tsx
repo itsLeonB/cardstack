@@ -18,7 +18,7 @@ import {
   flattenSets,
   useCardLookup,
 } from "@/components/admin/form-shared"
-import { OptionReadError } from "./option-read-error"
+import { CardLookupError, OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -84,12 +84,9 @@ export function DeleteCardForm() {
   function ask() {
     setError(null)
     setDeleted(null)
-    if (lookup.state === "checking" || lookup.state === "failed") {
-      setError(
-        lookup.state === "checking"
-          ? "Still looking for the card. Try again in a moment."
-          : "Could not look the card up. Try again."
-      )
+    if (lookup.state === "failed") return
+    if (lookup.state === "checking") {
+      setError("Still looking for the card. Try again in a moment.")
       return
     }
     if (!card) {
@@ -276,6 +273,9 @@ export function DeleteCardForm() {
             </Field>
           )}
         </form.Field>
+        {lookup.state === "failed" && (
+          <CardLookupError retry={lookup.refresh} />
+        )}
         {error && <FieldError>{error}</FieldError>}
         {deleted && <p role="status">Deleted {deleted}.</p>}
         <Field>

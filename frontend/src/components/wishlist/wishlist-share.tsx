@@ -10,6 +10,7 @@ import {
   useUnshareWishlist,
   useGetWishlist,
 } from "@/generated/endpoints/wishlist/wishlist"
+import { authLostHandled } from "@/lib/http"
 import { NETWORK_ERROR } from "@/lib/collections"
 import {
   invalidateSharedWishlist,
@@ -97,6 +98,7 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
     if (next)
       share.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 200) await refresh()
           else
             setError(response.data.detail ?? "Could not share your Wishlist.")
@@ -106,6 +108,7 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
     else
       unshare.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 204) await refresh()
           else
             setError(

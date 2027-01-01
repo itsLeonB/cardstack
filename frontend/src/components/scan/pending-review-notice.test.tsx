@@ -115,7 +115,10 @@ describe("PendingReviewNotice", () => {
           ).toBeNull()
         )
       } else {
-        expect(await screen.findByText(/Page was saved/)).toBeTruthy()
+        expect((await screen.findByRole("status")).textContent).toMatch(
+          /Page was saved/
+        )
+        expect(screen.queryByRole("alert")).toBeNull()
         expect(await loadPageReview(saved)).toBeDefined()
         await user.click(
           await screen.findByRole("button", { name: "Clean up Page 7 review" })

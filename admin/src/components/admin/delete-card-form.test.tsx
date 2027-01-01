@@ -124,9 +124,14 @@ const confirm = () =>
   )
 
 it("deletes only the selected same-number print by Card ID", async () => {
+  let failed = false
   const calls = stubApi({
-    lookup: (cardId) =>
-      cardId === "print-2"
+    lookup: (cardId) => {
+      if (cardId === "print-2" && !failed) {
+        failed = true
+        return json(500, { status: 500 })
+      }
+      return cardId === "print-2"
         ? json(200, {
             data: {
               id: "print-2",
@@ -138,14 +143,20 @@ it("deletes only the selected same-number print by Card ID", async () => {
         : json(409, {
             status: 409,
             detail: "Several prints share this number",
-          }),
+          })
+    },
   })
   await renderForm()
   choose("set-1", "M-P")
   fireEvent.change(screen.getByLabelText("Card ID"), {
     target: { value: "print-2" },
   })
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Could not check/
+  )
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
   await screen.findByText(/Found: Finalist/)
+  expect(screen.queryByRole("alertdialog")).toBeNull()
   openConfirm()
   expect((await screen.findByRole("alertdialog")).textContent).toMatch(
     /Delete SM-P M-P Finalist/

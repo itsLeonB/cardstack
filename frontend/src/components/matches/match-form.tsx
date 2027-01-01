@@ -489,7 +489,7 @@ export function MatchForm({ match }: { match?: PlayedMatchSummary }) {
                   )}
                 {choicesError && (
                   <div className="flex flex-col items-start gap-2">
-                    <p role="alert">Could not load your Decks.</p>
+                    <FieldError>Could not load your Decks.</FieldError>
                     <Button
                       type="button"
                       variant="outline"
