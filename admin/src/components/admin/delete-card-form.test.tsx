@@ -29,7 +29,7 @@ function json<T>(status: number, body: T) {
 
 interface Stub {
   failSeries?: boolean
-  lookup?: (cardId: string) => Response
+  lookup?: (cardId: string) => Response | Promise<Response>
   remove?: () => Response
 }
 
@@ -124,12 +124,16 @@ const confirm = () =>
   )
 
 it("deletes only the selected same-number print by Card ID", async () => {
+  let finish!: (response: Response) => void
+  const reply = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
   let failed = false
   const calls = stubApi({
     lookup: (cardId) => {
       if (cardId === "print-2" && !failed) {
         failed = true
-        return json(500, { status: 500 })
+        return reply
       }
       return cardId === "print-2"
         ? json(200, {
@@ -151,11 +155,18 @@ it("deletes only the selected same-number print by Card ID", async () => {
   fireEvent.change(screen.getByLabelText("Card ID"), {
     target: { value: "print-2" },
   })
+  openConfirm()
+  expect(screen.getByRole("button", { name: "Delete card" })).toHaveProperty(
+    "disabled",
+    true
+  )
+  finish(json(500, { status: 500 }))
   expect((await screen.findByRole("alert")).textContent).toMatch(
     /Could not check/
   )
   fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
   await screen.findByText(/Found: Finalist/)
+  expect(screen.queryByRole("alert")).toBeNull()
   expect(screen.queryByRole("alertdialog")).toBeNull()
   openConfirm()
   expect((await screen.findByRole("alertdialog")).textContent).toMatch(

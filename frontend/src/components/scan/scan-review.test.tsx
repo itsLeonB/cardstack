@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
 import { ScanScreen } from "./scan-screen"
 import { getListMasterInventoryQueryKey } from "@/generated/endpoints/inventory/inventory"
 import type { FrameSource } from "@/lib/frame-source"
@@ -255,6 +256,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  setOnAuthLost(null)
+  setTokenGetter(null)
+  rearmAuthLost()
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -621,6 +625,32 @@ describe("marked Scans", () => {
 describe("adding to a binder", () => {
   beforeEach(() => {
     binder = { cardTotal: 0 }
+  })
+
+  it("keeps refused copies without reporting or refreshing on handled expiry", async () => {
+    await seed([scan(1, 2)])
+    await openReview()
+    await screen.findByText("Empty Slots: 10 of 10")
+    const expired = vi.fn()
+    setTokenGetter(async ({ skipCache } = {}) => ({
+      token: skipCache ? "fresh" : "old",
+      sessionId: "one",
+    }))
+    setOnAuthLost(expired)
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).endsWith("/placements")
+        ? Promise.resolve(json({ detail: "Expired" }, 401))
+        : fakeApi(input, init)
+    )
+    const reads = readsOf("/binder/pages/1")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce())
+    await screen.findByRole("button", { name: "Add to Collection" })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(readsOf("/binder/pages/1")).toBe(reads)
+    expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
   })
 
   it("places each copy in an empty Slot, one line per Card, and returns to the Collection", async () => {

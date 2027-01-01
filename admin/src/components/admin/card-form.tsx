@@ -275,16 +275,8 @@ export function CardForm() {
     },
   })
 
-  /** Why the entry cannot be written or uploaded to yet, if it cannot. */
-  function lookupProblem(): string | null {
-    if (lookup.state === "checking") {
-      return "Still checking whether this card exists. Try again in a moment."
-    }
-    if (selectedId && lookup.state === "missing") {
-      return "No Card matches this ID."
-    }
-    return null
-  }
+  const lookupBlocked = lookup.state === "checking" || lookup.state === "failed"
+  const missingPrint = selectedId && lookup.state === "missing"
 
   useEffect(() => {
     if (!file || !imageValid) return
@@ -358,10 +350,9 @@ export function CardForm() {
     setError(null)
     setSaved(null)
 
-    if (lookup.state === "failed") return
-    const problem = lookupProblem()
-    if (problem) {
-      setError(problem)
+    if (lookupBlocked) return
+    if (missingPrint) {
+      setError("No Card matches this ID.")
       return
     }
 
@@ -439,10 +430,9 @@ export function CardForm() {
       setImageError("Choose an expansion set and enter a collector number.")
       return
     }
-    if (!file || lookup.state === "failed" || form.state.isSubmitting) return
-    const problem = lookupProblem()
-    if (problem) {
-      setImageError(problem)
+    if (!file || lookupBlocked || form.state.isSubmitting) return
+    if (missingPrint) {
+      setImageError("No Card matches this ID.")
       return
     }
 
@@ -576,7 +566,7 @@ export function CardForm() {
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
                 <FieldDescription id="card-number-help">
-                  {selectedId && lookup.state === "missing"
+                  {missingPrint
                     ? "No Card matches this ID."
                     : lookupNote(lookup.state, setCode, number)}{" "}
                   A card with no image is hidden from browse, search and
@@ -739,13 +729,13 @@ export function CardForm() {
             </p>
           )}
           <Field>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending || lookupBlocked}>
               {pending ? "Saving..." : "Save"}
             </Button>
             <Button
               type="button"
               variant="outline"
-              disabled={pending || imagePending}
+              disabled={pending || imagePending || lookupBlocked}
               onClick={async () => {
                 setError(null)
                 setSaved(null)
@@ -831,7 +821,10 @@ export function CardForm() {
             </p>
           )}
           <Field>
-            <Button type="submit" disabled={imagePending || pending}>
+            <Button
+              type="submit"
+              disabled={imagePending || pending || lookupBlocked}
+            >
               {imagePending ? "Uploading..." : "Upload image"}
             </Button>
           </Field>

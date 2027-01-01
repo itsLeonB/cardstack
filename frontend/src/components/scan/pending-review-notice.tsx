@@ -22,6 +22,7 @@ import {
   withPageReviewLock,
 } from "@/lib/page-review-store"
 import type { PendingPageReview } from "@/lib/page-review-store"
+import { authLostHandled } from "@/lib/http"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import {
   invalidatePendingReviews,
@@ -55,7 +56,7 @@ export function PendingReviewNotice({
     setError(undefined)
     setSaved(false)
     try {
-      await withPageReviewLock(review, async () => {
+      const expired = await withPageReviewLock(review, async () => {
         const stored = await loadPageReview(review)
         if (
           !stored ||
@@ -78,6 +79,7 @@ export function PendingReviewNotice({
           review.page,
           attemptId
         )
+        if (authLostHandled(response)) return true
         if (response.status !== 200)
           throw new Error("Could not check the save result")
         const parsed = ResolveBinderPageConfirmationResponse.safeParse(
@@ -88,7 +90,7 @@ export function PendingReviewNotice({
         await resolvePageReviewConfirmation(review, outcome, true)
         setSaved(outcome === "saved")
       })
-      void invalidatePendingReviews(queryClient)
+      if (!expired) void invalidatePendingReviews(queryClient)
     } catch (reason) {
       setError(
         reason instanceof PageReviewBlockedError

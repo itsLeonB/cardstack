@@ -12,6 +12,7 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
 import { toast } from "sonner"
 import { createAuthLostHandler, SESSION_EXPIRED_MESSAGE } from "@/lib/auth-lost"
 import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
+import { SlotPanel } from "./binder-slot-panel"
 import { BinderView } from "./binder-view"
 import { CreateBinderPanel } from "./create-binder-panel"
 import { NETWORK_ERROR } from "@/lib/collections"
@@ -295,41 +296,72 @@ describe("BinderView", () => {
     expect(binder.leafCount).toBe(10)
   })
 
-  it("leaves Remove binder expiry to sign-out", async () => {
-    stubBinderApi(fakeBinder())
-    const { client } = renderWithClient(<BinderView collectionId="col-1" />)
-    await screen.findByText("Page 1 of 20")
-    const notice = vi.spyOn(toast, "error")
-    let finish!: () => void
-    const signOut = new Promise<void>((resolve) => {
-      finish = resolve
-    })
-    setTokenGetter(async ({ skipCache } = {}) => ({
-      token: skipCache ? "fresh" : "old",
-      sessionId: "one",
-    }))
-    setOnAuthLost(
-      createAuthLostHandler(client, {
-        endSession: () => signOut,
-        attemptedPath: () => "/collections/col-1",
-        redirectToLogin: vi.fn(),
+  it.each(["Remove binder", "Clear"])(
+    "leaves %s expiry to sign-out",
+    async (action) => {
+      stubBinderApi(fakeBinder())
+      Element.prototype.scrollIntoView = vi.fn()
+      const { client } = renderWithClient(
+        action === "Clear" ? (
+          <SlotPanel
+            collectionId="col-1"
+            at={{ page: 1, row: 1, column: 1 }}
+            slot={{
+              row: 1,
+              column: 1,
+              state: "card",
+              card: catalogCard("pikachu", "Pikachu", "025"),
+            }}
+            onClose={vi.fn()}
+            onMove={vi.fn()}
+          />
+        ) : (
+          <BinderView collectionId="col-1" />
+        )
+      )
+      if (action === "Remove binder") await screen.findByText("Page 1 of 20")
+      const notice = vi.spyOn(toast, "error")
+      let finish!: () => void
+      const signOut = new Promise<void>((resolve) => {
+        finish = resolve
       })
-    )
+      setTokenGetter(async ({ skipCache } = {}) => ({
+        token: skipCache ? "fresh" : "old",
+        sessionId: "one",
+      }))
+      setOnAuthLost(
+        createAuthLostHandler(client, {
+          endSession: () => signOut,
+          attemptedPath: () => "/collections/col-1",
+          redirectToLogin: vi.fn(),
+        })
+      )
 
-    vi.stubGlobal("fetch", async () =>
-      Response.json({ detail: "Refused" }, { status: 401 })
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Remove binder" }))
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirm remove binder" })
-    )
-    await waitFor(() => {
-      expect(notice).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE)
-      expect(client.isMutating()).toBe(0)
-    })
-    expect(notice).toHaveBeenCalledTimes(1)
-    finish()
-  })
+      vi.stubGlobal("fetch", async () =>
+        Response.json({ detail: "Refused" }, { status: 401 })
+      )
+      fireEvent.click(screen.getByRole("button", { name: action }))
+      if (action === "Remove binder")
+        fireEvent.click(
+          screen.getByRole("button", { name: "Confirm remove binder" })
+        )
+      await waitFor(() => {
+        expect(notice).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE)
+        expect(client.isMutating()).toBe(0)
+      })
+      expect(notice).toHaveBeenCalledTimes(1)
+      if (action === "Clear") {
+        await waitFor(() =>
+          expect(screen.getByRole("button", { name: action })).toHaveProperty(
+            "disabled",
+            false
+          )
+        )
+        expect(screen.queryByRole("alert")).toBeNull()
+      }
+      finish()
+    }
+  )
 
   it("reports a network failure on Remove binder as a toast", async () => {
     stubBinderApi(fakeBinder())

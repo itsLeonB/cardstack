@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
 import {
   cleanup,
   render,
@@ -445,6 +446,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  setTokenGetter(null)
+  setOnAuthLost(null)
+  rearmAuthLost()
   vi.unstubAllGlobals()
 })
 
@@ -1739,6 +1743,59 @@ describe("ScanPageFlow, pending Page Review", () => {
         savePageReview({ ...saved, confirmation: undefined })
       ).rejects.toThrow(/moved|recovery/)
       expect(saves).toHaveLength(0)
+    }
+  )
+
+  it.each(["Confirm", "Check save result", "Layout"])(
+    "leaves expiry to auth and keeps the right review after %s",
+    async (stage) => {
+      const saved =
+        stage === "Confirm"
+          ? fourMatched
+          : {
+              ...fourMatched,
+              reviewId: "uncertain-review",
+              confirmationAttemptId: "10000000-0000-4000-8000-000000000001",
+              confirmation: "saving" as const,
+            }
+      await savePageReview(saved)
+      const expired = vi.fn()
+      setTokenGetter(async ({ skipCache } = {}) => ({
+        token: skipCache ? "fresh" : "old",
+        sessionId: "one",
+      }))
+      setOnAuthLost(expired)
+      resolutionOutcome = "not-saved"
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const refuse =
+          stage === "Confirm"
+            ? init?.method === "PUT"
+            : String(input).endsWith(
+                stage === "Layout" ? "/binder/pages/1" : "/resolve"
+              )
+        return refuse
+          ? Promise.resolve(
+              Response.json({ detail: "Expired" }, { status: 401 })
+            )
+          : fakeApi(input, init)
+      })
+      const user = userEvent.setup()
+      resumeFlow(saved)
+      const name = stage === "Confirm" ? "Confirm" : "Check save result"
+      await user.click(await screen.findByRole("button", { name }))
+      await waitFor(() => expect(expired).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name })).toHaveProperty(
+          "disabled",
+          false
+        )
+      )
+      expect(screen.queryByRole("alert")).toBeNull()
+      const review = await loadPageReview(key)
+      expect(review).toBeDefined()
+      expect(review?.confirmation).toBe(
+        stage === "Confirm" ? undefined : "saving"
+      )
     }
   )
 

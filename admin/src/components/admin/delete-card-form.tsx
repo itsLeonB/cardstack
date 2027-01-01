@@ -73,6 +73,7 @@ export function DeleteCardForm() {
   const selectedId = cardId.trim()
   const lookup = useCardLookup(setId, number, selectedId)
   const card = lookup.card
+  const lookupBlocked = lookup.state === "checking" || lookup.state === "failed"
 
   useEffect(() => {
     if (selectedId && card) {
@@ -84,11 +85,7 @@ export function DeleteCardForm() {
   function ask() {
     setError(null)
     setDeleted(null)
-    if (lookup.state === "failed") return
-    if (lookup.state === "checking") {
-      setError("Still looking for the card. Try again in a moment.")
-      return
-    }
+    if (lookupBlocked) return
     if (!card) {
       setError(`There is no card ${setCode} ${number}.`)
       return
@@ -262,6 +259,7 @@ export function DeleteCardForm() {
                 onChange={(e) => field.handleChange(e.target.value)}
               />
               <FieldDescription id="delete-card-number-help">
+                {lookup.state === "checking" ? "Checking for the card. " : ""}
                 {card ? `Found: ${card.name}. ` : ""}
                 {lookup.state === "missing" ? "There is no card there. " : ""}
                 Removes the card, its image and its embeddings for good.
@@ -282,7 +280,7 @@ export function DeleteCardForm() {
           <Button
             type="submit"
             variant="destructive"
-            disabled={remove.isPending}
+            disabled={remove.isPending || lookupBlocked}
           >
             Delete card
           </Button>

@@ -171,6 +171,7 @@ export function BinderView({
       const response = await getBinderPage(collectionId, requestedPage, {
         signal,
       })
+      if (authLostHandled(response)) return null
       return { ...response, revision, writeGeneration }
     },
     placeholderData: keepPreviousData,
@@ -183,7 +184,7 @@ export function BinderView({
   const totalPages = binderPage
     ? pageOf(binderPage.layout.leafCount, "back")
     : 0
-  const loadError = errorDetail(query.data, NETWORK_ERROR)
+  const loadError = errorDetail(query.data ?? undefined, NETWORK_ERROR)
   const currentPage = binderPage?.page ?? requestedPage
 
   const [addingPage, setAddingPage] = useState(false)
@@ -210,8 +211,7 @@ export function BinderView({
 
   const rows = binderPage?.layout.rows
   const columns = binderPage?.layout.columns
-  const pageUnavailable =
-    !binderPage && (query.isError || query.data !== undefined)
+  const pageUnavailable = !binderPage && (query.isError || query.data != null)
   useEffect(() => {
     setReviewsChecked(false)
     if (!userId) {
