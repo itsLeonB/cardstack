@@ -39,9 +39,10 @@ function json<T>(status: number, body: T) {
 }
 
 interface Stub {
+  failOptions?: string
   /** The lookup of the Card at a collector number; defaults to "no such card". */
   lookup?: (localId: string, cardId: string) => Response
-  create?: () => Response
+  create?: () => Response | Promise<Response>
   update?: () => Response
   confirm?: () => Response
 }
@@ -63,7 +64,7 @@ const stored = () =>
   })
 
 /** The API as the form meets it: lookups, the create and update, the upload calls. */
-function stubApi({ lookup, create, update, confirm }: Stub = {}) {
+function stubApi({ lookup, create, update, confirm, failOptions }: Stub = {}) {
   const calls: Call[] = []
   vi.stubGlobal(
     "fetch",
@@ -75,6 +76,10 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
         calls.push({ method, path, body: init?.body })
       }
 
+      if (path === failOptions) {
+        failOptions = undefined
+        return json(503, { detail: "internal" })
+      }
       if (path === "/catalog/series") {
         return json(200, {
           data: {
@@ -118,7 +123,7 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
 /** Everything the form sent that changes something: no lookups. */
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET")
 
-async function renderForm() {
+function mountForm() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -127,6 +132,29 @@ async function renderForm() {
       <CardForm />
     </QueryClientProvider>
   )
+}
+
+it.each([
+  ["series", "Expansion Sets", /SM-P/],
+  ["rarities", "rarities", /Double Rare/],
+] as const)(
+  "retries failed %s choices without clearing the draft",
+  async (path, label, option) => {
+    stubApi({ failOptions: "/catalog/" + path })
+    mountForm()
+    const input = screen.getByLabelText<HTMLInputElement>("Collector number")
+    fireEvent.change(input, { target: { value: "009" } })
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      "Could not load " + label
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+    await screen.findByRole("option", { name: option })
+    expect(input.value).toBe("009")
+  }
+)
+
+async function renderForm() {
+  mountForm()
   await screen.findByRole("option", { name: /SM-P/ })
   await screen.findByRole("option", { name: "Double Rare" })
 }
@@ -326,6 +354,36 @@ describe("CardForm details, a new card", () => {
     expect(value("Name")).toBe("Pikachu")
   })
 
+  it.each(["009", "025"])(
+    "keeps edits and a replacement photo for %s made while Save and next is pending",
+    async (number) => {
+      let finishReply!: (value: Response) => void
+      const reply = new Promise<Response>((resolve) => {
+        finishReply = resolve
+      })
+      let saved = false
+      const calls = stubApi({
+        create: () => reply,
+        lookup: (localId) =>
+          saved && localId === "009" ? stored() : missing(),
+      })
+      await renderForm()
+      await enter("009")
+      fill({ Name: "Pikachu" })
+      fireEvent.click(screen.getByRole("button", { name: "Save and next" }))
+      await vi.waitFor(() => expect(writes(calls)).toHaveLength(1))
+      fill({ "Collector number": number, Name: "Raichu" })
+      await chooseImage()
+      saved = true
+      finishReply(json(201, { data: { id: "c9" } }))
+      await screen.findByText(/Saved SM-P 009/)
+      if (number === "009") await screen.findByText(EXISTING_CARD)
+      expect(value("Collector number")).toBe(number)
+      expect(value("Name")).toBe("Raichu")
+      expect(screen.getByRole("img", { name: /Preview/ })).not.toBeNull()
+    }
+  )
+
   it("forgets the chosen image when it moves to the next number", async () => {
     stubApi()
     await renderForm()
@@ -480,6 +538,51 @@ describe("CardForm same-number prints", () => {
       ["POST", "/admin/cards/print-2/image-confirm"],
     ])
   })
+
+  it.each(["print", "photo"])(
+    "does not upload when the %s changes during decoding",
+    async (change) => {
+      const calls = stubApi({
+        lookup: (_, id) =>
+          json(200, {
+            data: {
+              id,
+              expansionSetId: "set-1",
+              localId: "M-P",
+              name: id + " name",
+              category: "Trainer",
+              tags: [],
+              rarityId: "r-2",
+              illustrator: "",
+              imageUrl: "",
+            },
+          }),
+      })
+      await renderForm()
+      fill({ "Card ID": "print-A" })
+      await screen.findByDisplayValue("print-A name")
+      await chooseImage()
+      let finishDecode!: (value: void) => void
+      const decode = new Promise<void>((resolve) => {
+        finishDecode = resolve
+      })
+      const decoder = vi.fn(async () => {
+        await decode
+        return { ...decoded, close: () => {} }
+      })
+      vi.stubGlobal("createImageBitmap", decoder)
+      upload()
+      await vi.waitFor(() => expect(decoder).toHaveBeenCalled())
+      if (change === "print") {
+        fill({ "Card ID": "print-B" })
+        await screen.findByDisplayValue("print-B name")
+      } else pickImage(new File(["new"], "new.png", { type: "image/png" }))
+      finishDecode()
+      await screen.findByText(/selection changed/i)
+      expect(writes(calls)).toEqual([])
+      expect(screen.getByRole("img", { name: /Preview/ })).not.toBeNull()
+    }
+  )
 
   it("never creates a Card when an explicit Card ID is missing", async () => {
     const calls = stubApi()

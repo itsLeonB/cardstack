@@ -670,6 +670,39 @@ it.each(["updated record", "failed read"])(
   }
 )
 
+it.each([
+  [
+    new Response("<private proxy>", { status: 502 }),
+    "Could not load your Events.",
+  ],
+  [
+    Response.json({ detail: "Event page unavailable" }, { status: 503 }),
+    "Event page unavailable",
+  ],
+] as const)(
+  "offers Retry with safe Event list feedback: %s",
+  async (failure, message) => {
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) =>
+      new URL(String(url)).pathname.endsWith("/events")
+        ? failure
+        : Response.json({ data: [], meta: { total: 0, limit: 24, page: 1 } })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <EventWorkspace selection={{}} onSelect={vi.fn()} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      message
+    )
+    screen.getByRole("button", { name: "Retry Events" })
+  }
+)
+
 it("waits for a successful refresh before opening a cached Round for editing", async () => {
   let recovered = false
   vi.stubGlobal(
@@ -828,6 +861,7 @@ it.each([
   { status: 404, invalidated: true },
   { status: 409, invalidated: true },
   { status: 503, invalidated: false },
+  { status: 502, invalidated: false },
 ])(
   "refreshes only the owner's Event queries after deletion returns $status",
   async ({ status, invalidated }) => {
@@ -858,7 +892,9 @@ it.each([
         init?.method === "DELETE"
           ? status === 204
             ? new Response(null, { status })
-            : Response.json({ detail: "Deletion unavailable" }, { status })
+            : status === 502
+              ? new Response("<private proxy>", { status })
+              : Response.json({ detail: "Deletion unavailable" }, { status })
           : Response.json({
               data: [event],
               meta: { page: 1, limit: 24, total: 1 },
@@ -877,7 +913,9 @@ it.each([
     if (status !== 204)
       expect(await screen.findByRole("alert")).toHaveProperty(
         "textContent",
-        "Deletion unavailable"
+        status === 502
+          ? "Could not delete this record."
+          : "Deletion unavailable"
       )
     await vi.waitFor(() => {
       for (const key of [...filteredKeys, detailKey])

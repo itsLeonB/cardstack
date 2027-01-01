@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react"
 import { Toaster as Sonner, toast, useSonner } from "sonner"
 import { useTheme } from "@/components/theme-provider"
-import "./sonner.css"
+import { cn } from "cn"
+
+// Sonner injects unlayered styles; only conflicting utilities need priority.
+const focus =
+  "focus-visible:outline-solid! focus-visible:outline-2! focus-visible:outline-foreground! focus-visible:outline-offset-2"
+const action = cn(
+  "col-start-2 -col-end-1 h-auto! min-h-11 max-w-full text-toast! wrap-anywhere whitespace-normal",
+  focus
+)
 
 // Sonner pauses on hover and its hotkey, but not when Tab moves to Close.
 function RoutineTimer({
@@ -55,10 +63,9 @@ export function Toaster() {
   }, [])
 
   useEffect(() => {
-    if (!toasts.length) {
-      setFocused(false)
-      setHovered(false)
-    }
+    // Removing the focused close button need not dispatch blur.
+    if (!region.current?.contains(document.activeElement)) setFocused(false)
+    if (!toasts.length) setHovered(false)
   }, [toasts])
 
   return (
@@ -71,11 +78,27 @@ export function Toaster() {
       <Sonner
         ref={region}
         theme={theme}
-        className="toaster"
+        className="inset-x-0! toast-viewport! z-45! mx-auto! max-w-md transform-none! sonner-theme!"
         position="bottom-center"
         duration={Infinity}
         closeButton
-        toastOptions={{ closeButtonAriaLabel: "Dismiss notification" }}
+        toastOptions={{
+          closeButtonAriaLabel: "Dismiss notification",
+          classNames: {
+            toast: cn(
+              "group/toast grid! w-full! grid-cols-toast items-start! gap-2! p-3! text-toast! wrap-anywhere",
+              "max-h-toast touch-pan-y! overflow-y-auto"
+            ),
+            content: "col-start-2 row-start-1",
+            icon: "col-start-1 row-start-1 mx-0! my-toast-icon group-data-[type=error]/toast:text-destructive",
+            closeButton: cn(
+              "static! col-start-3 row-start-1 size-11! transform-none! *:size-4.5",
+              focus
+            ),
+            actionButton: action,
+            cancelButton: action,
+          },
+        }}
       />
       {toasts.map(({ id, type, action, cancel }) =>
         (type === "success" || type === "info") && !action && !cancel ? (

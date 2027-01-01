@@ -14,9 +14,11 @@ import {
 } from "@/components/ui/alert-dialog"
 import {
   SELECT_CLASS,
+  revalidateBlurredField,
   flattenSets,
   useCardLookup,
 } from "@/components/admin/form-shared"
+import { OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -160,9 +162,7 @@ export function DeleteCardForm() {
           name="cardId"
           validators={{ onDynamic: fields.cardId }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (
@@ -197,9 +197,7 @@ export function DeleteCardForm() {
           name="setId"
           validators={{ onDynamic: fields.setId }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (
@@ -228,6 +226,7 @@ export function DeleteCardForm() {
                   </option>
                 ))}
               </select>
+              <OptionReadError query={seriesQuery} label="Expansion Sets" />
               <FieldError
                 id="delete-card-set-error"
                 errors={field.state.meta.errors}
@@ -239,9 +238,7 @@ export function DeleteCardForm() {
           name="localId"
           validators={{ onDynamic: fields.localId }}
           listeners={{
-            onChange: ({ fieldApi }) => {
-              if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
-            },
+            onChange: revalidateBlurredField,
           }}
         >
           {(field) => (

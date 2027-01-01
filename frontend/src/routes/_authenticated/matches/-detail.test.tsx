@@ -105,7 +105,9 @@ it("keeps cached Matches read-only until the initial offline read completes", as
   )
   expect(screen.queryByLabelText("Notes (optional)")).toBeNull()
   act(() => onlineManager.setOnline(true))
-  await screen.findByRole("alert")
+  const alert = await screen.findByRole("alert")
+  expect(alert.textContent).toBe("Temporary failure")
+  expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
   expect(screen.queryByLabelText("Notes (optional)")).toBeNull()
   fail = false
   await userEvent

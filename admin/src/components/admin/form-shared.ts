@@ -1,3 +1,4 @@
+import type { AnyFieldApi } from "@tanstack/react-form"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminCardQueryKey,
@@ -8,6 +9,14 @@ import type {
   ExpansionSetSummary,
   SeriesBrowseResult,
 } from "@/generated/models"
+
+export function revalidateBlurredField({
+  fieldApi,
+}: {
+  fieldApi: AnyFieldApi
+}) {
+  if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
+}
 
 // Same look as `Input`; a native select keeps the keyboard and screen-reader
 // behaviour for free.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { MatchForm } from "@/components/matches/match-form"
+import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { errorDetail } from "@/lib/collections"
@@ -28,7 +29,7 @@ function MatchPage() {
   if (query.isError || error || query.data?.status !== 200)
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert">{error ?? "Could not load this Match."}</p>
+        <FieldError>{error ?? "Could not load this Match."}</FieldError>
         <Button variant="outline" onClick={() => void query.refetch()}>
           Retry Match
         </Button>

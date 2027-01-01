@@ -31,6 +31,8 @@ import type {
   CardReviewBatchResult,
 } from "@/generated/models"
 
+class ReviewFailure extends Error {}
+
 function sourceName(source: string) {
   if (source === "pokemon-asia") return "Asia"
   if (source === "tcgcollector") return "Collector"
@@ -189,7 +191,7 @@ function BulkReviewActions({
         decision,
       })
       if (response.status !== 200)
-        throw new Error(
+        throw new ReviewFailure(
           response.data.detail || "Could not preview the reviews."
         )
       return { ...response.data.data, decision }
@@ -204,7 +206,7 @@ function BulkReviewActions({
         version: batch.version,
       })
       if (response.status !== 200)
-        throw new Error(
+        throw new ReviewFailure(
           response.data.detail ||
             "Could not save the reviews. Close and preview again."
         )
@@ -319,7 +321,15 @@ function BulkReviewActions({
               </li>
             ))}
           </ol>
-          {error ? <FieldError id={errorId}>{error.message}</FieldError> : null}
+          {error ? (
+            <FieldError id={errorId}>
+              {error instanceof ReviewFailure
+                ? error.message
+                : preview.error
+                  ? "Could not preview the reviews."
+                  : "Could not save the reviews. Close and preview again."}
+            </FieldError>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel
               ref={cancelRef}
@@ -396,7 +406,7 @@ export function CardMatchReviews({
         cardId,
       })
       if (response.status !== 200)
-        throw new Error(
+        throw new ReviewFailure(
           response.data.detail ||
             "Could not save the review. Refresh reviews and try again."
         )
@@ -806,7 +816,9 @@ export function CardMatchReviews({
                     {resolution.isError &&
                     resolution.variables.record.id === record.id ? (
                       <FieldError id={`${errorId}-${record.id}`}>
-                        {resolution.error.message}
+                        {resolution.error instanceof ReviewFailure
+                          ? resolution.error.message
+                          : "Could not save the review. Refresh reviews and try again."}
                       </FieldError>
                     ) : null}
                   </li>
@@ -878,7 +890,9 @@ export function CardMatchReviews({
                     {resolution.isError &&
                     resolution.variables.record.id === record.id ? (
                       <FieldError id={`${errorId}-${record.id}`}>
-                        {resolution.error.message}
+                        {resolution.error instanceof ReviewFailure
+                          ? resolution.error.message
+                          : "Could not save the review. Refresh reviews and try again."}
                       </FieldError>
                     ) : null}
                   </li>

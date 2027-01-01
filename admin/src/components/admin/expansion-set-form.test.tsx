@@ -53,7 +53,7 @@ interface Write {
  * Stubs the API: GET /catalog/series, POST /admin/expansion-sets and PUT
  * /admin/expansion-sets/{id}. `writes` records the two writes.
  */
-function renderForm(writeResponse?: () => Response) {
+function renderForm(writeResponse?: () => Response, failSeries = false) {
   const writes: Write[] = []
   vi.stubGlobal(
     "fetch",
@@ -81,6 +81,10 @@ function renderForm(writeResponse?: () => Response) {
             reasons: [],
           },
         })
+      if (failSeries) {
+        failSeries = false
+        throw new TypeError("internal")
+      }
       return json({ data: SERIES })
     })
   )
@@ -126,6 +130,15 @@ async function chooseSeries(name: string) {
     },
   })
 }
+
+it("retries a failed Series read", async () => {
+  renderForm(undefined, true)
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Could not load Series/
+  )
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+  await screen.findByRole("option", { name: "Matahari & Bulan" })
+})
 
 function save() {
   fireEvent.click(screen.getByRole("button", { name: "Save set" }))
