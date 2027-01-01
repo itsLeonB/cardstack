@@ -146,4 +146,13 @@ export default defineConfig({
       },
     },
   },
+  cardstackZod: {
+    input,
+    output: {
+      mode: "tags-split",
+      target: "src/generated/endpoints",
+      client: "zod",
+      fileExtension: ".zod.ts",
+    },
+  },
 })

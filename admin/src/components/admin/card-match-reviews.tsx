@@ -1,7 +1,12 @@
-import { useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import type { RefObject } from "react"
 import { SELECT_CLASS } from "@/components/admin/form-shared"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { useListCatalogSeries } from "@/generated/endpoints/catalog/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -25,6 +30,8 @@ import type {
   CardDuplicateCandidate,
   CardReviewBatchResult,
 } from "@/generated/models"
+
+class ReviewFailure extends Error {}
 
 function sourceName(source: string) {
   if (source === "pokemon-asia") return "Asia"
@@ -166,6 +173,15 @@ function BulkReviewActions({
 }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
+  const descriptionId = useId()
+  const errorId = useId()
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
   const cancelRef = useRef<HTMLButtonElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const preview = useMutation({
@@ -175,7 +191,7 @@ function BulkReviewActions({
         decision,
       })
       if (response.status !== 200)
-        throw new Error(
+        throw new ReviewFailure(
           response.data.detail || "Could not preview the reviews."
         )
       return { ...response.data.data, decision }
@@ -190,15 +206,17 @@ function BulkReviewActions({
         version: batch.version,
       })
       if (response.status !== 200)
-        throw new Error(
+        throw new ReviewFailure(
           response.data.detail ||
             "Could not save the reviews. Close and preview again."
         )
       return response.data.data
     },
     onSuccess: (result) => {
-      onSaved(result)
-      setOpen(false)
+      if (active.current) {
+        onSaved(result)
+        setOpen(false)
+      }
       return queryClient.invalidateQueries({
         queryKey: ["card-source-records"],
       })
@@ -206,6 +224,7 @@ function BulkReviewActions({
   })
   const busy = disabled || preview.isPending || resolution.isPending
   const batch = preview.data
+  const error = preview.error ?? resolution.error
   return (
     <div className="flex flex-col gap-3">
       <p>
@@ -247,6 +266,9 @@ function BulkReviewActions({
         }}
       >
         <AlertDialogContent
+          aria-describedby={
+            error ? `${descriptionId} ${errorId}` : descriptionId
+          }
           initialFocus={cancelRef}
           finalFocus={finalFocus ?? triggerRef}
         >
@@ -256,7 +278,7 @@ function BulkReviewActions({
                 ? "Confirm all as same Card?"
                 : "Create different cards for all?"}
             </AlertDialogTitle>
-            <AlertDialogDescription>
+            <AlertDialogDescription id={descriptionId}>
               {setLabel}:{" "}
               {batch
                 ? batch.count > 0
@@ -270,7 +292,6 @@ function BulkReviewActions({
           {preview.isPending ? (
             <p role="status">Preparing all reviews...</p>
           ) : null}
-          {preview.isError ? <p role="alert">{preview.error.message}</p> : null}
           {batch?.decision === "same" ? (
             <p>
               The first valid target can be wrong. Check each chosen Card below.
@@ -300,8 +321,14 @@ function BulkReviewActions({
               </li>
             ))}
           </ol>
-          {resolution.isError ? (
-            <p role="alert">{resolution.error.message}</p>
+          {error ? (
+            <FieldError id={errorId}>
+              {error instanceof ReviewFailure
+                ? error.message
+                : preview.error
+                  ? "Could not preview the reviews."
+                  : "Could not save the reviews. Close and preview again."}
+            </FieldError>
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel
@@ -314,11 +341,10 @@ function BulkReviewActions({
             <Button
               type="button"
               disabled={
+                busy ||
                 !batch ||
                 batch.count === 0 ||
-                preview.isPending ||
                 preview.isError ||
-                resolution.isPending ||
                 resolution.isError
               }
               onClick={() => resolution.mutate()}
@@ -343,6 +369,7 @@ export function CardMatchReviews({
   setId?: string
   setLabel?: string
 }) {
+  const errorId = useId()
   const [expansionSet, setExpansionSet] = useState("")
   const setPickerRef = useRef<HTMLSelectElement>(null)
   const [reason, setReason] = useState("")
@@ -379,7 +406,7 @@ export function CardMatchReviews({
         cardId,
       })
       if (response.status !== 200)
-        throw new Error(
+        throw new ReviewFailure(
           response.data.detail ||
             "Could not save the review. Refresh reviews and try again."
         )
@@ -524,12 +551,12 @@ export function CardMatchReviews({
       {!setId &&
       (setsQuery.isError ||
         (setsQuery.data && setsQuery.data.status !== 200)) ? (
-        <div role="alert">
+        <FieldError>
           Could not load Expansion Set names.{" "}
           <Button variant="outline" onClick={() => void setsQuery.refetch()}>
             Retry Expansion Sets
           </Button>
-        </div>
+        </FieldError>
       ) : null}
       {view === "pending" && (setId || expansionSet) ? (
         <BulkReviewActions
@@ -582,7 +609,7 @@ export function CardMatchReviews({
       {query.isPending ? (
         <p role="status">Loading Card Match Reviews...</p>
       ) : query.isError ? (
-        <p role="alert">Could not load Card Match Reviews.</p>
+        <FieldError>Could not load Card Match Reviews.</FieldError>
       ) : (
         <>
           <p role="status">
@@ -597,6 +624,12 @@ export function CardMatchReviews({
                 {pending.map((record) => (
                   <li
                     key={record.id}
+                    aria-describedby={
+                      resolution.isError &&
+                      resolution.variables.record.id === record.id
+                        ? `${errorId}-${record.id}`
+                        : undefined
+                    }
                     className="flex flex-col gap-4 rounded-lg border p-4"
                   >
                     <p className="font-medium">Awaiting Admin review</p>
@@ -782,7 +815,11 @@ export function CardMatchReviews({
                     )}
                     {resolution.isError &&
                     resolution.variables.record.id === record.id ? (
-                      <p role="alert">{resolution.error.message}</p>
+                      <FieldError id={`${errorId}-${record.id}`}>
+                        {resolution.error instanceof ReviewFailure
+                          ? resolution.error.message
+                          : "Could not save the review. Refresh reviews and try again."}
+                      </FieldError>
                     ) : null}
                   </li>
                 ))}
@@ -818,6 +855,12 @@ export function CardMatchReviews({
                 {decisions.map((record) => (
                   <li
                     key={record.id}
+                    aria-describedby={
+                      resolution.isError &&
+                      resolution.variables.record.id === record.id
+                        ? `${errorId}-${record.id}`
+                        : undefined
+                    }
                     className="flex flex-col gap-4 rounded-lg border p-4"
                   >
                     <p>
@@ -846,7 +889,11 @@ export function CardMatchReviews({
                     </Button>
                     {resolution.isError &&
                     resolution.variables.record.id === record.id ? (
-                      <p role="alert">{resolution.error.message}</p>
+                      <FieldError id={`${errorId}-${record.id}`}>
+                        {resolution.error instanceof ReviewFailure
+                          ? resolution.error.message
+                          : "Could not save the review. Refresh reviews and try again."}
+                      </FieldError>
                     ) : null}
                   </li>
                 ))}

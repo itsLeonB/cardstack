@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { z } from "zod"
+import {
+  CreateAdminCardBody,
+  UpdateAdminCardBody,
+} from "@/generated/endpoints/admin/admin.zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CardImageReadiness } from "@/components/admin/card-image-readiness"
 import {
   SELECT_CLASS,
+  revalidateBlurredField,
   flattenSets,
   useCardLookup,
 } from "@/components/admin/form-shared"
 import type { CardLookup } from "@/components/admin/form-shared"
+import { CardLookupError, OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -92,7 +100,7 @@ function lookupNote(
     case "missing":
       return "New card."
     case "failed":
-      return "Could not check whether this card exists."
+      return ""
     case "idle":
       return "Choose a set and enter a number to load the card, if there is one."
   }
@@ -103,6 +111,11 @@ interface Saved {
   localId: string
   // The Card has no confirmed image, so the catalog does not show it yet.
   hidden: boolean
+}
+
+interface UploadTarget {
+  cardId: string | undefined
+  file: File | null
 }
 
 /**
@@ -125,17 +138,67 @@ export function CardForm() {
   const rarityOptions =
     rarities.data?.status === 200 ? (rarities.data.data.data ?? []) : []
 
-  const [setId, setSetId] = useState("")
-  const [cardId, setCardId] = useState("")
-  const [localId, setLocalId] = useState("")
-  const [name, setName] = useState("")
-  const [kind, setKind] = useState<Kind>("Pokémon")
-  const [rarityId, setRarityId] = useState("")
-  const [illustrator, setIllustrator] = useState("")
-  const [file, setFile] = useState<File | null>(null)
+  const formElement = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: {
+      setId: "",
+      cardId: "",
+      localId: "",
+      name: "",
+      // SAFETY: Widen a valid initial choice to the other supported Card types.
+      kind: "Pokémon" as Kind,
+      rarityId: "",
+      illustrator: "",
+    },
+    onSubmitMeta: { advance: false },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    onSubmitInvalid: () =>
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus(),
+    onSubmit: async ({ meta }) => submit(meta.advance),
+  })
+  const { setId, cardId, localId, name, kind, rarityId, illustrator } =
+    useStore(form.store, (state) => state.values)
+  const pending = useStore(form.store, (state) => state.isSubmitting)
+  const imageElement = useRef<HTMLFormElement>(null)
+  const uploadTarget: UploadTarget = {
+    cardId: undefined,
+    file: null,
+  }
+  const imageForm = useForm({
+    // SAFETY: The empty file field also accepts a File from the browser picker.
+    defaultValues: { file: null as File | null },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    onSubmitInvalid: () =>
+      imageElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus(),
+    onSubmitMeta: uploadTarget,
+    onSubmit: async ({ meta, value }) => {
+      if (meta.cardId !== existing?.id || meta.file !== value.file) {
+        setImageError(
+          "The selection changed. Check the Card and image before uploading again."
+        )
+        return
+      }
+      await handleUpload()
+    },
+  })
+  const file = useStore(imageForm.store, (state) => state.values.file)
+  const imagePending = useStore(imageForm.store, (state) => state.isSubmitting)
+  const imageValid = useStore(
+    imageForm.store,
+    (state) => state.isValid && !state.isValidating
+  )
   const [preview, setPreview] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const picked = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<Saved | null>(null)
   const [imageError, setImageError] = useState<string | null>(null)
@@ -150,20 +213,46 @@ export function CardForm() {
   // Loads the Card the lookup found into every field of the form, and empties
   // the fields again once the entry no longer names a Card, so one Card's
   // values are never saved under another's number.
+  const written = useRef<{
+    id: string
+    draft: typeof form.state.values
+  } | null>(null)
   const loadedId = useRef<string | null>(null)
   useEffect(() => {
+    const draft = written.current?.draft
+    if (
+      draft &&
+      (draft.cardId.trim() !== selectedId ||
+        draft.setId !== setId ||
+        draft.localId.trim() !== number)
+    )
+      written.current = null
+    // A failed refresh is not a change of print. Keep its draft through Retry.
+    if (
+      written.current &&
+      (lookup.state === "failed" || lookup.state === "checking")
+    )
+      return
     if (selectedId && existing) {
-      setSetId(existing.expansionSetId)
-      setLocalId(existing.localId)
+      form.setFieldValue("setId", existing.expansionSetId)
+      form.setFieldValue("localId", existing.localId)
     }
     const id = existing?.id ?? null
+    const savedDraft = written.current
+    written.current = null
     if (id === loadedId.current) return
     loadedId.current = id
-    setName(existing?.name ?? "")
-    setKind(existing ? kindOf(existing) : "Pokémon")
-    setRarityId(existing?.rarityId ?? "")
-    setIllustrator(existing?.illustrator ?? "")
-  }, [existing, selectedId])
+    if (existing && savedDraft?.id === existing.id) {
+      // The create response can supply a default rarity. Keep edits made during either request.
+      if (!savedDraft.draft.rarityId && !form.state.values.rarityId)
+        form.setFieldValue("rarityId", existing.rarityId)
+      return
+    }
+    form.setFieldValue("name", existing?.name ?? "")
+    form.setFieldValue("kind", existing ? kindOf(existing) : "Pokémon")
+    form.setFieldValue("rarityId", existing?.rarityId ?? "")
+    form.setFieldValue("illustrator", existing?.illustrator ?? "")
+  }, [existing, selectedId, setId, number, lookup.state, form])
 
   const save = useMutation({
     mutationFn: async (write: CardWrite) => {
@@ -186,99 +275,98 @@ export function CardForm() {
     },
   })
 
-  const upload = useMutation({
-    mutationFn: async (image: File) => {
-      if (!existing) {
-        throw new CardUploadError(
-          `There is no card ${setCode} ${number} yet. Save its details first.`
-        )
-      }
-      await uploadCardImage(existing.id, image)
-    },
-  })
-
-  /** Why the entry cannot be written or uploaded to yet, if it cannot. */
-  function lookupProblem(): string | null {
-    if (lookup.state === "checking") {
-      return "Still checking whether this card exists. Try again in a moment."
-    }
-    if (lookup.state === "failed") {
-      return "Could not check whether this card exists. Try again."
-    }
-    if (selectedId && lookup.state === "missing") {
-      return "No Card matches this ID."
-    }
-    return null
-  }
+  const lookupBlocked = lookup.state === "checking" || lookup.state === "failed"
+  const missingPrint = selectedId && lookup.state === "missing"
 
   useEffect(() => {
-    if (!file) return
+    if (!file || !imageValid) return
     const url = URL.createObjectURL(file)
     setPreview(url)
     return () => {
       URL.revokeObjectURL(url)
       setPreview(null)
     }
-  }, [file])
+  }, [file, imageValid])
 
-  // Checks the file before it can be saved, so a mistake shows at once and
-  // nothing is sent for it. Only the latest pick counts.
-  async function handlePick(chosen: File | undefined) {
-    const pick = ++picked.current
-    setFile(null)
-    setImageError(null)
-    setUploaded(null)
-    if (!chosen) return
+  async function validateImage({ value }: { value: File | null }) {
+    if (!value) return { message: "Choose an image file to upload." }
     try {
-      await validateCardImage(chosen)
+      await validateCardImage(value)
     } catch (err) {
-      if (pick !== picked.current) return
-      setImageError(
-        err instanceof CardUploadError
-          ? err.message
-          : "Could not read the image."
-      )
-      return
+      return {
+        message:
+          err instanceof CardUploadError
+            ? err.message
+            : "Could not read the image.",
+      }
     }
-    if (pick === picked.current) setFile(chosen)
+    return undefined
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    submit(false)
+    setError(null)
+    setSaved(null)
+    await form.validateAllFields("submit")
+    await form.handleSubmit()
+  }
+
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: requestFields } = existing
+    ? UpdateAdminCardBody
+    : CreateAdminCardBody
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: createFields } = CreateAdminCardBody
+  const fields = {
+    setId: selectedId
+      ? z.string()
+      : createFields.expansionSetId.min(1, "Choose an expansion set."),
+    localId: z
+      .string()
+      .trim()
+      .pipe(
+        selectedId
+          ? z.string()
+          : z
+              .string()
+              .min(1, "Collector number is required.")
+              .pipe(createFields.localId)
+      ),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Name is required.")
+      .pipe(requestFields.name),
+    kind: z.enum(KINDS),
+    rarityId: existing
+      ? createFields.rarityId.unwrap().min(1, "Choose a rarity.")
+      : createFields.rarityId.unwrap(),
+    illustrator: z.string().trim().pipe(requestFields.illustrator.unwrap()),
   }
 
   /** Saves the card; with `advance`, keeps the set and readies the next number. */
-  function submit(advance: boolean) {
+  async function submit(advance: boolean) {
+    if (advance && imageForm.state.isSubmitting) return
     setError(null)
     setSaved(null)
 
-    if (!setId || !number || !name.trim()) {
-      setError("Choose an expansion set and enter a collector number and name.")
-      return
-    }
-
-    const problem = lookupProblem()
-    if (problem) {
-      setError(problem)
+    if (lookupBlocked) return
+    if (missingPrint) {
+      setError("No Card matches this ID.")
       return
     }
 
     let write: CardWrite
     if (existing) {
-      // A PUT replaces the Card, so it carries a rarity and every other field.
-      if (!rarityId) {
-        setError("Choose a rarity.")
-        return
-      }
+      // A PUT replaces every editable detail.
       write = {
         id: existing.id,
-        update: {
+        update: UpdateAdminCardBody.parse({
           name: name.trim(),
           ...fieldsOf(kind),
           rarityId,
           illustrator: illustrator.trim(),
-        },
+        }),
       }
     } else {
       const create: CreateCardInputBody = {
@@ -289,35 +377,52 @@ export function CardForm() {
       }
       if (rarityId) create.rarityId = rarityId
       if (illustrator.trim()) create.illustrator = illustrator.trim()
-      write = { create }
+      write = { create: CreateAdminCardBody.parse(create) }
     }
 
-    save.mutate(write, {
-      onSuccess: (card) => {
-        setSaved({ setCode, localId: number, hidden: !card.imageUrl })
-        lookup.refresh()
-        if (!advance) return
-        setCardId("")
-        setLocalId(nextCollectorNumber(number))
-        setName("")
-        // The chosen photo belongs to the number just saved.
-        picked.current++
-        setFile(null)
-        setImageError(null)
-        setUploaded(null)
-        if (fileInput.current) fileInput.current.value = ""
-      },
-      onError: (err) =>
-        setError(
-          err instanceof CardUploadError
-            ? err.message
-            : "Could not save the card."
-        ),
-    })
+    try {
+      const details = form.state.values
+      const photo = imageForm.state.values.file
+      const card = await save.mutateAsync(write)
+      setSaved({ setCode, localId: number, hidden: !card.imageUrl })
+      const current = form.state.values
+      if (
+        current.cardId === cardId &&
+        current.setId === setId &&
+        current.localId.trim() === number
+      )
+        written.current = { id: card.id, draft: details }
+      lookup.refresh()
+      if (
+        !advance ||
+        details !== current ||
+        photo !== imageForm.state.values.file
+      )
+        return
+      form.reset(
+        {
+          ...form.state.values,
+          cardId: "",
+          localId: nextCollectorNumber(number),
+          name: "",
+        },
+        { keepDefaultValues: true }
+      )
+      // The chosen photo belongs to the number just saved.
+      imageForm.reset()
+      setImageError(null)
+      setUploaded(null)
+      if (fileInput.current) fileInput.current.value = ""
+    } catch (err) {
+      setError(
+        err instanceof CardUploadError
+          ? err.message
+          : "Could not save the card."
+      )
+    }
   }
 
-  function handleUpload(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function handleUpload() {
     setImageError(null)
     setUploaded(null)
 
@@ -325,139 +430,296 @@ export function CardForm() {
       setImageError("Choose an expansion set and enter a collector number.")
       return
     }
-    if (!file) {
-      setImageError("Choose an image file to upload.")
-      return
-    }
-    const problem = lookupProblem()
-    if (problem) {
-      setImageError(problem)
+    if (!file || lookupBlocked || form.state.isSubmitting) return
+    if (missingPrint) {
+      setImageError("No Card matches this ID.")
       return
     }
 
-    upload.mutate(file, {
-      onSuccess: () => {
-        void queryClient.invalidateQueries({
-          queryKey: ["card-source-records", setId],
-        })
-        setUploaded(`${setCode} ${number}`)
-        picked.current++
-        setFile(null)
-        if (fileInput.current) fileInput.current.value = ""
-      },
-      onError: (err) =>
+    try {
+      if (!existing) {
         setImageError(
-          err instanceof CardUploadError
-            ? err.message
-            : "Could not upload the image."
-        ),
-    })
+          `There is no card ${setCode} ${number} yet. Save its details first.`
+        )
+        return
+      }
+      await uploadCardImage(existing.id, file)
+      void queryClient.invalidateQueries({
+        queryKey: ["card-source-records", setId],
+      })
+      setUploaded(`${setCode} ${number}`)
+      imageForm.reset()
+      if (fileInput.current) fileInput.current.value = ""
+    } catch (err) {
+      setImageError(
+        err instanceof CardUploadError
+          ? err.message
+          : "Could not upload the image."
+      )
+    }
   }
 
   return (
     <div className="flex flex-col gap-8">
-      <form onSubmit={handleSubmit} noValidate aria-label="Card">
+      <form
+        ref={formElement}
+        onSubmit={handleSubmit}
+        noValidate
+        aria-label="Card"
+      >
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="card-id">Card ID</FieldLabel>
-            <Input
-              id="card-id"
-              value={cardId}
-              onChange={(e) => setCardId(e.target.value)}
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-describedby="card-id-help"
-            />
-            <FieldDescription id="card-id-help">
-              Optional. Use the Card ID to choose a specific print when numbers
-              are shared. Clear it to use set and number.
-            </FieldDescription>
-          </Field>
-          <Field data-disabled={selectedId !== ""}>
-            <FieldLabel htmlFor="card-set">Expansion set</FieldLabel>
-            <select
-              id="card-set"
-              disabled={selectedId !== ""}
-              className={SELECT_CLASS}
-              value={setId}
-              onChange={(e) => setSetId(e.target.value)}
-            >
-              <option value="">Choose a set</option>
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.code} — {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field data-disabled={selectedId !== ""}>
-            <FieldLabel htmlFor="card-number">Collector number</FieldLabel>
-            <Input
-              id="card-number"
-              disabled={selectedId !== ""}
-              value={localId}
-              onChange={(e) => setLocalId(e.target.value)}
-            />
-            <FieldDescription>
-              {selectedId && lookup.state === "missing"
-                ? "No Card matches this ID."
-                : lookupNote(lookup.state, setCode, number)}{" "}
-              A card with no image is hidden from browse, search and Collections
-              until one is uploaded.
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="card-name">Name</FieldLabel>
-            <Input
-              id="card-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="card-kind">Type</FieldLabel>
-            <select
-              id="card-kind"
-              className={SELECT_CLASS}
-              value={kind}
-              onChange={(e) =>
-                setKind(KINDS.find((k) => k === e.target.value) ?? "Pokémon")
-              }
-            >
-              {KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {k === "Trainer" ? "Trainer (no tag)" : k}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="card-rarity">Rarity</FieldLabel>
-            <select
-              id="card-rarity"
-              className={SELECT_CLASS}
-              value={rarityId}
-              onChange={(e) => setRarityId(e.target.value)}
-            >
-              {/* "Tanpa Tanda" is the default of a new card only; saving an
+          <form.Field name="cardId">
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="card-id">Card ID</FieldLabel>
+                <Input
+                  className="dark:aria-invalid:border-destructive"
+                  id="card-id"
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-describedby={`card-id-help${field.state.meta.isValid ? "" : " card-id-error"}`}
+                />
+                <FieldDescription id="card-id-help">
+                  Optional. Use the Card ID to choose a specific print when
+                  numbers are shared. Clear it to use set and number.
+                </FieldDescription>
+                <FieldError
+                  id="card-id-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="setId"
+            validators={{ onDynamic: fields.setId }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field
+                data-disabled={selectedId !== ""}
+                data-invalid={!field.state.meta.isValid}
+              >
+                <FieldLabel htmlFor="card-set">Expansion set</FieldLabel>
+                <select
+                  id="card-set"
+                  name={field.name}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "card-set-error"
+                  }
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  disabled={selectedId !== ""}
+                  className={`${SELECT_CLASS} aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20`}
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                >
+                  <option value="">Choose a set</option>
+                  {sets.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} — {s.name}
+                    </option>
+                  ))}
+                </select>
+                <OptionReadError query={series} label="Expansion Sets" />
+                <FieldError
+                  id="card-set-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="localId"
+            validators={{ onDynamic: fields.localId }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field
+                data-disabled={selectedId !== ""}
+                data-invalid={!field.state.meta.isValid}
+              >
+                <FieldLabel htmlFor="card-number">Collector number</FieldLabel>
+                <Input
+                  className="dark:aria-invalid:border-destructive"
+                  id="card-number"
+                  name={field.name}
+                  aria-describedby={
+                    field.state.meta.isValid
+                      ? "card-number-help"
+                      : "card-number-error card-number-help"
+                  }
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  disabled={selectedId !== ""}
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+                <FieldDescription id="card-number-help">
+                  {missingPrint
+                    ? "No Card matches this ID."
+                    : lookupNote(lookup.state, setCode, number)}{" "}
+                  A card with no image is hidden from browse, search and
+                  Collections until one is uploaded.
+                </FieldDescription>
+                <FieldError
+                  id="card-number-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="name"
+            validators={{ onDynamic: fields.name }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="card-name">Name</FieldLabel>
+                <Input
+                  className="dark:aria-invalid:border-destructive"
+                  id="card-name"
+                  name={field.name}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "card-name-error"
+                  }
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+                <FieldError
+                  id="card-name-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="kind"
+            validators={{ onDynamic: fields.kind }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="card-kind">Type</FieldLabel>
+                <select
+                  id="card-kind"
+                  name={field.name}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "card-kind-error"
+                  }
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  className={`${SELECT_CLASS} aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20`}
+                  value={field.state.value}
+                  onChange={(e) =>
+                    field.handleChange(
+                      KINDS.find((k) => k === e.target.value) ?? "Pokémon"
+                    )
+                  }
+                >
+                  {KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {k === "Trainer" ? "Trainer (no tag)" : k}
+                    </option>
+                  ))}
+                </select>
+                <FieldError
+                  id="card-kind-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="rarityId"
+            validators={{ onDynamic: fields.rarityId }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="card-rarity">Rarity</FieldLabel>
+                <select
+                  id="card-rarity"
+                  name={field.name}
+                  aria-describedby={
+                    field.state.meta.isValid ? undefined : "card-rarity-error"
+                  }
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  className={`${SELECT_CLASS} aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20`}
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                >
+                  {/* "Tanpa Tanda" is the default of a new card only; saving an
                   existing one replaces its rarity, so one must be chosen. */}
-              {!existing && <option value="">Default (Tanpa Tanda)</option>}
-              {rarityOptions.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="card-illustrator">Illustrator</FieldLabel>
-            <Input
-              id="card-illustrator"
-              value={illustrator}
-              onChange={(e) => setIllustrator(e.target.value)}
-            />
-          </Field>
+                  {!existing && <option value="">Default (Tanpa Tanda)</option>}
+                  {rarityOptions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                <OptionReadError query={rarities} label="rarities" />
+                <FieldError
+                  id="card-rarity-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field
+            name="illustrator"
+            validators={{ onDynamic: fields.illustrator }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="card-illustrator">Illustrator</FieldLabel>
+                <Input
+                  className="dark:aria-invalid:border-destructive"
+                  id="card-illustrator"
+                  name={field.name}
+                  aria-describedby={
+                    field.state.meta.isValid
+                      ? undefined
+                      : "card-illustrator-error"
+                  }
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+                <FieldError
+                  id="card-illustrator-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
+            )}
+          </form.Field>
+          {lookup.state === "failed" && (
+            <CardLookupError retry={lookup.refresh} />
+          )}
           {error && <FieldError>{error}</FieldError>}
           {saved && (
             <p role="status">
@@ -467,14 +729,19 @@ export function CardForm() {
             </p>
           )}
           <Field>
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving..." : "Save"}
+            <Button type="submit" disabled={pending || lookupBlocked}>
+              {pending ? "Saving..." : "Save"}
             </Button>
             <Button
               type="button"
               variant="outline"
-              disabled={save.isPending}
-              onClick={() => submit(true)}
+              disabled={pending || imagePending || lookupBlocked}
+              onClick={async () => {
+                setError(null)
+                setSaved(null)
+                await form.validateAllFields("submit")
+                await form.handleSubmit({ advance: true })
+              }}
             >
               Save and next
             </Button>
@@ -484,31 +751,69 @@ export function CardForm() {
 
       {existing && <CardImageReadiness setId={setId} cardId={existing.id} />}
 
-      <form onSubmit={handleUpload} noValidate aria-label="Card image">
+      <form
+        ref={imageElement}
+        onSubmit={async (event) => {
+          event.preventDefault()
+          setImageError(null)
+          setUploaded(null)
+          await imageForm.validateAllFields("submit")
+          await imageForm.handleSubmit({ cardId: existing?.id, file })
+        }}
+        noValidate
+        aria-label="Card image"
+      >
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="card-image">Image</FieldLabel>
-            <Input
-              id="card-image"
-              ref={fileInput}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => void handlePick(e.target.files?.[0])}
-            />
-            <FieldDescription>
-              JPEG, PNG or WebP, a portrait photo of the card, up to 10 MB. It
-              is uploaded for the selected Card above, which must be saved
-              first. A card is hidden from browse, search and Collections until
-              its image is uploaded.
-            </FieldDescription>
-            {preview && (
-              <img
-                src={preview}
-                alt="Preview of the chosen image"
-                className="max-h-64 w-fit rounded-xl"
-              />
+          <imageForm.Field
+            name="file"
+            validators={{
+              onChangeAsync: validateImage,
+              onDynamicAsync: validateImage,
+            }}
+            listeners={{
+              onChange: revalidateBlurredField,
+            }}
+          >
+            {(field) => (
+              <Field data-invalid={!field.state.meta.isValid}>
+                <FieldLabel htmlFor="card-image">Image</FieldLabel>
+                <Input
+                  id="card-image"
+                  name={field.name}
+                  className="dark:aria-invalid:border-destructive"
+                  disabled={imagePending}
+                  onBlur={field.handleBlur}
+                  aria-invalid={!field.state.meta.isValid}
+                  aria-describedby={`card-image-help${field.state.meta.isValid ? "" : " card-image-error"}`}
+                  ref={fileInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    setImageError(null)
+                    setUploaded(null)
+                    field.handleChange(event.target.files?.[0] ?? null)
+                  }}
+                />
+                <FieldDescription id="card-image-help">
+                  JPEG, PNG or WebP, a portrait photo of the card, up to 10 MB.
+                  It is uploaded for the selected Card above, which must be
+                  saved first. A card is hidden from browse, search and
+                  Collections until its image is uploaded.
+                </FieldDescription>
+                {preview && (
+                  <img
+                    src={preview}
+                    alt="Preview of the chosen image"
+                    className="max-h-64 w-fit rounded-xl"
+                  />
+                )}
+                <FieldError
+                  id="card-image-error"
+                  errors={field.state.meta.errors}
+                />
+              </Field>
             )}
-          </Field>
+          </imageForm.Field>
           {imageError && <FieldError>{imageError}</FieldError>}
           {uploaded && (
             <p role="status">
@@ -516,8 +821,11 @@ export function CardForm() {
             </p>
           )}
           <Field>
-            <Button type="submit" disabled={upload.isPending}>
-              {upload.isPending ? "Uploading..." : "Upload image"}
+            <Button
+              type="submit"
+              disabled={imagePending || pending || lookupBlocked}
+            >
+              {imagePending ? "Uploading..." : "Upload image"}
             </Button>
           </Field>
         </FieldGroup>

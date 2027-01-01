@@ -1,3 +1,4 @@
+import type { AnyFieldApi } from "@tanstack/react-form"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminCardQueryKey,
@@ -8,6 +9,14 @@ import type {
   ExpansionSetSummary,
   SeriesBrowseResult,
 } from "@/generated/models"
+
+export function revalidateBlurredField({
+  fieldApi,
+}: {
+  fieldApi: AnyFieldApi
+}) {
+  if (fieldApi.state.meta.isBlurred) void fieldApi.validate("blur")
+}
 
 // Same look as `Input`; a native select keeps the keyboard and screen-reader
 // behaviour for free.
@@ -58,6 +67,7 @@ export function useCardLookup(
   if (!enabled) return { state: "idle", card: null, refresh }
   const card = query.data?.status === 200 ? query.data.data.data : null
   if (query.isFetching) return { state: "checking", card, refresh }
+  if (query.isError) return { state: "failed", card, refresh }
   if (card) return { state: "found", card, refresh }
   return {
     state: query.data?.status === 404 ? "missing" : "failed",

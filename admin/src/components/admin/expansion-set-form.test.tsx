@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ExpansionSetForm } from "./expansion-set-form"
 
@@ -47,7 +53,7 @@ interface Write {
  * Stubs the API: GET /catalog/series, POST /admin/expansion-sets and PUT
  * /admin/expansion-sets/{id}. `writes` records the two writes.
  */
-function renderForm(writeResponse?: () => Response) {
+function renderForm(writeResponse?: () => Response, failSeries = false) {
   const writes: Write[] = []
   vi.stubGlobal(
     "fetch",
@@ -75,6 +81,10 @@ function renderForm(writeResponse?: () => Response) {
             reasons: [],
           },
         })
+      if (failSeries) {
+        failSeries = false
+        throw new TypeError("internal")
+      }
       return json({ data: SERIES })
     })
   )
@@ -121,11 +131,177 @@ async function chooseSeries(name: string) {
   })
 }
 
+it("retries a failed Series read", async () => {
+  renderForm(undefined, true)
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Could not load Series/
+  )
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+  await screen.findByRole("option", { name: "Matahari & Bulan" })
+})
+
 function save() {
   fireEvent.click(screen.getByRole("button", { name: "Save set" }))
 }
 
 describe("ExpansionSetForm", () => {
+  it("shows linked errors on blur and clears them while correcting", async () => {
+    renderForm()
+    const name = screen.getByLabelText("Name")
+    expect(screen.queryByRole("alert")).toBeNull()
+    fill("Name", "   ")
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.blur(name)
+    await screen.findByText("Name is required.")
+    const error = screen.getByRole("alert")
+    expect(name.getAttribute("aria-invalid")).toBe("true")
+    expect(name.getAttribute("aria-describedby")).toBe(error.id)
+    fill("Name", "Promo")
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(name.getAttribute("aria-invalid")).toBe("false")
+  })
+
+  it("checks untouched fields on submit, focuses the first error and accepts corrections", async () => {
+    const writes = renderForm()
+    save()
+    for (const message of [
+      "Code is required.",
+      "Name is required.",
+      "Release date is required.",
+      "Series is required.",
+    ]) {
+      await screen.findByText(message)
+    }
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Code"))
+    )
+    expect(writes).toEqual([])
+    fill("Code", "SM-P")
+    fill("Name", "  Promo  ")
+    fill("Release date", "2019-05-08")
+    await chooseSeries("Matahari & Bulan")
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    save()
+    await screen.findByText("Saved SM-P.")
+    expect(writes).toEqual([
+      {
+        method: "POST",
+        path: "/admin/expansion-sets",
+        body: {
+          code: "SM-P",
+          name: "Promo",
+          releaseDate: "2019-05-08",
+          seriesId: "series-sm",
+        },
+      },
+    ])
+  })
+
+  it.each(["new", "existing"])(
+    "enforces generated name length for a %s set",
+    async (mode) => {
+      const writes = renderForm()
+      await chooseSeries("Matahari & Bulan")
+      if (mode === "existing") {
+        fireEvent.change(screen.getByLabelText("Existing set"), {
+          target: { value: "set-sm1" },
+        })
+      } else {
+        fill("Code", "SM-P")
+        fill("Release date", "2019-05-08")
+      }
+      fill("Name", "x".repeat(201))
+      fireEvent.blur(screen.getByLabelText("Name"))
+      await screen.findByRole("alert")
+      save()
+      await waitFor(() =>
+        expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe(
+          "true"
+        )
+      )
+      expect(writes).toEqual([])
+      fill("Name", "x".repeat(200))
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+      save()
+      await screen.findByText(
+        mode === "existing" ? "Saved SM1." : "Saved SM-P."
+      )
+      expect(writes).toHaveLength(1)
+    }
+  )
+
+  it.each(["rejection", "network"])(
+    "retains the draft after %s and saves a corrected retry",
+    async (failure) => {
+      let attempts = 0
+      const writes = renderForm(() => {
+        attempts++
+        if (attempts > 1) return savedResponse(201)
+        if (failure === "network") throw new TypeError("Failed to fetch")
+        return json({ detail: "Code already exists" }, 409)
+      })
+      await chooseSeries("Matahari & Bulan")
+      fill("Code", "SM1")
+      fill("Name", "Promo")
+      fill("Release date", "2019-05-08")
+      save()
+      await screen.findByRole("alert")
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "Promo")
+      expect(screen.getByLabelText("Release date")).toHaveProperty(
+        "value",
+        "2019-05-08"
+      )
+      expect(screen.queryByRole("status")).toBeNull()
+      fill("Code", "SM-P")
+      save()
+      await screen.findByText("Saved SM-P.")
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(writes).toEqual([
+        {
+          method: "POST",
+          path: "/admin/expansion-sets",
+          body: {
+            code: "SM1",
+            name: "Promo",
+            releaseDate: "2019-05-08",
+            seriesId: "series-sm",
+          },
+        },
+        {
+          method: "POST",
+          path: "/admin/expansion-sets",
+          body: {
+            code: "SM-P",
+            name: "Promo",
+            releaseDate: "2019-05-08",
+            seriesId: "series-sm",
+          },
+        },
+      ])
+    }
+  )
+
+  it("clears validation when switching records and returns to new-set creation", async () => {
+    const writes = renderForm()
+    await screen.findByRole("option", { name: /LOOSE/ })
+    save()
+    await screen.findByText("Name is required.")
+    fireEvent.change(screen.getByLabelText("Existing set"), {
+      target: { value: "set-loose" },
+    })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByLabelText("Name")).toHaveProperty(
+      "value",
+      "Set tanpa Series"
+    )
+    fireEvent.change(screen.getByLabelText("Existing set"), {
+      target: { value: "" },
+    })
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "")
+    expect(screen.getByLabelText("Code").hasAttribute("readonly")).toBe(false)
+    expect(writes).toEqual([])
+  })
+
   it("creates a set under a chosen Series", async () => {
     const puts = renderForm()
 

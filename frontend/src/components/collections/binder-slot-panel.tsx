@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { refreshAfterSlotWrite } from "@/lib/binder"
 import type { SlotRef } from "@/lib/binder"
+import { authLostHandled } from "@/lib/http"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import { useSession } from "@/lib/session"
 import {
@@ -139,6 +140,7 @@ export function SlotPanel({
         : save()
     )
       .then((response) => {
+        if (authLostHandled(response)) return
         if (response.status !== 200) {
           setError(errorDetail(response, fallback) ?? null)
           return

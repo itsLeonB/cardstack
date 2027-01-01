@@ -47,6 +47,7 @@ import type {
   RoundSummary,
 } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { PlayDeletionError } from "@/lib/events"
 import { errorDetail } from "@/lib/collections"
 import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
@@ -116,11 +117,11 @@ export function RoundForm({
   )
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert">
+        <FieldError>
           This Played Game no longer exists. Your pending correction is kept.
           Return to Events or discard this draft.
-        </p>
-        {save.error && <p role="alert">{save.error}</p>}
+        </FieldError>
+        {save.error && <FieldError>{save.error}</FieldError>}
         <Button type="button" variant="outline" onClick={onClose}>
           Back to Events
         </Button>
@@ -258,7 +259,7 @@ function RoundEditor({
             { version }
           )
           if (response.status !== 200)
-            throw new Error(
+            throw new PlayDeletionError(
               errorDetail(response, "Could not delete this Played Game.")
             )
           return response.data.data
@@ -390,11 +391,7 @@ function RoundEditor({
                 : "Game 3 is available after a 1–1 score."}
             </p>
           )}
-          {add.error && (
-            <p role="alert" className="text-sm font-medium">
-              {add.error}
-            </p>
-          )}
+          {add.error && <FieldError>{add.error}</FieldError>}
           {add.conflict && (
             <Button
               type="button"
@@ -689,7 +686,13 @@ function RoundEditor({
                 Event and Decks will stay. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            {deletion.isError && <p role="alert">{deletion.error.message}</p>}
+            {deletion.isError && (
+              <FieldError>
+                {deletion.error instanceof PlayDeletionError
+                  ? deletion.error.message
+                  : "Could not delete this Played Game."}
+              </FieldError>
+            )}
             <AlertDialogFooter>
               <AlertDialogCancel ref={cancel} disabled={deletion.isPending}>
                 Cancel

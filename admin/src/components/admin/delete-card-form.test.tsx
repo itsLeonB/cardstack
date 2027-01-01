@@ -28,7 +28,8 @@ function json<T>(status: number, body: T) {
 }
 
 interface Stub {
-  lookup?: (cardId: string) => Response
+  failSeries?: boolean
+  lookup?: (cardId: string) => Response | Promise<Response>
   remove?: () => Response
 }
 
@@ -36,7 +37,7 @@ const FOUND = () => json(200, { data: { id: "c1", name: "Pikachu" } })
 const REMOVED = () => new Response(null, { status: 204 })
 
 /** The API as the form meets it: the set list, the lookup, then the delete. */
-function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
+function stubApi({ lookup = FOUND, remove = REMOVED, failSeries }: Stub = {}) {
   const calls: Call[] = []
   vi.stubGlobal(
     "fetch",
@@ -44,6 +45,10 @@ function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
       const url = new URL(String(input))
       const method = init?.method ?? "GET"
       if (url.pathname === "/catalog/series") {
+        if (failSeries) {
+          failSeries = false
+          return json(503, { detail: "internal" })
+        }
         return json(200, {
           data: {
             series: [],
@@ -64,7 +69,7 @@ function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
 
 const deletes = (calls: Call[]) => calls.filter((c) => c.method === "DELETE")
 
-async function renderForm() {
+function mountForm() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -73,6 +78,24 @@ async function renderForm() {
       <DeleteCardForm />
     </QueryClientProvider>
   )
+  return queryClient
+}
+
+it("retries failed set choices without clearing the draft", async () => {
+  stubApi({ failSeries: true })
+  mountForm()
+  const input = screen.getByLabelText<HTMLInputElement>("Collector number")
+  fireEvent.change(input, { target: { value: "009" } })
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Could not load Expansion Sets/
+  )
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+  await screen.findByRole("option", { name: /SM-P/ })
+  expect(input.value).toBe("009")
+})
+
+async function renderForm() {
+  mountForm()
   await screen.findByRole("option", { name: /SM-P/ })
 }
 
@@ -102,9 +125,18 @@ const confirm = () =>
   )
 
 it("deletes only the selected same-number print by Card ID", async () => {
+  let finish!: (response: Response) => void
+  const reply = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  let failed = false
   const calls = stubApi({
-    lookup: (cardId) =>
-      cardId === "print-2"
+    lookup: (cardId) => {
+      if (cardId === "print-2" && !failed) {
+        failed = true
+        return reply
+      }
+      return cardId === "print-2"
         ? json(200, {
             data: {
               id: "print-2",
@@ -116,14 +148,27 @@ it("deletes only the selected same-number print by Card ID", async () => {
         : json(409, {
             status: 409,
             detail: "Several prints share this number",
-          }),
+          })
+    },
   })
   await renderForm()
   choose("set-1", "M-P")
   fireEvent.change(screen.getByLabelText("Card ID"), {
     target: { value: "print-2" },
   })
+  openConfirm()
+  expect(screen.getByRole("button", { name: "Delete card" })).toHaveProperty(
+    "disabled",
+    true
+  )
+  finish(json(500, { status: 500 }))
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Could not check/
+  )
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
   await screen.findByText(/Found: Finalist/)
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(screen.queryByRole("alertdialog")).toBeNull()
   openConfirm()
   expect((await screen.findByRole("alertdialog")).textContent).toMatch(
     /Delete SM-P M-P Finalist/
@@ -136,15 +181,56 @@ it("deletes only the selected same-number print by Card ID", async () => {
 })
 
 describe("DeleteCardForm", () => {
+  it("blocks an open delete confirmation when the lookup refetch fails", async () => {
+    const calls = stubApi({
+      lookup: vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(FOUND())
+        .mockRejectedValue(new Error("offline")),
+    })
+    const client = mountForm()
+    await screen.findByRole("option", { name: /SM-P/ })
+    await chooseFound()
+    openConfirm()
+    const dialog = await screen.findByRole("alertdialog")
+    await client.refetchQueries()
+    await screen.findByText(/Could not check/)
+    expect(
+      within(dialog).getByRole("button", { name: "Delete" })
+    ).toHaveProperty("disabled", true)
+    confirm()
+    expect(deletes(calls)).toEqual([])
+  })
+
+  it("validates the collector number on blur and clears the linked error during correction", async () => {
+    const calls = stubApi()
+    await renderForm()
+    const number = screen.getByLabelText("Collector number")
+    fireEvent.blur(number)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toMatch(/Collector number is required/)
+    expect(number.getAttribute("aria-invalid")).toBe("true")
+    expect(number.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id
+    )
+    fireEvent.change(number, { target: { value: "x".repeat(33) } })
+    expect((await screen.findByRole("alert")).textContent).toMatch(/32/)
+    fireEvent.change(number, { target: { value: "007" } })
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(calls).toEqual([])
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
   it("asks for a set and a number before it offers to delete", async () => {
     const calls = stubApi()
     await renderForm()
 
     openConfirm()
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(
+    const errors = await screen.findAllByRole("alert")
+    expect(errors.map((error) => error.textContent).join(" ")).toMatch(
       /expansion set/i
     )
+    expect(document.activeElement).toBe(screen.getByLabelText("Expansion set"))
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(calls).toEqual([])
   })

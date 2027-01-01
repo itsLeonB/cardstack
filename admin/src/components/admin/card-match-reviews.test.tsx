@@ -483,19 +483,194 @@ it("discloses a moved Card's destination Expansion Set before creating it", asyn
   ).toBeTruthy()
 })
 
-it("shows a failed preview inside the confirmation dialog without saving", async () => {
+it.each([
+  [
+    Response.json(
+      { detail: "Every review needs a target Card" },
+      { status: 409 }
+    ),
+    "Every review needs a target Card",
+  ],
+  [
+    new Response("<private proxy>", { status: 502 }),
+    "Could not preview the reviews.",
+  ],
+] as const)(
+  "shows a safe failed preview inside the confirmation dialog without saving: %s",
+  async (failure, message) => {
+    const submissions: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith("/preview")) return failure
+        if (init?.method === "POST")
+          submissions.push(JSON.parse(String(init.body)))
+        return Response.json({
+          data: [],
+          meta: {
+            total: 0,
+            page: 1,
+            limit: 20,
+            pending: 1,
+            pendingAll: 1,
+            saved: 0,
+            expansionSets: [],
+            reasons: [],
+          },
+        })
+      })
+    )
+    renderReviews()
+    const trigger = await screen.findByRole("button", {
+      name: "Confirm all as same Card",
+    })
+    await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("alertdialog")
+    expect(await within(dialog).findByRole("alert")).toHaveProperty(
+      "textContent",
+      message
+    )
+    expect(submissions).toEqual([])
+    expect(
+      within(dialog).getByRole("button", { name: /Confirm.*reviews/ })
+    ).toHaveProperty("disabled", true)
+  }
+)
+
+it("discards a late preview after changing Expansion Sets and blocks confirmation while reviews refresh", async () => {
+  let finishPreview!: (response: Response) => void
+  const oldPreview = new Promise<Response>((resolve) => {
+    finishPreview = resolve
+  })
+  let finishRefresh!: (response: Response) => void
+  const refresh = new Promise<Response>((resolve) => {
+    finishRefresh = resolve
+  })
+  let refreshing = false
+  let previewFinished = false
+  const submissions: unknown[] = []
+  const queue = () =>
+    Response.json({
+      data: [],
+      meta: {
+        total: 0,
+        page: 1,
+        limit: 20,
+        pending: 1,
+        pendingAll: 2,
+        saved: 0,
+        expansionSets: [],
+        reasons: [],
+      },
+    })
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/preview")) {
+        const body = JSON.parse(String(init?.body))
+        if (body.expansionSetId === "set-1") {
+          const response = await oldPreview
+          previewFinished = true
+          return response
+        }
+        return json({
+          expansionSetId: "set-2",
+          decision: "different",
+          count: 2,
+          version: "second-set",
+          reviews: [],
+        })
+      }
+      if (url.pathname.endsWith("/resolve")) {
+        submissions.push(JSON.parse(String(init?.body)))
+        return json({ count: 2, reviews: [] })
+      }
+      return refreshing ? refresh : queue()
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const ui = (setId: string) => (
+    <QueryClientProvider client={client}>
+      <CardMatchReviews setId={setId} />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(ui("set-1"))
+  const trigger = await screen.findByRole("button", {
+    name: "Create different cards for all",
+  })
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
+  fireEvent.click(trigger)
+  await screen.findByText("Preparing all reviews...")
+  rerender(ui("set-2"))
+  finishPreview(
+    json({
+      expansionSetId: "set-1",
+      decision: "different",
+      count: 1,
+      version: "old-set",
+      reviews: [],
+    })
+  )
+  await waitFor(() => expect(previewFinished).toBe(true))
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  const next = screen.getByRole("button", {
+    name: "Create different cards for all",
+  })
+  await waitFor(() => expect(next).toHaveProperty("disabled", false))
+  fireEvent.click(next)
+  const dialog = await screen.findByRole("alertdialog")
+  const confirm = await within(dialog).findByRole("button", {
+    name: "Confirm 2 reviews",
+  })
+  refreshing = true
+  const invalidation = client.invalidateQueries({
+    queryKey: ["card-source-records"],
+  })
+  await waitFor(() => expect(confirm).toHaveProperty("disabled", true))
+  fireEvent.click(confirm)
+  expect(submissions).toEqual([])
+  refreshing = false
+  finishRefresh(queue())
+  await invalidation
+  await waitFor(() => expect(confirm).toHaveProperty("disabled", false))
+  fireEvent.click(confirm)
+  await screen.findByText("2 decisions saved. 0 need follow-up.")
+  expect(submissions).toEqual([
+    { expansionSetId: "set-2", decision: "different", version: "second-set" },
+  ])
+})
+
+it("does not report a late bulk save as a result for the newly selected Expansion Set", async () => {
+  let finishSave!: (response: Response) => void
+  const pendingSave = new Promise<Response>((resolve) => {
+    finishSave = resolve
+  })
+  let secondSetReads = 0
   const submissions: unknown[] = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input))
-      if (url.pathname.endsWith("/preview"))
-        return Response.json(
-          { detail: "Every review needs a target Card" },
-          { status: 409 }
-        )
-      if (init?.method === "POST")
-        submissions.push(JSON.parse(String(init.body)))
+      if (url.pathname.endsWith("/preview")) {
+        const body = JSON.parse(String(init?.body))
+        return json({
+          expansionSetId: body.expansionSetId,
+          decision: "different",
+          count: 1,
+          version: body.expansionSetId,
+          reviews: [],
+        })
+      }
+      if (url.pathname.endsWith("/resolve")) {
+        submissions.push(JSON.parse(String(init?.body)))
+        return pendingSave
+      }
+      if (url.searchParams.get("expansionSetId") === "set-2") secondSetReads++
       return Response.json({
         data: [],
         meta: {
@@ -503,7 +678,7 @@ it("shows a failed preview inside the confirmation dialog without saving", async
           page: 1,
           limit: 20,
           pending: 1,
-          pendingAll: 1,
+          pendingAll: 2,
           saved: 0,
           expansionSets: [],
           reasons: [],
@@ -511,34 +686,75 @@ it("shows a failed preview inside the confirmation dialog without saving", async
       })
     })
   )
-  renderReviews()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const ui = (setId: string) => (
+    <QueryClientProvider client={client}>
+      <CardMatchReviews setId={setId} />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(ui("set-1"))
   const trigger = await screen.findByRole("button", {
-    name: "Confirm all as same Card",
+    name: "Create different cards for all",
   })
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false))
   fireEvent.click(trigger)
   const dialog = await screen.findByRole("alertdialog")
-  expect(await within(dialog).findByRole("alert")).toHaveProperty(
-    "textContent",
-    "Every review needs a target Card"
+  fireEvent.click(
+    await within(dialog).findByRole("button", { name: "Confirm 1 reviews" })
   )
-  expect(submissions).toEqual([])
+  await waitFor(() =>
+    expect(submissions).toEqual([
+      { expansionSetId: "set-1", decision: "different", version: "set-1" },
+    ])
+  )
+  rerender(ui("set-2"))
+  await waitFor(() => expect(secondSetReads).toBe(1))
+  finishSave(
+    json({
+      count: 1,
+      reviews: [
+        {
+          id: "old-source",
+          expansionSetId: "set-1",
+          name: "Old selection",
+          work: "final",
+          decision: "different",
+        },
+      ],
+    })
+  )
+  await waitFor(() => expect(secondSetReads).toBeGreaterThan(1))
   expect(
-    within(dialog).getByRole("button", { name: /Confirm.*reviews/ })
-  ).toHaveProperty("disabled", true)
+    screen.queryByRole("region", { name: "Bulk review results" })
+  ).toBeNull()
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  const next = screen.getByRole("button", {
+    name: "Create different cards for all",
+  })
+  await waitFor(() => expect(next).toHaveProperty("disabled", false))
+  fireEvent.click(next)
+  expect(await screen.findByRole("alertdialog")).toHaveProperty(
+    "textContent",
+    expect.stringContaining("set-2:")
+  )
 })
 
 it("keeps a rejected batch open and requires a new preview before retrying", async () => {
+  let previews = 0
+  const submissions: unknown[] = []
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input))
-      if (url.pathname.endsWith("/preview"))
+      if (url.pathname.endsWith("/preview")) {
+        previews++
         return json({
           expansionSetId: "set-1",
           decision: "different",
           count: 1,
-          version: "old",
+          version: previews === 1 ? "old" : "fresh",
           reviews: [
             {
               review: {
@@ -551,11 +767,16 @@ it("keeps a rejected batch open and requires a new preview before retrying", asy
             },
           ],
         })
-      if (url.pathname.endsWith("/resolve"))
-        return Response.json(
-          { detail: "Source evidence changed; preview again" },
-          { status: 409 }
-        )
+      }
+      if (url.pathname.endsWith("/resolve")) {
+        submissions.push(JSON.parse(String(init?.body)))
+        return submissions.length === 1
+          ? Response.json(
+              { detail: "Source evidence changed; preview again" },
+              { status: 409 }
+            )
+          : json({ count: 1, reviews: [] })
+      }
       return Response.json({
         data: [],
         meta: {
@@ -581,9 +802,11 @@ it("keeps a rejected batch open and requires a new preview before retrying", asy
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Confirm 1 reviews" })
   )
-  expect(await within(dialog).findByRole("alert")).toHaveProperty(
-    "textContent",
-    "Source evidence changed; preview again"
+  const error = await within(dialog).findByRole("alert")
+  expect(error.textContent).toBe("Source evidence changed; preview again")
+  expect(error.querySelector("svg[aria-hidden=true]")).not.toBeNull()
+  expect(dialog.getAttribute("aria-describedby")?.split(" ")).toContain(
+    error.id
   )
   expect(
     within(dialog).getByRole("button", { name: "Confirm 1 reviews" })
@@ -593,9 +816,17 @@ it("keeps a rejected batch open and requires a new preview before retrying", asy
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
   fireEvent.click(trigger)
   const refreshed = await screen.findByRole("alertdialog")
-  expect(
-    within(refreshed).getByRole("button", { name: "Confirm 1 reviews" })
-  ).toHaveProperty("disabled", false)
+  const confirm = await within(refreshed).findByRole("button", {
+    name: "Confirm 1 reviews",
+  })
+  await waitFor(() => expect(confirm).toHaveProperty("disabled", false))
+  expect(within(refreshed).queryByRole("alert")).toBeNull()
+  fireEvent.click(confirm)
+  await screen.findByText("1 decisions saved. 0 need follow-up.")
+  expect(submissions).toEqual([
+    { expansionSetId: "set-1", decision: "different", version: "old" },
+    { expansionSetId: "set-1", decision: "different", version: "fresh" },
+  ])
 })
 
 it.each([
@@ -1209,9 +1440,12 @@ it("keeps a stale review visible and shows the failed decision inline", async ()
   fireEvent.click(
     await screen.findByRole("button", { name: "Create a different Card" })
   )
-  expect((await screen.findByRole("alert")).textContent).toBe(
+  const error = await screen.findByRole("alert")
+  expect(error.textContent).toBe(
     "Source evidence changed; refresh the review before deciding"
   )
+  expect(error.querySelector("svg[aria-hidden=true]")).not.toBeNull()
+  expect(error.closest("li")?.getAttribute("aria-describedby")).toBe(error.id)
   expect(screen.getByText("Asia M-P: Stale review")).toBeTruthy()
   expect(screen.getByRole("button", { name: "Refresh reviews" })).toBeTruthy()
 })

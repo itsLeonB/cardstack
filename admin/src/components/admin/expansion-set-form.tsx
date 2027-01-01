@@ -1,6 +1,16 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form"
+import { z } from "zod"
+import {
+  CreateExpansionSetBody,
+  UpdateExpansionSetBody,
+} from "@/generated/endpoints/admin/admin.zod"
 import { useQueryClient } from "@tanstack/react-query"
-import { SELECT_CLASS } from "@/components/admin/form-shared"
+import {
+  SELECT_CLASS,
+  revalidateBlurredField,
+} from "@/components/admin/form-shared"
+import { OptionReadError } from "./option-read-error"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -22,9 +32,6 @@ import type { ExpansionSetSummary } from "@/generated/models"
 
 import { CardMatchReviews } from "@/components/admin/card-match-reviews"
 
-// Mirrors the API's `code` pattern, so a bad code is caught before sending.
-const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
-
 interface SetOption {
   id: string
   code: string
@@ -45,12 +52,7 @@ export function ExpansionSetForm() {
   const seriesQuery = useListCatalogSeries()
   const create = useCreateExpansionSet()
   const update = useUpdateExpansionSet()
-
-  const [existing, setExisting] = useState("")
-  const [code, setCode] = useState("")
-  const [name, setName] = useState("")
-  const [releaseDate, setReleaseDate] = useState("")
-  const [seriesId, setSeriesId] = useState("")
+  const formElement = useRef<HTMLFormElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
 
@@ -68,146 +70,296 @@ export function ExpansionSetForm() {
     releaseDate: set.releaseDate?.slice(0, 10) ?? "",
     seriesId: parentSeriesId,
   })
-  // A set with no Series loads with an empty Series, so validate() makes the
-  // Admin pick one before the PUT, which requires it.
   const sets: SetOption[] = [
     ...series.flatMap((s) =>
       (s.expansionSets ?? []).map((set) => toOption(set, s.id))
     ),
     ...(browse?.ungroupedExpansionSets ?? []).map((set) => toOption(set, "")),
   ]
-  const pending = create.isPending || update.isPending
-
-  function chooseExisting(value: string) {
-    setExisting(value)
-    setSaved(null)
-    const set = sets.find((s) => s.id === value)
-    setCode(set?.code ?? "")
-    setName(set?.name ?? "")
-    setReleaseDate(set?.releaseDate ?? "")
-    setSeriesId(set?.seriesId ?? "")
-  }
-
-  function validate(): string | null {
-    if (!code) return "Code is required."
-    if (!CODE_PATTERN.test(code) || code.length > 32)
-      return "Code may contain only letters, digits, - and _ (up to 32)."
-    if (!name.trim()) return "Name is required."
-    if (!releaseDate) return "Release date is required."
-    if (!seriesId) return "Series is required."
-    return null
-  }
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaved(null)
-    const problem = validate()
-    setError(problem)
-    if (problem) return
-
-    const fields = { name: name.trim(), releaseDate, seriesId }
-    const finish = () => {
-      setSaved(`Saved ${code}.`)
-      void queryClient.invalidateQueries({
-        queryKey: getListCatalogSeriesQueryKey(),
-      })
-    }
-    const failed = () => setError("Could not save the set.")
-
-    if (existing) {
-      update.mutate(
-        { id: existing, data: fields },
-        {
-          onSuccess: (response) =>
-            response.status === 200
-              ? finish()
-              : setError(response.data.detail ?? "Could not save the set."),
-          onError: failed,
-        }
-      )
-      return
-    }
-    create.mutate(
-      { data: { code, ...fields } },
-      {
-        onSuccess: (response) =>
-          response.status === 201
-            ? finish()
-            : setError(response.data.detail ?? "Could not save the set."),
-        onError: failed,
+  const form = useForm({
+    defaultValues: {
+      existing: "",
+      code: "",
+      name: "",
+      releaseDate: "",
+      seriesId: "",
+    },
+    validationLogic: revalidateLogic({
+      mode: "blur",
+      modeAfterSubmission: "change",
+    }),
+    onSubmitInvalid: () =>
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus(),
+    onSubmit: async ({ value }) => {
+      setError(null)
+      setSaved(null)
+      const fields = {
+        name: value.name.trim(),
+        releaseDate: value.releaseDate,
+        seriesId: value.seriesId,
       }
-    )
+      try {
+        const response = value.existing
+          ? await update.mutateAsync({
+              id: value.existing,
+              data: UpdateExpansionSetBody.parse(fields),
+            })
+          : await create.mutateAsync({
+              data: CreateExpansionSetBody.parse({
+                code: value.code,
+                ...fields,
+              }),
+            })
+        if (response.status === (value.existing ? 200 : 201)) {
+          setSaved(`Saved ${value.code}.`)
+          void queryClient.invalidateQueries({
+            queryKey: getListCatalogSeriesQueryKey(),
+          })
+        } else {
+          setError(
+            "detail" in response.data
+              ? (response.data.detail ?? "Could not save the set.")
+              : "Could not save the set."
+          )
+        }
+      } catch {
+        setError("Could not save the set.")
+      }
+    },
+  })
+  const existing = useStore(form.store, (state) => state.values.existing)
+  const pending = useStore(form.store, (state) => state.isSubmitting)
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: requestFields } = existing
+    ? UpdateExpansionSetBody
+    : CreateExpansionSetBody
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+  const { shape: createFields } = CreateExpansionSetBody
+  const fields = {
+    code: z
+      .string()
+      .min(1, "Code is required.")
+      .pipe(
+        z
+          .string()
+          .refine(
+            (value) => createFields.code.safeParse(value).success,
+            "Code may contain only letters, digits, - and _ (up to 32)."
+          )
+      ),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Name is required.")
+      .pipe(requestFields.name),
+    releaseDate: z
+      .string()
+      .min(1, "Release date is required.")
+      .pipe(requestFields.releaseDate),
+    seriesId: requestFields.seriesId.min(1, "Series is required."),
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate aria-label="Expansion Set">
+    <form
+      ref={formElement}
+      onSubmit={async (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        setSaved(null)
+        await form.validateAllFields("submit")
+        await form.handleSubmit()
+      }}
+      noValidate
+      aria-label="Expansion Set"
+    >
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="existing-set">Existing set</FieldLabel>
-          <select
-            id="existing-set"
-            className={SELECT_CLASS}
-            value={existing}
-            onChange={(event) => chooseExisting(event.target.value)}
-          >
-            <option value="">New set</option>
-            {sets.map((set) => (
-              <option key={set.id} value={set.id}>
-                {set.code} - {set.name}
-              </option>
-            ))}
-          </select>
-          <FieldDescription>
-            Pick a set to load it and edit it. Saving replaces its name, release
-            date and Series with the form.
-          </FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="set-code">Code</FieldLabel>
-          <Input
-            id="set-code"
-            value={code}
-            readOnly={existing !== ""}
-            onChange={(event) => setCode(event.target.value.trim())}
-          />
-          <FieldDescription>
-            A new set's code cannot be changed afterwards, and a code that
-            already exists is refused.
-          </FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="set-name">Name</FieldLabel>
-          <Input
-            id="set-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="set-release-date">Release date</FieldLabel>
-          <Input
-            id="set-release-date"
-            type="date"
-            value={releaseDate}
-            onChange={(event) => setReleaseDate(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="set-series">Series</FieldLabel>
-          <select
-            id="set-series"
-            className={SELECT_CLASS}
-            value={seriesId}
-            onChange={(event) => setSeriesId(event.target.value)}
-          >
-            <option value="">Choose a Series</option>
-            {series.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <form.Field name="existing">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor="existing-set">Existing set</FieldLabel>
+              <select
+                id="existing-set"
+                name={field.name}
+                className={SELECT_CLASS}
+                value={field.state.value}
+                disabled={pending}
+                onBlur={field.handleBlur}
+                aria-describedby="existing-set-description"
+                onChange={(event) => {
+                  const value = event.target.value
+                  const set = sets.find((item) => item.id === value)
+                  form.reset(
+                    {
+                      existing: value,
+                      code: set?.code ?? "",
+                      name: set?.name ?? "",
+                      releaseDate: set?.releaseDate ?? "",
+                      seriesId: set?.seriesId ?? "",
+                    },
+                    { keepDefaultValues: true }
+                  )
+                  setError(null)
+                  setSaved(null)
+                }}
+              >
+                <option value="">New set</option>
+                {sets.map((set) => (
+                  <option key={set.id} value={set.id}>
+                    {set.code} - {set.name}
+                  </option>
+                ))}
+              </select>
+              <FieldDescription id="existing-set-description">
+                Pick a set to load it and edit it. Saving replaces its name,
+                release date and Series with the form.
+              </FieldDescription>
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="code"
+          validators={{ onDynamic: fields.code }}
+          listeners={{
+            onChange: revalidateBlurredField,
+          }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="set-code">Code</FieldLabel>
+              <Input
+                className="dark:aria-invalid:border-destructive"
+                id="set-code"
+                name={field.name}
+                value={field.state.value}
+                required
+                readOnly={existing !== ""}
+                disabled={pending}
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={`set-code-description${field.state.meta.isValid ? "" : " set-code-error"}`}
+                onBlur={field.handleBlur}
+                onChange={(event) =>
+                  field.handleChange(event.target.value.trim())
+                }
+              />
+              <FieldDescription id="set-code-description">
+                A new set's code cannot be changed afterwards, and a code that
+                already exists is refused.
+              </FieldDescription>
+              <FieldError
+                id="set-code-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="name"
+          validators={{ onDynamic: fields.name }}
+          listeners={{
+            onChange: revalidateBlurredField,
+          }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="set-name">Name</FieldLabel>
+              <Input
+                className="dark:aria-invalid:border-destructive"
+                id="set-name"
+                name={field.name}
+                value={field.state.value}
+                required
+                disabled={pending}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  field.state.meta.isValid ? undefined : "set-name-error"
+                }
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+              />
+              <FieldError
+                id="set-name-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="releaseDate"
+          validators={{ onDynamic: fields.releaseDate }}
+          listeners={{
+            onChange: revalidateBlurredField,
+          }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="set-release-date">Release date</FieldLabel>
+              <Input
+                className="dark:aria-invalid:border-destructive"
+                id="set-release-date"
+                name={field.name}
+                type="date"
+                value={field.state.value}
+                required
+                disabled={pending}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  field.state.meta.isValid
+                    ? undefined
+                    : "set-release-date-error"
+                }
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+              />
+              <FieldError
+                id="set-release-date-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field
+          name="seriesId"
+          validators={{ onDynamic: fields.seriesId }}
+          listeners={{
+            onChange: revalidateBlurredField,
+          }}
+        >
+          {(field) => (
+            <Field data-invalid={!field.state.meta.isValid}>
+              <FieldLabel htmlFor="set-series">Series</FieldLabel>
+              <select
+                id="set-series"
+                name={field.name}
+                className={`${SELECT_CLASS} aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20`}
+                value={field.state.value}
+                required
+                disabled={pending}
+                aria-invalid={!field.state.meta.isValid}
+                aria-describedby={
+                  field.state.meta.isValid ? undefined : "set-series-error"
+                }
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+              >
+                <option value="">Choose a Series</option>
+                {series.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <OptionReadError query={seriesQuery} label="Series" />
+              <FieldError
+                id="set-series-error"
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          )}
+        </form.Field>
         {error && <FieldError>{error}</FieldError>}
         {saved && <p role="status">{saved}</p>}
         <Field>

@@ -12,10 +12,16 @@ export function PageCorners({
   src,
   corners,
   onChange,
+  onBlur,
+  invalid = false,
+  errorId,
 }: {
   src: string
   corners: Corners
   onChange: (corners: Corners) => void
+  onBlur: () => void
+  invalid?: boolean
+  errorId?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const dragging = useRef<number | null>(null)
@@ -64,7 +70,10 @@ export function PageCorners({
           key={NAMES[index]}
           type="button"
           aria-label={`${NAMES[index]} corner`}
-          className="absolute size-7 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-primary/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          aria-invalid={invalid}
+          aria-describedby={errorId}
+          onBlur={onBlur}
+          className="absolute size-7 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-primary/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive"
           style={{ left: `${corner.x * 100}%`, top: `${corner.y * 100}%` }}
           onPointerDown={(event) => {
             dragging.current = index

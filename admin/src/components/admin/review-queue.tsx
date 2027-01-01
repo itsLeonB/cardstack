@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ReviewPhoto } from "@/components/admin/review-photo"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import {
   getListReviewQueueQueryKey,
   useListReviewQueue,
@@ -47,8 +48,8 @@ export function ReviewQueue() {
   if (queue.isPending) return <p role="status">Loading the queue…</p>
   if (!envelope) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-3">
-        <p>Could not load the review queue.</p>
+      <div className="flex flex-col items-start gap-3">
+        <FieldError>Could not load the review queue.</FieldError>
         <Button variant="outline" onClick={() => queue.refetch()}>
           Retry
         </Button>
@@ -110,6 +111,7 @@ function ReviewItemCard({ item }: { item: ReviewItem }) {
   const reject = useRejectReview()
   const [message, setMessage] = useState<string | null>(null)
   const headingId = `review-${item.id}`
+  const errorId = `${headingId}-error`
 
   // Approving uploads the image before it approves, so a photo stays in the
   // queue until the whole approval has gone through.
@@ -187,12 +189,17 @@ function ReviewItemCard({ item }: { item: ReviewItem }) {
         <Scores scores={item.scores} />
         <div className="flex flex-col items-start gap-2">
           <div className="flex gap-2">
-            <Button disabled={busy} onClick={handleApprove}>
+            <Button
+              disabled={busy}
+              aria-describedby={message ? errorId : undefined}
+              onClick={handleApprove}
+            >
               Approve
             </Button>
             <Button
               variant="destructive"
               disabled={busy}
+              aria-describedby={message ? errorId : undefined}
               onClick={handleReject}
             >
               Reject
@@ -203,11 +210,12 @@ function ReviewItemCard({ item }: { item: ReviewItem }) {
               Approving the photo…
             </p>
           )}
-          {message && (
-            <p role="alert" className="text-sm">
-              {message}
+          {reject.isPending && (
+            <p role="status" className="text-sm">
+              Rejecting the photo…
             </p>
           )}
+          {message && <FieldError id={errorId}>{message}</FieldError>}
         </div>
       </div>
     </section>

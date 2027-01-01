@@ -13,6 +13,7 @@ import { useCreateBinder } from "@/generated/endpoints/binder/binder"
 import { BinderLayoutForm } from "@/components/collections/binder-layout-form"
 import type { BinderLayoutValues } from "@/components/collections/binder-layout-form"
 import { invalidateBinder } from "@/lib/binder"
+import { authLostHandled } from "@/lib/http"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 
 /** Turns a plain, empty Collection into a binder. */
@@ -43,6 +44,7 @@ export function CreateBinderPanel({ collectionId }: { collectionId: string }) {
       },
       {
         onSuccess: (response) => {
+          if (authLostHandled(response)) return
           if (response.status !== 201) {
             setErrorMessage(
               errorDetail(response, "Could not create this binder.") ?? null

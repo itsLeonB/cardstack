@@ -76,6 +76,10 @@
 }
 
 @theme inline {
+    --text-toast: 0.9375rem;
+    --spacing-toast-icon: 0.2em;
+    --grid-template-columns-toast: auto minmax(0, 1fr) auto;
+    --max-height-toast: calc(var(--visible-height, 100dvh) - var(--toast-clearance) - --spacing(4) - env(safe-area-inset-top));
     --font-sans: 'Figtree Variable', sans-serif;
     --font-heading: 'Instrument Sans Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -116,6 +120,20 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@utility sonner-theme {
+    --border-radius: var(--radius);
+    --normal-bg: var(--popover);
+    --normal-border: var(--border);
+    --normal-text: var(--popover-foreground);
+}
+
+@utility toast-viewport {
+    --toast-gutter: max(--spacing(4), env(safe-area-inset-left), env(safe-area-inset-right));
+    --toast-clearance: calc(--spacing(4) + env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 2 * var(--toast-gutter));
+    bottom: calc(var(--keyboard, 0px) + var(--toast-clearance));
 }
 
 @layer base {

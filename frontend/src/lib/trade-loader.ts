@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { authLostHandled } from "@/lib/http"
 import { NETWORK_ERROR } from "@/lib/collections"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
@@ -160,7 +161,7 @@ export function useAddTradeItemAction(
         { slug, data },
         {
           onSuccess: async (response) => {
-            if (!sync.current()) return
+            if (!sync.current() || authLostHandled(response)) return
             if (response.status !== 200) {
               onError(
                 response.data.detail ??
@@ -194,7 +195,7 @@ export function useRemoveTradeItemAction(
         { slug, itemId },
         {
           onSuccess: (response) => {
-            if (!sync.current()) return
+            if (!sync.current() || authLostHandled(response)) return
             if (response.status === 200) void sync.refresh(slug, response)
             else
               onError(
@@ -246,14 +247,14 @@ export function useJoinTradeAction(slug: string) {
         { slug },
         {
           onSuccess: async (response) => {
-            if (!sync.current()) return
+            if (!sync.current() || authLostHandled(response)) return
             if (response.status === 200) {
               void sync.refresh(slug)
             } else if (response.data.code === "trade_seat_taken") {
               setSeatTaken(true)
               try {
                 const current = await getTrade(slug)
-                if (!sync.current()) return
+                if (!sync.current() || authLostHandled(current)) return
                 if (current.status === 200) void sync.refresh(slug)
                 else if (current.status !== 404)
                   toast.error(
@@ -278,17 +279,18 @@ export function useJoinTradeAction(slug: string) {
 function participationResultHandlers(
   sync: ReturnType<typeof useTradeParticipationSync>,
   slug: string,
-  errorMessage: string
+  errorMessage: string,
+  reportError: (message: string) => void
 ) {
   return {
     onSuccess: (response: acceptTradeResponse | confirmTradeResponse) => {
-      if (!sync.current()) return
+      if (!sync.current() || authLostHandled(response)) return
       if (response.status !== 200)
-        toast.error(response.data.detail ?? errorMessage)
+        reportError(response.data.detail ?? errorMessage)
       void sync.refresh(slug)
     },
     onError: () => {
-      if (sync.current()) toast.error(NETWORK_ERROR)
+      if (sync.current()) reportError(NETWORK_ERROR)
     },
   }
 }
@@ -304,7 +306,8 @@ export function useAcceptTradeAction(trade: TradeView) {
         participationResultHandlers(
           sync,
           trade.slug,
-          "Could not accept the Trade."
+          "Could not accept the Trade.",
+          toast.error
         )
       )
     },
@@ -314,19 +317,20 @@ export function useAcceptTradeAction(trade: TradeView) {
 export function useConfirmTradeAction(slug: string) {
   const sync = useTradeParticipationSync()
   const mutation = useConfirmTrade()
+  const [error, setError] = useState<string | null>(null)
   return {
     pending: mutation.isPending,
-    error:
-      mutation.data?.status && mutation.data.status !== 200
-        ? (mutation.data.data.detail ?? "Could not confirm the handover.")
-        : null,
+    error,
     confirm() {
+      if (mutation.isPending) return
+      setError(null)
       mutation.mutate(
         { slug },
         participationResultHandlers(
           sync,
           slug,
-          "Could not confirm the handover."
+          "Could not confirm the handover.",
+          setError
         )
       )
     },

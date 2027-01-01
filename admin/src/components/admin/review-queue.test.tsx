@@ -6,35 +6,40 @@ import {
   screen,
   within,
 } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+} from "@tanstack/react-query"
 import { ReviewQueue } from "@/components/admin/review-queue"
-import type {
-  CardSummary,
-  ListReviewQueueParams,
-  ReviewItem,
-} from "@/generated/models"
+import { getListReviewQueueQueryKey } from "@/generated/endpoints/admin/admin"
+import type { CardSummary, ReviewItem } from "@/generated/models"
 import { paintPixels, readPixels } from "@/lib/photo-pixels"
 import type { Pixels } from "@/lib/photo-pixels"
 import { ApprovalRefused } from "@/lib/review-approval"
+import type * as Admin from "@/generated/endpoints/admin/admin"
 import type * as ReviewApproval from "@/lib/review-approval"
 
-// The queue screen with the generated client mocked (the hooks answer from
-// `api`). The cut itself is tested in `lib/binder-cell.test.ts`; here the
+// The cut itself is tested in `lib/binder-cell.test.ts`; here the
 // browser's pixel reads are stubbed, so a binder cell's cut is checked by
 // what gets painted.
 const api = vi.hoisted(() => ({
-  useQueue: vi.fn(),
   usePhoto: vi.fn(),
   photoRefetch: vi.fn(),
   reject: vi.fn(),
   approve: vi.fn(),
+  getPhoto: vi.fn(),
+  upload: vi.fn(),
+  confirm: vi.fn(),
 }))
 // oxlint-disable-next-line anti-slop/no-module-mocking
-vi.mock("@/generated/endpoints/admin/admin", () => ({
-  getListReviewQueueQueryKey: () => ["review-queue"],
-  useListReviewQueue: (params?: ListReviewQueueParams) => api.useQueue(params),
+vi.mock("@/generated/endpoints/admin/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof Admin>()),
+  getReviewPhoto: api.getPhoto,
+  requestReviewUpload: api.upload,
+  approveReview: api.confirm,
   useGetReviewPhoto: (id: string) => api.usePhoto(id),
-  useRejectReview: () => ({ mutate: api.reject, isPending: false }),
+  useRejectReview: () => useMutation({ mutationFn: api.reject }),
 }))
 // oxlint-disable-next-line anti-slop/no-module-mocking
 vi.mock("@/lib/photo-pixels", () => ({
@@ -120,30 +125,46 @@ const cell: ReviewItem = {
 
 function queue(items: ReviewItem[], total = items.length, pageNumber = 1) {
   return {
-    data: {
-      status: 200,
-      data: { data: items, meta: { total, page: pageNumber, limit: 8 } },
-    },
-    isPending: false,
-    isError: false,
+    status: 200,
+    data: { data: items, meta: { total, page: pageNumber, limit: 8 } },
   }
 }
 
-function renderQueue() {
+function renderQueue(
+  first:
+    | ReturnType<typeof queue>
+    | { status: number; data: { detail: string } } = queue([scan, cell]),
+  second?: ReturnType<typeof queue>
+) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
-  const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+  const firstKey = getListReviewQueueQueryKey({ page: 1, limit: 8 })
+  queryClient.setQueryData(firstKey, first)
+  if (second)
+    queryClient.setQueryData(
+      getListReviewQueueQueryKey({ page: 2, limit: 8 }),
+      second
+    )
   render(
     <QueryClientProvider client={queryClient}>
       <ReviewQueue />
     </QueryClientProvider>
   )
-  return { invalidate }
+  return () => queryClient.getQueryState(firstKey)?.isInvalidated
 }
 
 function itemNamed(kindLabel: string) {
   return screen.getByRole("region", { name: kindLabel })
+}
+
+async function expectScanRemoved() {
+  await vi.waitFor(() =>
+    expect(
+      screen.queryByRole("region", { name: "Switched to another candidate" })
+    ).toBeNull()
+  )
+  itemNamed("Print from Other prints")
 }
 
 function scanPhoto() {
@@ -153,7 +174,10 @@ function scanPhoto() {
 }
 
 beforeEach(() => {
-  api.useQueue.mockReturnValue(queue([scan, cell]))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(queue([cell]).data))
+  )
   api.usePhoto.mockImplementation((id: string) => ({
     data: {
       status: 200,
@@ -173,9 +197,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe("the review queue", () => {
+  it("marks a queue load error and lets the Admin retry once per click", async () => {
+    renderQueue({ status: 500, data: { detail: "private server details" } })
+
+    const alert = screen.getByRole("alert")
+    expect(alert.textContent).toBe("Could not load the review queue.")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    expect(screen.queryByText("private server details")).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+
+    await screen.findByRole("region", { name: "Print from Other prints" })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it("lists the waiting Corrections in the order the API gives, with the kind, the chosen Card and the scores", () => {
     renderQueue()
 
@@ -218,10 +258,13 @@ describe("the review queue", () => {
       ...cell,
       binder: { ...binder, corners: null },
     }
-    api.useQueue.mockReturnValue(queue([cornerless]))
-    renderQueue()
+    renderQueue(queue([cornerless]))
 
-    await screen.findByText("This cell has no corners to cut.")
+    const alert = await within(itemNamed("Print from Other prints")).findByRole(
+      "alert"
+    )
+    expect(alert.textContent).toBe("This cell has no corners to cut.")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
     expect(paintPixels).not.toHaveBeenCalled()
     const reject = within(itemNamed("Print from Other prints")).getByRole(
       "button",
@@ -230,11 +273,9 @@ describe("the review queue", () => {
     expect(reject.hasAttribute("disabled")).toBe(false)
   })
 
-  it("removes a rejected photo by refreshing the queue", () => {
-    api.reject.mockImplementation((_vars, options) =>
-      options.onSuccess({ status: 204 })
-    )
-    const { invalidate } = renderQueue()
+  it("removes a rejected photo by refreshing the queue", async () => {
+    api.reject.mockResolvedValue({ status: 204 })
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -242,15 +283,13 @@ describe("the review queue", () => {
       })
     )
 
-    expect(api.reject).toHaveBeenCalledWith({ id: "scan" }, expect.any(Object))
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["review-queue"] })
+    await expectScanRemoved()
+    expect(api.reject.mock.calls[0][0]).toEqual({ id: "scan" })
   })
 
-  it("tells the Admin when another Admin already decided the photo, and refreshes the queue", () => {
-    api.reject.mockImplementation((_vars, options) =>
-      options.onSuccess({ status: 409 })
-    )
-    const { invalidate } = renderQueue()
+  it("tells the Admin when another Admin already decided the photo, and refreshes the queue", async () => {
+    api.reject.mockResolvedValue({ status: 409 })
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -259,17 +298,18 @@ describe("the review queue", () => {
     )
 
     expect(
-      within(itemNamed("Switched to another candidate")).getByRole("alert")
-        .textContent
+      (
+        await within(itemNamed("Switched to another candidate")).findByRole(
+          "alert"
+        )
+      ).textContent
     ).toBe("Another Admin already decided this photo.")
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["review-queue"] })
+    await expectScanRemoved()
   })
 
-  it("says the photo is no longer waiting when the API answers not found", () => {
-    api.reject.mockImplementation((_vars, options) =>
-      options.onSuccess({ status: 404 })
-    )
-    const { invalidate } = renderQueue()
+  it("says the photo is no longer waiting when the API answers not found", async () => {
+    api.reject.mockResolvedValue({ status: 404 })
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -278,17 +318,18 @@ describe("the review queue", () => {
     )
 
     expect(
-      within(itemNamed("Switched to another candidate")).getByRole("alert")
-        .textContent
+      (
+        await within(itemNamed("Switched to another candidate")).findByRole(
+          "alert"
+        )
+      ).textContent
     ).toBe("This photo is no longer waiting for review.")
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["review-queue"] })
+    await expectScanRemoved()
   })
 
-  it("keeps the photo and says so when the rejection fails", () => {
-    api.reject.mockImplementation((_vars, options) =>
-      options.onSuccess({ status: 500 })
-    )
-    const { invalidate } = renderQueue()
+  it("keeps the photo and says so when the rejection fails", async () => {
+    api.reject.mockResolvedValue({ status: 500 })
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -296,11 +337,25 @@ describe("the review queue", () => {
       })
     )
 
-    expect(
-      within(itemNamed("Switched to another candidate")).getByRole("alert")
-        .textContent
-    ).toBe("Could not reject the photo. Try again.")
-    expect(invalidate).not.toHaveBeenCalled()
+    const item = within(itemNamed("Switched to another candidate"))
+    const alert = await item.findByRole("alert")
+    expect(alert.textContent).toBe("Could not reject the photo. Try again.")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    expect(item.getAllByRole("alert")).toHaveLength(1)
+    for (const name of ["Approve", "Reject"]) {
+      expect(
+        item.getByRole("button", { name }).getAttribute("aria-describedby")
+      ).toBe(alert.id)
+      expect(alert.id).not.toBe("")
+    }
+    expect(fetch).not.toHaveBeenCalled()
+
+    api.reject.mockResolvedValue({ status: 204 })
+    fireEvent.click(item.getByRole("button", { name: "Reject" }))
+
+    expect(item.queryByRole("alert")).toBeNull()
+    await expectScanRemoved()
+    expect(api.reject.mock.calls[1][0]).toEqual({ id: "scan" })
   })
 
   it("asks for a fresh photo address when the stored one has expired", () => {
@@ -319,7 +374,10 @@ describe("the review queue", () => {
 
     expect(api.photoRefetch).toHaveBeenCalledTimes(1)
     const item = itemNamed("Switched to another candidate")
-    within(item).getByText("The photo could not be loaded.")
+    const alert = within(item).getByRole("alert")
+    expect(alert.textContent).toBe("The photo could not be loaded.")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    expect(within(item).getAllByRole("alert")).toHaveLength(1)
 
     fireEvent.click(within(item).getByRole("button", { name: "Retry" }))
     fireEvent.error(scanPhoto())
@@ -338,35 +396,29 @@ describe("the review queue", () => {
   })
 
   it("pages through the queue, 8 at a time", () => {
-    api.useQueue.mockReturnValue(queue([scan, cell], 10))
-    renderQueue()
+    renderQueue(queue([scan, cell], 10), queue([cell], 10, 2))
 
-    expect(api.useQueue).toHaveBeenLastCalledWith({ page: 1, limit: 8 })
     screen.getByText("Page 1 of 2")
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }))
 
-    expect(api.useQueue).toHaveBeenLastCalledWith({ page: 2, limit: 8 })
+    screen.getByText("Page 2 of 2")
   })
 
   it("goes back to the last page when the queue shrinks under the one shown", () => {
     // The last photo of page 2 was decided: page 2 now answers empty, and the
     // queue fits on one page.
-    api.useQueue.mockImplementation((params?: ListReviewQueueParams) =>
-      params?.page === 2 ? queue([], 8, 2) : queue([scan, cell], 10)
-    )
-    renderQueue()
+    renderQueue(queue([scan, cell], 10), queue([], 8, 2))
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }))
 
-    expect(api.useQueue).toHaveBeenLastCalledWith({ page: 1, limit: 8 })
     screen.getByText("Page 1 of 2")
     expect(screen.queryByText("Nothing is waiting for review.")).toBeNull()
   })
 
   it("approves a photo, then asks for the queue again so the photo leaves it", async () => {
     api.approve.mockResolvedValue(undefined)
-    const { invalidate } = renderQueue()
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -375,9 +427,7 @@ describe("the review queue", () => {
     )
 
     await vi.waitFor(() => expect(api.approve).toHaveBeenCalledWith(scan))
-    await vi.waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["review-queue"] })
-    )
+    await expectScanRemoved()
   })
 
   it("keeps the photo in the queue and says why approval was refused", async () => {
@@ -387,7 +437,7 @@ describe("the review queue", () => {
         false
       )
     )
-    const { invalidate } = renderQueue()
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -401,13 +451,13 @@ describe("the review queue", () => {
     expect(alert.textContent).toBe(
       "Could not approve the photo: the uploaded photo is not a JPEG. Try again."
     )
-    expect(invalidate).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it("shows the conflict and asks for the queue again when another Admin decided the photo", async () => {
     const conflict = "Another Admin already decided this photo."
     api.approve.mockRejectedValue(new ApprovalRefused(conflict, true))
-    const { invalidate } = renderQueue()
+    renderQueue()
 
     fireEvent.click(
       within(itemNamed("Switched to another candidate")).getByRole("button", {
@@ -419,9 +469,124 @@ describe("the review queue", () => {
       itemNamed("Switched to another candidate")
     ).findByRole("alert")
     expect(alert.textContent).toBe(conflict)
-    await vi.waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["review-queue"] })
+    await expectScanRemoved()
+  })
+
+  it("shows rejection progress and prevents a second decision until it finishes", async () => {
+    let refuse!: (reason: Error) => void
+    api.reject.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject
+      })
     )
+    renderQueue()
+    const item = within(itemNamed("Switched to another candidate"))
+
+    fireEvent.click(item.getByRole("button", { name: "Reject" }))
+
+    await item.findByText("Rejecting the photo…")
+    for (const name of ["Approve", "Reject"]) {
+      const button = item.getByRole("button", { name })
+      expect(button.hasAttribute("disabled")).toBe(true)
+      fireEvent.click(button)
+    }
+    expect(api.reject).toHaveBeenCalledTimes(1)
+    expect(api.approve).not.toHaveBeenCalled()
+
+    refuse(new Error("private network failure"))
+    expect((await item.findByRole("alert")).textContent).toBe(
+      "Could not reject the photo. Try again."
+    )
+    expect(item.queryByRole("status")).toBeNull()
+    expect(
+      item.getByRole("button", { name: "Reject" }).hasAttribute("disabled")
+    ).toBe(false)
+  })
+
+  it("retries a failed upload only on request and keeps its Correction identity after paging to a Reprint", async () => {
+    const actual = await vi.importActual<typeof ReviewApproval>(
+      "@/lib/review-approval"
+    )
+    api.approve.mockImplementation(actual.approveCorrection)
+    const reprint: ReviewItem = {
+      ...scan,
+      id: "other-print",
+      kind: "reprint",
+      card: {
+        ...pikachu,
+        id: "pikachu-reprint",
+        localId: "99",
+        expansionSet: { ...pikachu.expansionSet, id: "other-set", code: "OS" },
+      },
+    }
+    api.getPhoto.mockResolvedValue({
+      status: 200,
+      data: { data: { url: "https://photos.test/scan.jpg" } },
+    })
+    api.upload.mockResolvedValue({
+      status: 200,
+      data: {
+        data: { url: "https://upload.test/scan", key: "reviewed/scan.jpg" },
+      },
+    })
+    api.confirm.mockResolvedValue({ status: 204 })
+    let finishUpload!: (response: Response) => void
+    const put = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishUpload = resolve
+          })
+      )
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        init?.method === "PUT"
+          ? put()
+          : Promise.resolve(
+              _url.includes("/admin/reviews")
+                ? Response.json(queue([reprint], 9, 2).data)
+                : new Response("scan-jpeg")
+            )
+      )
+    )
+    const invalidated = renderQueue(queue([scan], 9), queue([reprint], 9, 2))
+    const original = within(itemNamed("Switched to another candidate"))
+
+    fireEvent.click(original.getByRole("button", { name: "Approve" }))
+
+    const alert = await original.findByRole("alert")
+    expect(alert.textContent).toBe("Could not approve the photo. Try again.")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    expect(original.getAllByRole("alert")).toHaveLength(1)
+    expect(api.confirm).not.toHaveBeenCalled()
+    expect(api.upload).toHaveBeenCalledTimes(1)
+    expect(invalidated()).toBe(false)
+
+    fireEvent.click(original.getByRole("button", { name: "Approve" }))
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+    await original.findByText("Approving the photo…")
+    expect(original.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+
+    const other = within(itemNamed("Print from Other prints"))
+    other.getByText("OS 99")
+    expect(other.queryByRole("alert")).toBeNull()
+    expect(
+      other.getByRole("button", { name: "Approve" }).hasAttribute("disabled")
+    ).toBe(false)
+    finishUpload(new Response(null, { status: 200 }))
+
+    await vi.waitFor(() => expect(invalidated()).toBe(true))
+    expect(api.confirm).toHaveBeenCalledExactlyOnceWith("scan", {
+      key: "reviewed/scan.jpg",
+    })
+    expect(api.upload.mock.calls.map(([id]) => id)).toEqual(["scan", "scan"])
+    expect(api.getPhoto.mock.calls.map(([id]) => id)).toEqual(["scan", "scan"])
+    expect(other.queryByRole("alert")).toBeNull()
+    expect(other.queryByText("Approving the photo…")).toBeNull()
   })
 
   it("holds both decisions on the photo while an approval is in flight", async () => {

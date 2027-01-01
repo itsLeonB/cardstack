@@ -17,6 +17,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   getListTradesQueryKey,
@@ -27,6 +28,7 @@ import {
 } from "@/generated/endpoints/trades/trades"
 import type { TradeSummary } from "@/generated/models"
 import { NETWORK_ERROR } from "@/lib/collections"
+import { authLostHandled } from "@/lib/http"
 import { formatAge } from "@/lib/date"
 import { pageHead } from "@/lib/site"
 import { CANCELLABLE_STATUSES, tradeStatusLabel } from "@/lib/trade-status"
@@ -59,6 +61,7 @@ function TradesPage() {
                     })
                     return
                   }
+                  if (authLostHandled(response)) return
                   toast.error(
                     response.data.detail ?? "Could not start this Trade."
                   )
@@ -97,11 +100,8 @@ function TradesList() {
     <section className="flex flex-col gap-2">
       <h2 className="text-sm font-medium">Your Trades</h2>
       {trades === null ? (
-        <div
-          role="alert"
-          className="flex flex-col items-start gap-2 text-sm text-destructive"
-        >
-          <p>Could not load your Trades.</p>
+        <div className="flex flex-col items-start gap-2">
+          <FieldError>Could not load your Trades.</FieldError>
           <Button
             type="button"
             className="min-h-11"
@@ -137,6 +137,7 @@ function DiscardTradeDialog({ slug }: { slug: string }) {
       { slug },
       {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status !== 204) {
             setError(response.data.detail ?? "Could not discard this Trade.")
             return
@@ -178,11 +179,7 @@ function DiscardTradeDialog({ slug }: { slug: string }) {
             undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <FieldError>{error}</FieldError>}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelRef}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -244,6 +241,7 @@ function TradeRow({ trade }: { trade: TradeSummary }) {
                   { slug },
                   {
                     onSuccess: (response) => {
+                      if (authLostHandled(response)) return
                       void queryClient.invalidateQueries({
                         queryKey: getListTradesQueryKey(),
                       })

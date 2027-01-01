@@ -3,12 +3,14 @@ import { useQueryClient } from "@tanstack/react-query"
 import { RiShareLine } from "@remixicon/react"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
 import {
   useShareWishlist,
   useUnshareWishlist,
   useGetWishlist,
 } from "@/generated/endpoints/wishlist/wishlist"
+import { authLostHandled } from "@/lib/http"
 import { NETWORK_ERROR } from "@/lib/collections"
 import {
   invalidateSharedWishlist,
@@ -73,12 +75,18 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
           Share
         </Button>
         {loadFailed && (
-          <div role="alert" className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-destructive">Could not load sharing</p>
-            <Button variant="outline" size="sm" onClick={() => void refresh()}>
-              Retry
-            </Button>
-          </div>
+          <FieldError>
+            <div className="flex flex-wrap items-center gap-2">
+              <p>Could not load sharing</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refresh()}
+              >
+                Retry
+              </Button>
+            </div>
+          </FieldError>
         )}
       </div>
     )
@@ -90,6 +98,7 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
     if (next)
       share.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 200) await refresh()
           else
             setError(response.data.detail ?? "Could not share your Wishlist.")
@@ -99,6 +108,7 @@ export function WishlistShare({ search = {} }: { search?: WishlistFilters }) {
     else
       unshare.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 204) await refresh()
           else
             setError(

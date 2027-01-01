@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
+import { useForm } from "@tanstack/react-form"
+import { Field, FieldError } from "@/components/ui/field"
+import {
+  blurValidationLogic,
+  focusFirstInvalidField,
+  revalidateBlurredField,
+  submitValidatedForm,
+} from "@/lib/form-validation"
 import { z } from "zod"
 import { useQueryClient } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
@@ -24,6 +32,7 @@ import {
   useReplaceBinderPage,
 } from "@/generated/endpoints/binder/binder"
 import {
+  ReplaceBinderPageBody,
   ReplaceBinderPageResponse,
   ResolveBinderPageConfirmationResponse,
 } from "@/generated/endpoints/binder/binder.zod"
@@ -34,6 +43,7 @@ import type {
   CardSummary,
 } from "@/generated/models"
 import { invalidateBinder, refreshAfterSlotWrite } from "@/lib/binder"
+import { authLostHandled } from "@/lib/http"
 import { errorDetail, NETWORK_ERROR } from "@/lib/collections"
 import {
   assertPageReviewReady,
@@ -175,7 +185,14 @@ export function ScanPageFlow({
   const grid: Grid = { rows: page.layout.rows, columns: page.layout.columns }
   const longSide = frameLongSide(grid)
   const [frame, setFrame] = useState<Blob>()
-  const [corners, setCorners] = useState<Corners>(CENTRED)
+  const cornerFormElement = useRef<HTMLFormElement>(null)
+  const cornersErrorId = useId()
+  const cornerForm = useForm({
+    defaultValues: { corners: CENTRED },
+    validationLogic: blurValidationLogic,
+    onSubmitInvalid: () => focusFirstInvalidField(cornerFormElement.current),
+    onSubmit: async ({ value }) => cutAndMatch(value.corners),
+  })
   // The photo and corners the cells were cut from. Only a successful cut sets them, so they always match the cells, even when a new photo is taken before cutting.
   const [cutFrom, setCutFrom] = useState<{ photo?: Blob; corners?: Corners }>({
     photo: resume?.photo,
@@ -222,7 +239,9 @@ export function ScanPageFlow({
   // Slots stored as Unidentified because the server did not know the Card.
   const [unknownCards, setUnknownCards] = useState<BinderSlotResult[]>()
   const scanFilter = useScanFilter()
-  const matches = usePageMatches(resume?.cells, scanFilter.filter)
+  const matches = usePageMatches(resume?.cells, scanFilter.filter, confirm)
+  const reviewFormElement = useRef<HTMLFormElement>(null)
+  const reviewErrorId = useId()
   const frameUrl = useObjectUrl(frame)
   const queryClient = useQueryClient()
   const replace = useReplaceBinderPage()
@@ -310,7 +329,6 @@ export function ScanPageFlow({
   const changed = targets.map(
     (target, index) => target !== null && changesSlot(target, slotAt(index))
   )
-  const cornersError = cornersProblem(corners)
 
   async function takeFrame(take: () => Promise<Blob>) {
     setError(null)
@@ -321,7 +339,7 @@ export function ScanPageFlow({
     }
   }
 
-  async function cutAndMatch() {
+  async function cutAndMatch(corners: Corners) {
     if (!frame || cornersProblem(corners)) return
     setError(null)
     setCutting(true)
@@ -362,7 +380,7 @@ export function ScanPageFlow({
     matches.reprint(index, card, position)
   }
 
-  async function confirm() {
+  async function confirm(): Promise<void> {
     // A cell still queued or loading holds the Confirm, marked or not.
     if (
       !reviewRevision ||
@@ -417,7 +435,11 @@ export function ScanPageFlow({
       const response = await replace.mutateAsync({
         id: collectionId,
         page: page.page,
-        data: { slots, operationId: attemptId, expectedVersion: pageVersion },
+        data: ReplaceBinderPageBody.parse({
+          slots,
+          operationId: attemptId,
+          expectedVersion: pageVersion,
+        }),
       })
       if (response.status !== 200) {
         const refusal = z
@@ -431,12 +453,15 @@ export function ScanPageFlow({
           response.status >= 500 ||
           response.status === 409 ||
           !refusal.success
-        )
+        ) {
+          if (authLostHandled(response)) return
           throw new Error("The save result is unknown")
+        }
         if (!memoryFallback) await setPageReviewConfirmation(key, undefined)
         confirmation.current = undefined
         setConfirmationState(undefined)
-        setError(refusal.data.detail ?? "Could not save this Page.")
+        if (!authLostHandled(response))
+          setError(refusal.data.detail ?? "Could not save this Page.")
         return
       }
       const parsed = ReplaceBinderPageResponse.safeParse(response.data)
@@ -532,6 +557,7 @@ export function ScanPageFlow({
           page.page,
           attemptId
         )
+        if (authLostHandled(response)) return
         if (response.status !== 200)
           throw new Error(
             errorDetail(response, "Could not check the save result.") ??
@@ -544,6 +570,7 @@ export function ScanPageFlow({
         const { outcome, result } = parsed.data.data
         if (outcome === "not-saved" && !retire) {
           const fresh = await getBinderPage(collectionId, page.page)
+          if (authLostHandled(fresh)) return
           if (fresh.status === 404) {
             setRescanRequired(true)
             setError(
@@ -673,11 +700,7 @@ export function ScanPageFlow({
             </Button>
           }
         />
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <FieldError>{error}</FieldError>}
 
         {confirmationState === "confirmed" ? (
           <div className="flex flex-col gap-3">
@@ -745,7 +768,17 @@ export function ScanPageFlow({
             </Button>
           </div>
         ) : reviewing ? (
-          <div className="flex flex-col gap-3" inert={confirming}>
+          <form
+            ref={reviewFormElement}
+            className="flex flex-col gap-3"
+            inert={confirming}
+            noValidate
+            onSubmit={async (event) => {
+              event.preventDefault()
+              await submitValidatedForm(matches.form)
+              focusFirstInvalidField(reviewFormElement.current)
+            }}
+          >
             <p role="status" className="text-sm">
               {matches.pending ? "Matching the cells…" : "Check each cell."}
             </p>
@@ -756,26 +789,67 @@ export function ScanPageFlow({
               </p>
             )}
             <PhotoUseNotice />
-            <PageReview
-              cells={matches.cells}
-              grid={grid}
-              facets={scanFilter.facets}
-              changed={changed}
-              onRetry={matches.retry}
-              onChoose={chooseCard}
-              onReprint={reprintCell}
-              onMark={markCell}
-            />
+            <matches.form.Field
+              name="cells"
+              validators={{
+                onDynamic: ({ value }) => {
+                  if (matches.pending) return undefined
+                  const slots = value.map(slotTarget)
+                  return slots.length === grid.rows * grid.columns &&
+                    ReplaceBinderPageBody.pick({ slots: true }).safeParse({
+                      slots,
+                    }).success
+                    ? undefined
+                    : {
+                        message:
+                          "Review every cell in this Page. Adjust the corners and cut the photo again.",
+                      }
+                },
+              }}
+              listeners={{ onChange: revalidateBlurredField }}
+            >
+              {(field) => (
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <div
+                    tabIndex={-1}
+                    aria-label="Page cells"
+                    role="group"
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      !field.state.meta.isValid ? reviewErrorId : undefined
+                    }
+                    onBlur={field.handleBlur}
+                    className="rounded-md aria-invalid:border aria-invalid:border-destructive"
+                  >
+                    <PageReview
+                      cells={field.state.value}
+                      grid={grid}
+                      facets={scanFilter.facets}
+                      changed={changed}
+                      onRetry={matches.retry}
+                      onChoose={chooseCard}
+                      onReprint={reprintCell}
+                      onMark={markCell}
+                    />
+                  </div>
+                  <FieldError
+                    id={reviewErrorId}
+                    errors={field.state.meta.errors}
+                  />
+                </Field>
+              )}
+            </matches.form.Field>
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={matches.pending || replace.isPending}
-                onClick={() => void confirm()}
+                type="submit"
               >
                 {replace.isPending ? "Saving…" : "Confirm"}
               </Button>
               <Button
                 variant="outline"
                 disabled={replace.isPending}
+                type="button"
                 onClick={() =>
                   leave(() => {
                     setReviewing(false)
@@ -786,38 +860,63 @@ export function ScanPageFlow({
                 {frame ? "Adjust corners" : "Scan again"}
               </Button>
             </div>
-          </div>
+          </form>
         ) : frame && frameUrl ? (
-          <div className="flex flex-col gap-3">
+          <form
+            ref={cornerFormElement}
+            className="flex flex-col gap-3"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!cutting) void submitValidatedForm(cornerForm)
+            }}
+          >
             <p className="text-sm">
               Drag the four corners onto the outer corners of the pockets.
             </p>
-            <PageCorners
-              src={frameUrl}
-              corners={corners}
-              onChange={setCorners}
-            />
-            {cornersError && (
-              <p role="alert" className="text-sm text-destructive">
-                {cornersError}
-              </p>
-            )}
+            <cornerForm.Field
+              name="corners"
+              validators={{
+                onDynamic: ({ value }) => {
+                  const message = cornersProblem(value)
+                  return message ? { message } : undefined
+                },
+              }}
+              listeners={{ onChange: revalidateBlurredField }}
+            >
+              {(field) => (
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <PageCorners
+                    src={frameUrl}
+                    corners={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    invalid={!field.state.meta.isValid}
+                    errorId={
+                      !field.state.meta.isValid ? cornersErrorId : undefined
+                    }
+                  />
+                  <FieldError
+                    id={cornersErrorId}
+                    errors={field.state.meta.errors}
+                  />
+                </Field>
+              )}
+            </cornerForm.Field>
             <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={cutting || cornersError !== null}
-                onClick={() => void cutAndMatch()}
-              >
+              <Button type="submit" disabled={cutting}>
                 {cutting ? "Cutting…" : "Cut and match"}
               </Button>
               <Button
                 variant="outline"
                 disabled={cutting}
+                type="button"
                 onClick={() => setFrame(undefined)}
               >
                 Retake photo
               </Button>
             </div>
-          </div>
+          </form>
         ) : (
           <div className="flex flex-col gap-3">
             <ScanFilterBar

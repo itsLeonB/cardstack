@@ -1,11 +1,13 @@
 import { useState } from "react"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import {
   useGetInventorySharing,
   useShareInventory,
   useUnshareInventory,
 } from "@/generated/endpoints/inventory/inventory"
+import { authLostHandled } from "@/lib/http"
 import { NETWORK_ERROR } from "@/lib/collections"
 import { stringifySharedCatalogSearch } from "@/lib/catalog-search"
 import type { CatalogFilters } from "@/lib/catalog-search"
@@ -28,12 +30,14 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
           Share
         </Button>
         {!state.isFetching && (
-          <div role="alert" className="flex items-center gap-2">
-            <p className="text-sm text-destructive">Could not load sharing</p>
-            <Button variant="outline" onClick={() => void state.refetch()}>
-              Retry
-            </Button>
-          </div>
+          <FieldError>
+            <div className="flex flex-wrap items-center gap-2">
+              <p>Could not load sharing</p>
+              <Button variant="outline" onClick={() => void state.refetch()}>
+                Retry
+              </Button>
+            </div>
+          </FieldError>
         )}
       </div>
     )
@@ -43,6 +47,7 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
     if (next)
       share.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 200) await state.refetch()
           else
             setError(
@@ -54,6 +59,7 @@ export function InventoryShare({ search = {} }: { search?: CatalogFilters }) {
     else
       unshare.mutate(undefined, {
         onSuccess: async (response) => {
+          if (authLostHandled(response)) return
           if (response.status === 204) await state.refetch()
           else
             setError(

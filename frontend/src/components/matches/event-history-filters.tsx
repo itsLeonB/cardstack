@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import {
   Select,
   SelectContent,
@@ -108,7 +108,7 @@ export function EventHistoryFilters({
       </div>
       {failed && (
         <div className="flex flex-wrap items-center gap-3">
-          <p role="alert">Could not load Deck filters.</p>
+          <FieldError>Could not load Deck filters.</FieldError>
           <Button variant="outline" onClick={() => void choices.refetch()}>
             Retry Decks
           </Button>

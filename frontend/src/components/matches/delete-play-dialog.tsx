@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useRef } from "react"
 import { useMutation } from "@tanstack/react-query"
 import {
@@ -13,6 +14,7 @@ import {
 import { deleteEvent, deleteRound } from "@/generated/endpoints/events/events"
 import type { EventSummary, RoundSummary } from "@/generated/models"
 import { clerkAuth } from "@/lib/clerk-auth"
+import { PlayDeletionError } from "@/lib/events"
 import { errorDetail } from "@/lib/collections"
 import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
@@ -50,7 +52,9 @@ export function DeletePlayDialog({
       )
       if (response.status === 404 || response.status === 409) onChanged()
       if (response.status !== 204)
-        throw new Error(errorDetail(response, "Could not delete this record."))
+        throw new PlayDeletionError(
+          errorDetail(response, "Could not delete this record.")
+        )
       return response
     },
   })
@@ -77,7 +81,13 @@ export function DeletePlayDialog({
             This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {deletion.isError && <p role="alert">{deletion.error.message}</p>}
+        {deletion.isError && (
+          <FieldError>
+            {deletion.error instanceof PlayDeletionError
+              ? deletion.error.message
+              : "Could not delete this record."}
+          </FieldError>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel} disabled={deletion.isPending}>
             Cancel

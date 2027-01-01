@@ -55,10 +55,12 @@ export function CatalogFailureDetails({
                   setCopyStatus(null)
                   try {
                     await navigator.clipboard.writeText(lines.join("\n"))
+                    toast.dismiss("catalog-copy")
                     setCopyStatus("Safe details copied.")
                   } catch {
                     toast.error(
-                      "Could not copy. Select the details and copy them manually."
+                      "Could not copy. Select the details and copy them manually.",
+                      { id: "catalog-copy" }
                     )
                   }
                 }}

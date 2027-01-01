@@ -115,7 +115,10 @@ describe("PendingReviewNotice", () => {
           ).toBeNull()
         )
       } else {
-        expect(await screen.findByText(/Page was saved/)).toBeTruthy()
+        expect((await screen.findByRole("status")).textContent).toMatch(
+          /Page was saved/
+        )
+        expect(screen.queryByRole("alert")).toBeNull()
         expect(await loadPageReview(saved)).toBeDefined()
         await user.click(
           await screen.findByRole("button", { name: "Clean up Page 7 review" })
@@ -200,9 +203,9 @@ describe("PendingReviewNotice", () => {
       })
     try {
       await user.click(button)
-      expect((await screen.findByRole("alert")).textContent).toMatch(
-        /Could not clean up/
-      )
+      const alert = await screen.findByRole("alert")
+      expect(alert.textContent).toMatch(/Could not clean up/)
+      expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
       expect((await loadPageReview(saved))?.confirmation).toBe("confirmed")
       failure.mockRestore()
       await user.click(

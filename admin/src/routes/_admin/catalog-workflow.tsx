@@ -1,4 +1,5 @@
 import { toast } from "sonner"
+import { FieldError } from "@/components/ui/field"
 import type { CatalogRunView } from "@/generated/models/catalogRunView"
 import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -117,13 +118,17 @@ function CatalogWorkflowPage() {
       retry: false,
       onMutate: () => {
         setWorkerMessage(null)
-        return { attemptID: attempt?.id }
+        return { attemptID: attempt?.id, notice: `worker-check:${attempt?.id}` }
       },
       onSuccess: async (response, _variables, context) => {
         if (response.status !== 200) {
-          toast.error(response.data.detail ?? "Could not check worker status.")
+          toast.error(
+            response.data.detail ?? "Could not check worker status.",
+            { id: context.notice }
+          )
           return
         }
+        toast.dismiss(context.notice)
         const status = response.data.data.status
         setWorkerMessage({
           attemptID: context?.attemptID,
@@ -137,9 +142,10 @@ function CatalogWorkflowPage() {
         })
         await client.invalidateQueries({ queryKey: getGetCatalogRunQueryKey() })
       },
-      onError: () =>
+      onError: (_error, _variables, context) =>
         toast.error(
-          "Could not check worker status. No interruption was confirmed."
+          "Could not check worker status. No interruption was confirmed.",
+          { id: context?.notice }
         ),
     },
   })
@@ -241,12 +247,12 @@ function CatalogWorkflowPage() {
           }}
         />
       ) : null}
-      {error && <p role="alert">{error}</p>}
+      {error && <FieldError>{error}</FieldError>}
       {query.isPending ? (
         <p>Loading workflow…</p>
       ) : query.isError || !view ? (
-        <div role="alert" className="flex flex-col items-start gap-3">
-          <p>Could not load the workflow.</p>
+        <div className="flex flex-col items-start gap-3">
+          <FieldError>Could not load the workflow.</FieldError>
           <Button variant="outline" onClick={() => query.refetch()}>
             Retry loading
           </Button>
@@ -258,8 +264,8 @@ function CatalogWorkflowPage() {
           className="flex flex-col gap-4"
         >
           {view.reportError && (
-            <div role="alert" className="flex flex-col items-start gap-3">
-              <p>{view.reportError}</p>
+            <div className="flex flex-col items-start gap-3">
+              <FieldError>{view.reportError}</FieldError>
               <Button variant="outline" onClick={() => query.refetch()}>
                 Retry report
               </Button>
@@ -385,7 +391,7 @@ function CatalogWorkflowPage() {
               : ""}{" "}
             · {steps.get(selected.step) ?? selected.step}
           </p>
-          {selected.error && <p role="alert">{selected.error}</p>}
+          {selected.error && <FieldError>{selected.error}</FieldError>}
           {attempt ? (
             <section
               aria-label="Attempt report"
@@ -553,7 +559,7 @@ function CatalogWorkflowPage() {
                     {step.failures && step.failures.length > 0 && (
                       <CatalogFailureDetails failures={step.failures} />
                     )}
-                    {step.error && <p role="alert">{step.error}</p>}
+                    {step.error && <FieldError>{step.error}</FieldError>}
                     {step.error && (
                       <p>
                         Affected {step.unit}: {step.affectedCount ?? "Unknown"}
@@ -656,13 +662,12 @@ function CatalogWorkflowPage() {
                                 </p>
                               )}
                               {(source.failures ?? []).map((failure) => (
-                                <p
-                                  role="alert"
+                                <FieldError
                                   key={failure.operation + failure.reason}
                                 >
                                   {failure.operation.replaceAll("-", " ")}:{" "}
                                   {failure.reason}
-                                </p>
+                                </FieldError>
                               ))}
                             </section>
                           ))
@@ -756,16 +761,16 @@ function CatalogWorkflowPage() {
               ))}
             </section>
           ) : view.reportError ? null : attemptNumber ? (
-            <p role="alert">
+            <FieldError>
               The selected attempt report was not recorded for this run.
-            </p>
+            </FieldError>
           ) : selected.state === "pending" && selected.attemptNumber === 0 ? (
             <p>Waiting for worker. No attempt has started.</p>
           ) : selected.attemptNumber > 0 ? (
-            <p role="alert">
+            <FieldError>
               Reporting incomplete. The attempt report is unavailable; do not
               infer outcomes from old totals.
-            </p>
+            </FieldError>
           ) : (
             <p>
               Legacy run: no attempt history was recorded. Saved totals below
@@ -885,11 +890,13 @@ function CatalogRestart({
           {preview.isFetching ? (
             <p role="status">Checking saved work…</p>
           ) : preview.isError || !data ? (
-            <div role="alert">
-              {preview.data?.status !== 200
-                ? (preview.data?.data.detail ??
-                  "Could not load Restart preview.")
-                : "Could not load Restart preview."}
+            <div>
+              <FieldError>
+                {preview.data?.status !== 200
+                  ? (preview.data?.data.detail ??
+                    "Could not load Restart preview.")
+                  : "Could not load Restart preview."}
+              </FieldError>
               <Button variant="outline" onClick={() => void preview.refetch()}>
                 Retry preview
               </Button>
@@ -930,12 +937,12 @@ function CatalogRestart({
                 {data.work.knownJobs.join(", ") || "None"}.
               </p>
               {data.requiresConfirmation && (
-                <p role="alert">
+                <FieldError>
                   Provider acceptance is unknown for{" "}
                   {data.work.unknownSubmissions.length} saved submissions.
                   Restart may create another billable job and duplicate charges.
                   Continue only if you accept this risk.
-                </p>
+                </FieldError>
               )}
               <Button
                 disabled={busy}

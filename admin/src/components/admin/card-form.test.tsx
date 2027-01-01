@@ -39,11 +39,12 @@ function json<T>(status: number, body: T) {
 }
 
 interface Stub {
+  failOptions?: string
   /** The lookup of the Card at a collector number; defaults to "no such card". */
-  lookup?: (localId: string, cardId: string) => Response
-  create?: () => Response
+  lookup?: (localId: string, cardId: string) => Response | Promise<Response>
+  create?: () => Response | Promise<Response>
   update?: () => Response
-  confirm?: () => Response
+  confirm?: () => Response | Promise<Response>
 }
 
 const missing = () => json(404, { status: 404, detail: "card not found" })
@@ -53,6 +54,8 @@ const stored = () =>
   json(200, {
     data: {
       id: "c9",
+      expansionSetId: "set-1",
+      localId: "002",
       name: "Typo",
       category: "Trainer",
       tags: ["Supporter"],
@@ -63,7 +66,7 @@ const stored = () =>
   })
 
 /** The API as the form meets it: lookups, the create and update, the upload calls. */
-function stubApi({ lookup, create, update, confirm }: Stub = {}) {
+function stubApi({ lookup, create, update, confirm, failOptions }: Stub = {}) {
   const calls: Call[] = []
   vi.stubGlobal(
     "fetch",
@@ -75,6 +78,10 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
         calls.push({ method, path, body: init?.body })
       }
 
+      if (path === failOptions) {
+        failOptions = undefined
+        return json(503, { detail: "internal" })
+      }
       if (path === "/catalog/series") {
         return json(200, {
           data: {
@@ -118,7 +125,7 @@ function stubApi({ lookup, create, update, confirm }: Stub = {}) {
 /** Everything the form sent that changes something: no lookups. */
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET")
 
-async function renderForm() {
+function mountForm() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -127,8 +134,33 @@ async function renderForm() {
       <CardForm />
     </QueryClientProvider>
   )
+  return queryClient
+}
+
+it.each([
+  ["series", "Expansion Sets", /SM-P/],
+  ["rarities", "rarities", /Double Rare/],
+] as const)(
+  "retries failed %s choices without clearing the draft",
+  async (path, label, option) => {
+    stubApi({ failOptions: "/catalog/" + path })
+    mountForm()
+    const input = screen.getByLabelText<HTMLInputElement>("Collector number")
+    fireEvent.change(input, { target: { value: "009" } })
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      "Could not load " + label
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+    await screen.findByRole("option", { name: option })
+    expect(input.value).toBe("009")
+  }
+)
+
+async function renderForm() {
+  const client = mountForm()
   await screen.findByRole("option", { name: /SM-P/ })
   await screen.findByRole("option", { name: "Double Rare" })
+  return client
 }
 
 function fill(fields: Record<string, string>) {
@@ -168,6 +200,27 @@ const created = (imageUrl?: string) =>
   json(201, { data: { id: "c1", imageUrl } })
 
 describe("CardForm details, a new card", () => {
+  it("validates the name on blur and clears its linked error during correction", async () => {
+    const calls = stubApi()
+    await renderForm()
+    const name = screen.getByLabelText("Name")
+    fireEvent.change(name, { target: { value: "   " } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.blur(name)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toMatch(/Name is required/)
+    expect(error.querySelector("svg")).not.toBeNull()
+    expect(name.getAttribute("aria-invalid")).toBe("true")
+    expect(name.getAttribute("aria-describedby")).toBe(error.id)
+    fireEvent.change(name, { target: { value: "Pikachu" } })
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(name.getAttribute("aria-invalid")).toBe("false")
+    fireEvent.change(name, { target: { value: "x".repeat(201) } })
+    expect((await screen.findByRole("alert")).textContent).toMatch(/200/)
+    fireEvent.change(name, { target: { value: "Pikachu" } })
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(writes(calls)).toEqual([])
+  })
   it("creates a card without an image and says it stays hidden", async () => {
     const calls = stubApi({ create: () => created() })
     await renderForm()
@@ -232,7 +285,15 @@ describe("CardForm details, a new card", () => {
 
     save()
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(/name/i)
+    const errors = await screen.findAllByRole("alert")
+    expect(errors.map((error) => error.textContent).join(" ")).toMatch(/name/i)
+    expect(document.activeElement).toBe(screen.getByLabelText("Expansion set"))
+    expect(
+      screen.getByLabelText("Collector number").getAttribute("aria-invalid")
+    ).toBe("true")
+    expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe(
+      "true"
+    )
     expect(calls).toEqual([])
   })
 
@@ -297,6 +358,88 @@ describe("CardForm details, a new card", () => {
     expect(value("Name")).toBe("Pikachu")
   })
 
+  it.each(["success", "network failure"])(
+    "keeps edits made after Save while loading default rarity: %s",
+    async (outcome) => {
+      let finish!: (response: Response) => void
+      let fail!: (reason: Error) => void
+      const reply = new Promise<Response>((resolve, reject) => {
+        finish = resolve
+        fail = reject
+      })
+      const calls = stubApi({
+        create: () => json(201, { data: { id: "c9" } }),
+        lookup: vi
+          .fn<() => Response | Promise<Response>>(stored)
+          .mockImplementationOnce(missing)
+          .mockImplementationOnce(() => reply),
+      })
+      await renderForm()
+      await enter("009")
+      fill({ Name: "Pikachu" })
+      save()
+      await screen.findByText(/Saved SM-P 009/)
+      await screen.findByText(/Checking for an existing card/)
+      fill({ Name: "Raichu" })
+      await chooseImage()
+      if (outcome === "network failure") {
+        fail(new TypeError("Failed to fetch"))
+        const retry = await screen.findByRole("button", {
+          name: "Retry lookup",
+        })
+        expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+          "disabled",
+          true
+        )
+        save()
+        fireEvent.click(retry)
+      } else finish(stored())
+      await screen.findByText(EXISTING_CARD)
+      expect(value("Name")).toBe("Raichu")
+      expect(value("Rarity")).toBe("r-2")
+      expect(screen.getByRole("img", { name: /Preview/ })).not.toBeNull()
+      save()
+      await vi.waitFor(() =>
+        expect(writes(calls).map(({ method, path }) => [method, path])).toEqual(
+          [
+            ["POST", "/admin/cards"],
+            ["PUT", "/admin/cards/c9"],
+          ]
+        )
+      )
+    }
+  )
+
+  it.each(["009", "025"])(
+    "keeps edits and a replacement photo for %s made while Save and next is pending",
+    async (number) => {
+      let finishReply!: (value: Response) => void
+      const reply = new Promise<Response>((resolve) => {
+        finishReply = resolve
+      })
+      let saved = false
+      const calls = stubApi({
+        create: () => reply,
+        lookup: (localId) =>
+          saved && localId === "009" ? stored() : missing(),
+      })
+      await renderForm()
+      await enter("009")
+      fill({ Name: "Pikachu" })
+      fireEvent.click(screen.getByRole("button", { name: "Save and next" }))
+      await vi.waitFor(() => expect(writes(calls)).toHaveLength(1))
+      fill({ "Collector number": number, Name: "Raichu" })
+      await chooseImage()
+      saved = true
+      finishReply(json(201, { data: { id: "c9" } }))
+      await screen.findByText(/Saved SM-P 009/)
+      if (number === "009") await screen.findByText(EXISTING_CARD)
+      expect(value("Collector number")).toBe(number)
+      expect(value("Name")).toBe("Raichu")
+      expect(screen.getByRole("img", { name: /Preview/ })).not.toBeNull()
+    }
+  )
+
   it("forgets the chosen image when it moves to the next number", async () => {
     stubApi()
     await renderForm()
@@ -314,19 +457,53 @@ describe("CardForm details, a new card", () => {
     )
   })
 
-  it("sends nothing while the lookup cannot say whether the card exists", async () => {
+  it("does not create from a cached 404 after a failed refetch", async () => {
     const calls = stubApi({
-      lookup: () => json(500, { status: 500, detail: "boom" }),
+      lookup: vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(missing())
+        .mockRejectedValue(new Error("offline")),
+    })
+    const client = await renderForm()
+    await enter("002")
+    fill({ Name: "Draft" })
+    await client.refetchQueries()
+    await screen.findByRole("button", { name: "Retry lookup" })
+    expect(screen.queryByText(NEW_CARD)).toBeNull()
+    save()
+    expect(writes(calls)).toEqual([])
+  })
+
+  it("sends nothing while the lookup cannot say whether the card exists", async () => {
+    let finish!: (response: Response) => void
+    const reply = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    const calls = stubApi({
+      lookup: vi
+        .fn<() => Response | Promise<Response>>(missing)
+        .mockImplementationOnce(() => reply),
     })
     await renderForm()
 
     fill({ "Expansion set": "set-1", "Collector number": "002", Name: "X" })
+    await screen.findByText(/Checking for an existing card/)
+    save()
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true
+    )
+    finish(json(500, { status: 500 }))
     await screen.findByText(/Could not check whether this card exists\./)
     save()
 
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /Could not check/
     )
+    fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+    await screen.findByText(/New card./)
+    expect(value("Name")).toBe("X")
+    expect(screen.queryByRole("alert")).toBeNull()
     expect(writes(calls)).toEqual([])
   })
 })
@@ -369,6 +546,74 @@ describe("CardForm details, an existing card", () => {
       rarityId: "r-2",
       illustrator: "Arita",
     })
+  })
+
+  it("keeps an unsaved print and photo through a failed refetch and Retry", async () => {
+    const calls = stubApi({
+      lookup: vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(stored())
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(stored())
+        .mockRejectedValue(new Error("offline")),
+    })
+    const client = await renderForm()
+    fill({ "Card ID": "c9" })
+    await screen.findByDisplayValue("Typo")
+    fill({ Name: "Draft", Illustrator: "Artist" })
+    await chooseImage()
+
+    await client.refetchQueries()
+    const retry = await screen.findByRole("button", { name: "Retry lookup" })
+    expect(value("Name")).toBe("Draft")
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true
+    )
+    expect(screen.getByRole("button", { name: "Upload image" })).toHaveProperty(
+      "disabled",
+      true
+    )
+    save()
+    upload()
+    fireEvent.click(retry)
+    await screen.findByText(EXISTING_CARD)
+    expect(value("Card ID")).toBe("c9")
+    expect(value("Name")).toBe("Draft")
+    expect(value("Illustrator")).toBe("Artist")
+    expect(value("Type")).toBe("Supporter")
+    expect(value("Rarity")).toBe("r-2")
+    expect(
+      screen.getByRole("img", { name: "Preview of the chosen image" })
+    ).toBeTruthy()
+    expect(writes(calls)).toEqual([])
+
+    fill({ "Card ID": "c10" })
+    await screen.findByRole("button", { name: "Retry lookup" })
+    expect(value("Name")).toBe("")
+  })
+
+  it("keeps edits to the same print when the refresh after updating fails", async () => {
+    let finish!: (value: Response) => void
+    const reply = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    stubApi({
+      lookup: vi
+        .fn<() => Response | Promise<Response>>(stored)
+        .mockImplementationOnce(stored)
+        .mockImplementationOnce(() => reply),
+    })
+    await renderForm()
+    await enter("002", EXISTING_CARD)
+    fill({ Name: "Corrected" })
+    save()
+    await screen.findByText(/Saved SM-P 002/)
+    fill({ Name: "New draft" })
+    finish(json(500, { status: 500 }))
+    fireEvent.click(await screen.findByRole("button", { name: /Retry lookup/ }))
+    await screen.findByText(EXISTING_CARD)
+    expect(value("Name")).toBe("New draft")
   })
 
   it("sends a cleared illustrator as empty, since a PUT replaces the card", async () => {
@@ -452,6 +697,71 @@ describe("CardForm same-number prints", () => {
     ])
   })
 
+  it("does not advance to another Card until its image upload finishes", async () => {
+    let finish!: (response: Response) => void
+    const reply = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    const calls = stubApi({ lookup: stored, confirm: () => reply })
+    await renderForm()
+    await enter("009", EXISTING_CARD)
+    await chooseImage()
+    upload()
+    await vi.waitFor(() =>
+      expect(calls.at(-1)?.path).toBe("/admin/cards/c9/image-confirm")
+    )
+    const advance = screen.getByRole("button", { name: "Save and next" })
+    expect(advance).toHaveProperty("disabled", true)
+    finish(json(200, { data: { id: "c9" } }))
+    await screen.findByText(/Uploaded the image of SM-P 009/)
+    expect(advance).toHaveProperty("disabled", false)
+  })
+
+  it.each(["print", "photo"])(
+    "does not upload when the %s changes during decoding",
+    async (change) => {
+      const calls = stubApi({
+        lookup: (_, id) =>
+          json(200, {
+            data: {
+              id,
+              expansionSetId: "set-1",
+              localId: "M-P",
+              name: id + " name",
+              category: "Trainer",
+              tags: [],
+              rarityId: "r-2",
+              illustrator: "",
+              imageUrl: "",
+            },
+          }),
+      })
+      await renderForm()
+      fill({ "Card ID": "print-A" })
+      await screen.findByDisplayValue("print-A name")
+      await chooseImage()
+      let finishDecode!: (value: void) => void
+      const decode = new Promise<void>((resolve) => {
+        finishDecode = resolve
+      })
+      const decoder = vi.fn(async () => {
+        await decode
+        return { ...decoded, close: () => {} }
+      })
+      vi.stubGlobal("createImageBitmap", decoder)
+      upload()
+      await vi.waitFor(() => expect(decoder).toHaveBeenCalled())
+      if (change === "print") {
+        fill({ "Card ID": "print-B" })
+        await screen.findByDisplayValue("print-B name")
+      } else pickImage(new File(["new"], "new.png", { type: "image/png" }))
+      finishDecode()
+      await screen.findByText(/selection changed/i)
+      expect(writes(calls)).toEqual([])
+      expect(screen.getByRole("img", { name: /Preview/ })).not.toBeNull()
+    }
+  )
+
   it("never creates a Card when an explicit Card ID is missing", async () => {
     const calls = stubApi()
     await renderForm()
@@ -468,11 +778,56 @@ describe("CardForm same-number prints", () => {
 })
 
 describe("CardForm image", () => {
+  it("ignores an older file check after a newer photo passes validation", async () => {
+    stubApi()
+    await renderForm()
+    let release: (
+      bitmap: Pick<ImageBitmap, "width" | "height" | "close">
+    ) => void = () => {}
+    const oldClosed = vi.fn()
+    const pending = new Promise<
+      Pick<ImageBitmap, "width" | "height" | "close">
+    >((resolve) => {
+      release = resolve
+    })
+    const decoder = vi
+      .fn()
+      .mockImplementationOnce(() => pending)
+      .mockResolvedValue({ width: 720, height: 1005, close: () => {} })
+    vi.stubGlobal("createImageBitmap", decoder)
+    pickImage(new File(["old"], "old.png", { type: "image/png" }))
+    await vi.waitFor(() => expect(decoder).toHaveBeenCalledTimes(1))
+    await chooseImage(new File(["new"], "new.png", { type: "image/png" }))
+    release({ width: 1005, height: 720, close: oldClosed })
+    await vi.waitFor(() => expect(oldClosed).toHaveBeenCalled())
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.getByRole("img", { name: "Preview of the chosen image" })
+    ).not.toBeNull()
+  })
+  it("links the image error on blur, focuses it on submit, and clears it for a valid photo", async () => {
+    const calls = stubApi()
+    await renderForm()
+    const image = screen.getByLabelText("Image")
+    fireEvent.blur(image)
+    const error = await screen.findByRole("alert")
+    expect(error.textContent).toMatch(/Choose an image file/)
+    expect(image.getAttribute("aria-invalid")).toBe("true")
+    expect(image.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id
+    )
+    upload()
+    await vi.waitFor(() => expect(document.activeElement).toBe(image))
+    await chooseImage()
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(image.getAttribute("aria-invalid")).toBe("false")
+    expect(writes(calls)).toEqual([])
+  })
   it("does not upload without an image file", async () => {
     const calls = stubApi()
     await renderForm()
 
-    fill({ "Expansion set": "set-1", "Collector number": "001" })
+    await enter("001")
     upload()
 
     expect((await screen.findByRole("alert")).textContent).toMatch(
@@ -548,7 +903,10 @@ describe("CardForm image", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(reason)
     expect(screen.queryByRole("img")).toBeNull()
     upload()
-    await screen.findByText(/Choose an image file/)
+    expect((await screen.findByRole("alert")).textContent).toMatch(reason)
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Image"))
+    )
     expect(writes(calls)).toEqual([])
   })
 
@@ -565,10 +923,14 @@ describe("CardForm image", () => {
     ).toBe("blob:preview")
   })
 
-  it("shows why a refused image was not accepted", async () => {
-    stubApi({
+  it("keeps the photo after a refused upload and retries it", async () => {
+    let attempts = 0
+    const calls = stubApi({
       lookup: () => json(200, { data: { id: "c1", category: "Pokémon" } }),
-      confirm: () => json(422, { status: 422, detail: "not an image" }),
+      confirm: () =>
+        ++attempts === 1
+          ? json(422, { status: 422, detail: "not an image" })
+          : json(200, { data: { id: "c1" } }),
     })
     await renderForm()
 
@@ -579,5 +941,14 @@ describe("CardForm image", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /not an image/
     )
+    await screen.findByRole("img", { name: "Preview of the chosen image" })
+    upload()
+    await screen.findByText(/Uploaded the image of SM-P 004/)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("img")).toBeNull()
+    expect(writes(calls).filter((call) => call.path === "bucket")).toHaveLength(
+      2
+    )
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview")
   })
 })

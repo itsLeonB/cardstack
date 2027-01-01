@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { RiShareLine } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
+import { authLostHandled } from "@/lib/http"
 import { ShareDialog } from "@/components/share/share-dialog"
 import { useGetCollection } from "@/generated/endpoints/collections/collections"
 import { useGetProfile } from "@/generated/endpoints/profile/profile"
@@ -54,16 +56,18 @@ export function CollectionShare({
           {collection.slug ? "Shared" : "Share"}
         </Button>
         {profileFailed && (
-          <div role="alert" className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-destructive">Could not load sharing</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void profile.refetch()}
-            >
-              Retry
-            </Button>
-          </div>
+          <FieldError>
+            <div className="flex flex-wrap items-center gap-2">
+              <p>Could not load sharing</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void profile.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          </FieldError>
         )}
       </div>
     )
@@ -76,8 +80,10 @@ export function CollectionShare({
 
   function outcome(fallback: string) {
     return {
-      onSuccess: (response: Parameters<typeof errorDetail>[0]) =>
-        setError(errorDetail(response, fallback)),
+      onSuccess: (response: NonNullable<Parameters<typeof errorDetail>[0]>) => {
+        if (authLostHandled(response)) return
+        setError(errorDetail(response, fallback))
+      },
       onError: () => setError(NETWORK_ERROR),
     }
   }

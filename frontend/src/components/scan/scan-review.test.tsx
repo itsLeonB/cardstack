@@ -6,8 +6,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react"
+import { toast } from "sonner"
+import { createAuthLostHandler, SESSION_EXPIRED_MESSAGE } from "@/lib/auth-lost"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
+import { clerkAuth } from "@/lib/clerk-auth"
+import { resetCache } from "@/lib/session"
 import { ScanScreen } from "./scan-screen"
 import { getListMasterInventoryQueryKey } from "@/generated/endpoints/inventory/inventory"
 import type { FrameSource } from "@/lib/frame-source"
@@ -255,11 +260,107 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  clerkAuth.publish(null)
+  setOnAuthLost(null)
+  setTokenGetter(null)
+  rearmAuthLost()
   localStorage.clear()
   vi.unstubAllGlobals()
 })
 
 describe("the review rows", () => {
+  it("keeps errors with their photographed Scan when another Scan is removed", async () => {
+    await seed([scan(1), scan(2, 0)])
+    renderScreen()
+    await screen.findByRole("button", { name: "Raise quantity of Card 1" })
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    await screen.findByRole("button", { name: "Raise quantity of Card 2" })
+    await userEvent.click(screen.getByRole("button", { name: "Remove Card 1" }))
+    const raise = await screen.findByRole("button", {
+      name: "Raise quantity of Card 2",
+    })
+    const row = within(raise.closest("li")!)
+    expect((await row.findByRole("alert")).textContent).toContain(
+      "Enter a whole quantity"
+    )
+    await userEvent.click(raise)
+    await waitFor(() => expect(row.queryByRole("alert")).toBeNull())
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(added).toHaveBeenCalledOnce())
+    expect(bulks).toEqual([[{ cardId: "card-2", quantity: 1 }]])
+  })
+
+  it("checks an untouched collapsed Scan on review and lets the user correct it", async () => {
+    await seed([scan(1), scan(2, 0)])
+    renderScreen()
+    await screen.findByRole("button", { name: "Raise quantity of Card 1" })
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    expect(screen.queryByRole("heading", { name: "Review and add" })).toBeNull()
+    const raise = await screen.findByRole("button", {
+      name: "Raise quantity of Card 2",
+    })
+    const row = within(raise.closest("li")!)
+    expect((await row.findByRole("alert")).textContent).toContain(
+      "Enter a whole quantity"
+    )
+    expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true")
+    await userEvent.click(raise)
+    await waitFor(() => expect(row.queryByRole("alert")).toBeNull())
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(added).toHaveBeenCalledOnce())
+    expect(bulks).toEqual([
+      [
+        { cardId: "card-1", quantity: 1 },
+        { cardId: "card-2", quantity: 1 },
+      ],
+    ])
+  })
+
+  it("shows a quantity error on blur, clears it during correction, and submits the corrected copies", async () => {
+    await seed([scan(1, 2147483647)])
+    renderScreen()
+    const raise = await screen.findByRole("button", {
+      name: "Raise quantity of Card 1",
+    })
+    const row = within(raise.closest("li")!)
+    await userEvent.click(raise)
+    expect(row.queryByRole("alert")).toBeNull()
+    await userEvent.tab()
+    const error = await row.findByRole("alert")
+    expect(error.textContent).toContain(
+      "Enter a whole quantity from 1 to 2,147,483,647."
+    )
+    const lower = screen.getByRole("button", {
+      name: "Lower quantity of Card 1",
+    })
+    expect(lower.getAttribute("aria-invalid")).toBe("true")
+    expect(lower.getAttribute("aria-describedby")).toBe(error.id)
+    await userEvent.click(lower)
+    await waitFor(() => expect(row.queryByRole("alert")).toBeNull())
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(added).toHaveBeenCalledOnce())
+    expect(bulks).toEqual([[{ cardId: "card-1", quantity: 2147483647 }]])
+  })
+
   it("shows one row per Card, with its Scans' quantities added together", async () => {
     await seed([scan(1), scan(1), scan(2, 3)])
     held.set("card-1", 4)
@@ -312,6 +413,34 @@ describe("a decline reason that is out of date", () => {
 })
 
 describe("adding to the Collection", () => {
+  it("rejects an out-of-range absolute target without a write and preserves a correction path", async () => {
+    held.set("card-1", 1)
+    await seed([scan(1, 2147483647)])
+    await openReview()
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to Collection" })
+    )
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Lower the quantity"
+    )
+    expect(bulks).toEqual([])
+    expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2147483647)])
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to scanning" })
+    )
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Lower quantity of Card 1" })
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(added).toHaveBeenCalledOnce())
+    expect(bulks).toEqual([[{ cardId: "card-1", quantity: 2147483647 }]])
+  })
+
   it("sends absolute targets, held plus added, and returns to the Collection when all is applied", async () => {
     await seed([scan(1), scan(1), scan(2, 3)])
     held.set("card-1", 4)
@@ -351,6 +480,122 @@ describe("adding to the Collection", () => {
     expect(await loadDraft("user-1", "col-1")).toEqual([scan(2)])
   })
 
+  it.each(["success after switch", "rejection after logout"])(
+    "ignores a stale quantity read: %s",
+    async (outcome) => {
+      const publish = (id: string) =>
+        clerkAuth.publish({
+          session: { id, getToken: async () => id },
+          addListener: () => () => {},
+          signOut: async () => {},
+        })
+      publish("one")
+      setTokenGetter(clerkAuth.getToken, clerkAuth.currentSessionId)
+      await seed([scan(1, 2)])
+      held.set("card-1", 4)
+      const client = new QueryClient()
+      await openReview(client)
+      await screen.findByText("Holds 4")
+      let resolve!: (response: Response) => void
+      let reject!: (error: Error) => void
+      vi.mocked(fetch).mockImplementationOnce(
+        () =>
+          new Promise<Response>((accept, fail) => {
+            resolve = accept
+            reject = fail
+          })
+      )
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add to Collection" })
+      )
+      await waitFor(() => expect(readsOf("/entries?")).toBe(2))
+      if (outcome === "success after switch") publish("two")
+      else clerkAuth.publish(null)
+      resetCache(client)
+      if (outcome === "success after switch")
+        resolve(json({ data: [{ card: cardOf(1), quantity: 4 }] }))
+      else reject(new TypeError("offline"))
+
+      await waitFor(() => expect(screen.queryByText("Adding…")).toBeNull())
+      expect(bulks).toEqual([])
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Add to Collection" })
+      ).toHaveProperty("disabled", false)
+      expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
+    }
+  )
+
+  it("leaves expiry during the fresh quantity read to sign-out", async () => {
+    await seed([scan(1, 2)])
+    held.set("card-1", 4)
+    const client = new QueryClient()
+    await openReview(client)
+    await screen.findByText("Holds 4")
+    const notice = vi.spyOn(toast, "error")
+    let finish!: () => void
+    const signOut = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    setTokenGetter(async ({ skipCache } = {}) => ({
+      token: skipCache ? "fresh" : "old",
+      sessionId: "one",
+    }))
+    setOnAuthLost(
+      createAuthLostHandler(client, {
+        endSession: () => signOut,
+        attemptedPath: () => "/collections/col-1/scan",
+        redirectToLogin: vi.fn(),
+      })
+    )
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).includes("/entries?") && init?.method === "GET"
+        ? Promise.resolve(json({ detail: "Expired" }, 401))
+        : fakeApi(input, init)
+    )
+    try {
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add to Collection" })
+      )
+      await waitFor(() =>
+        expect(notice).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE)
+      )
+      expect(
+        await screen.findByRole("button", { name: "Add to Collection" })
+      ).toHaveProperty("disabled", false)
+      expect(notice).toHaveBeenCalledOnce()
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(bulks).toEqual([])
+      expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
+    } finally {
+      finish()
+      notice.mockRestore()
+    }
+  })
+
+  it.each([401, 503, "offline"] as const)(
+    "reports a fresh quantity read failure locally without a session (%s)",
+    async (failure) => {
+      await seed([scan(1)])
+      held.set("card-1", 4)
+      await openReview()
+      await screen.findByText("Holds 4")
+      if (failure === "offline")
+        vi.mocked(fetch).mockRejectedValueOnce(new TypeError("offline"))
+      else vi.mocked(fetch).mockResolvedValueOnce(json({}, failure))
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add to Collection" })
+      )
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        failure === "offline"
+          ? "Could not reach the server"
+          : "Could not read the Collection's quantities"
+      )
+      expect(bulks).toEqual([])
+    }
+  )
+
   it("keeps the draft and says so when the request fails", async () => {
     await seed([scan(1)])
     bulkMode = "error"
@@ -388,6 +633,38 @@ describe("adding to the Collection", () => {
 })
 
 describe("marked Scans", () => {
+  it("requires a missing choice on submit and clears the error when the Scan is marked", async () => {
+    await seed([{ quantity: 1, candidateIds: [] }])
+    renderScreen()
+    await screen.findByRole("button", { name: "Change card for scan" })
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    const choice = screen.getByRole("button", { name: "Change card for scan" })
+    const row = within(choice.closest("li")!)
+    const error = await row.findByRole("alert")
+    expect(error.textContent).toContain(
+      "Choose a card or use a mark from the card menu."
+    )
+    expect(choice.getAttribute("aria-describedby")).toBe(error.id)
+    await userEvent.click(choice)
+    await userEvent.click(
+      await screen.findByRole("menuitemcheckbox", {
+        name: "No card in the photo",
+      })
+    )
+    await waitFor(() => expect(row.queryByRole("alert")).toBeNull())
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review and add" })
+    )
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(added).toHaveBeenCalledOnce())
+    expect(bulks).toEqual([])
+    expect(await loadDraft("user-1", "col-1")).toEqual([])
+  })
+
   it("sets marked Scans aside: they add nothing, and the summary says how many", async () => {
     await seed([
       scan(1),
@@ -469,6 +746,32 @@ describe("marked Scans", () => {
 describe("adding to a binder", () => {
   beforeEach(() => {
     binder = { cardTotal: 0 }
+  })
+
+  it("keeps refused copies without reporting or refreshing on handled expiry", async () => {
+    await seed([scan(1, 2)])
+    await openReview()
+    await screen.findByText("Empty Slots: 10 of 10")
+    const expired = vi.fn()
+    setTokenGetter(async ({ skipCache } = {}) => ({
+      token: skipCache ? "fresh" : "old",
+      sessionId: "one",
+    }))
+    setOnAuthLost(expired)
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).endsWith("/placements")
+        ? Promise.resolve(json({ detail: "Expired" }, 401))
+        : fakeApi(input, init)
+    )
+    const reads = readsOf("/binder/pages/1")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to Collection" })
+    )
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce())
+    await screen.findByRole("button", { name: "Add to Collection" })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(readsOf("/binder/pages/1")).toBe(reads)
+    expect(await loadDraft("user-1", "col-1")).toEqual([scan(1, 2)])
   })
 
   it("places each copy in an empty Slot, one line per Card, and returns to the Collection", async () => {

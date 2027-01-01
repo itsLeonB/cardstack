@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { toast } from "sonner"
+import { createAuthLostHandler, SESSION_EXPIRED_MESSAGE } from "@/lib/auth-lost"
+import { rearmAuthLost, setOnAuthLost, setTokenGetter } from "@/lib/http"
 import userEvent from "@testing-library/user-event"
 import { NETWORK_ERROR } from "@/lib/collections"
 import {
@@ -147,6 +149,23 @@ function stubTradeApi({
       if (url.pathname === `${TRADE_PATH}/join`) return reply(join)
       if (url.pathname === `${TRADE_PATH}/accept` && init?.method === "POST")
         return reply(accepts === 1 && staleAccept ? staleAccept : accept)
+      if (url.pathname === "/catalog/series")
+        return reply({
+          status: 200,
+          body: { data: { series: [], ungroupedExpansionSets: [] } },
+        })
+      if (url.pathname === "/catalog/facets")
+        return reply({
+          status: 200,
+          body: {
+            data: { categories: [], expansionSets: [], rarities: [], tags: [] },
+          },
+        })
+      if (url.pathname === "/catalog/cards")
+        return reply({
+          status: 200,
+          body: { data: [pikachu], meta: { total: 1, page: 1, limit: 24 } },
+        })
       if (url.pathname === "/collections")
         return reply(
           collectionReplies[
@@ -180,6 +199,9 @@ function clerkState(state: ClerkState) {
 
 afterEach(() => {
   cleanup()
+  setTokenGetter(null)
+  setOnAuthLost(null)
+  rearmAuthLost()
   vi.useRealTimers()
   clerkAuth.onSessionChange(null)
   clerkAuth.publish(null)
@@ -250,6 +272,107 @@ async function renderTradePage(path = PAGE) {
 }
 
 describe("Trade page", () => {
+  it.each(["Join this Trade", "Accept the Trade"])(
+    "leaves expiry to sign-out without refreshing after %s",
+    async (name) => {
+      clerkState("signed-in")
+      const rejected = { status: 401, body: { detail: "Action refused" } }
+      const { requests } = stubTradeApi({
+        get: {
+          status: 200,
+          body: {
+            data:
+              name === "Join this Trade"
+                ? tradeView()
+                : tradeView({
+                    status: "negotiating",
+                    isParticipant: true,
+                    isOwner: true,
+                    otherName: "Misty",
+                  }),
+          },
+        },
+        join: rejected,
+        accept: rejected,
+      })
+      const { queryClient } = await renderTradePage()
+      const button = await screen.findByRole("button", { name })
+      const notice = vi.spyOn(toast, "error")
+      let finish!: () => void
+      const signOut = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      setTokenGetter(async ({ skipCache } = {}) => ({
+        token: skipCache ? "fresh" : "old",
+        sessionId: "one",
+      }))
+      setOnAuthLost(
+        createAuthLostHandler(queryClient, {
+          endSession: () => signOut,
+          attemptedPath: () => PAGE,
+          redirectToLogin: vi.fn(),
+        })
+      )
+      fireEvent.click(button)
+      await waitFor(() => {
+        expect(notice).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE)
+        expect(queryClient.isMutating()).toBe(0)
+      })
+      expect(notice).toHaveBeenCalledTimes(1)
+      expect(requests.filter((r) => r === "GET " + TRADE_PATH)).toHaveLength(1)
+      finish()
+    }
+  )
+
+  it("retries a failed Trade read without leaving the detail page", async () => {
+    clerkState("signed-in")
+    const get = { status: 500, body: { data: tradeView() } }
+    stubTradeApi({ get })
+    await renderTradePage()
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("Could not load this Trade")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    get.status = 200
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(
+      await screen.findByRole("button", { name: "Join this Trade" })
+    ).toBeTruthy()
+  })
+
+  it("keeps the offer quantity through a Collections retry", async () => {
+    clerkState("signed-in")
+    stubGridLayout()
+    stubTradeApi({
+      get: {
+        status: 200,
+        body: {
+          data: tradeView({
+            status: "negotiating",
+            isParticipant: true,
+            isOwner: true,
+          }),
+        },
+      },
+      collectionReplies: [
+        { status: 500, body: {} },
+        {
+          status: 200,
+          body: { data: [{ id: "collection-1", title: "Binder" }] },
+        },
+      ],
+    })
+    await renderTradePage(PAGE + "/add-item")
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("Could not load your Collections")
+    expect(alert.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    fireEvent.change(screen.getByLabelText("Quantity"), {
+      target: { value: "4" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Retry Collections" }))
+    await userEvent.setup().click(screen.getByLabelText("Source Collection"))
+    await screen.findByRole("option", { name: "Binder" })
+    expect(screen.getByLabelText<HTMLInputElement>("Quantity").value).toBe("4")
+  })
   it("does not restore an old poll after sessions change from A to B to A", async () => {
     clerkState("signed-in")
     const clerk = fakeClerk("sess_1")
@@ -648,6 +771,166 @@ describe("Trade page", () => {
     })
     expect(screen.queryByText("Pikachu × 2")).toBeNull()
   })
+
+  it("validates all offer choices on submit and clears shown errors during correction", async () => {
+    clerkState("signed-in")
+    stubGridLayout()
+    const { requests } = stubTradeApi({
+      get: {
+        status: 200,
+        body: {
+          data: tradeView({
+            status: "negotiating",
+            isParticipant: true,
+            isOwner: true,
+          }),
+        },
+      },
+    })
+    const { router } = await renderTradePage(PAGE + "/add-item?name=Pikachu")
+    const user = userEvent.setup()
+    const quantity = await screen.findByLabelText("Quantity")
+    expect(screen.queryByRole("alert")).toBeNull()
+    await user.clear(quantity)
+    await user.type(quantity, "0")
+    expect(screen.queryByRole("alert")).toBeNull()
+    await user.tab()
+    expect(
+      await screen.findByText("Enter a whole quantity from 1 to 2,147,483,647.")
+    ).toBeTruthy()
+    expect(quantity.getAttribute("aria-invalid")).toBe("true")
+    expect(
+      document.getElementById(quantity.getAttribute("aria-describedby")!)
+        ?.textContent
+    ).toContain("Enter a whole quantity")
+
+    await user.click(screen.getByRole("button", { name: "Add Card" }))
+    expect(
+      await screen.findByText("Choose a Card from the search results.")
+    ).toBeTruthy()
+    expect(screen.getByText("Choose a source Collection.")).toBeTruthy()
+    expect(document.activeElement).toBe(
+      screen.getByRole("group", { name: "Card" })
+    )
+    expect(requests.some((r) => r.startsWith("POST"))).toBe(false)
+
+    await user.click(screen.getByRole("button", { name: /Offer Pikachu/ }))
+    expect(
+      screen.queryByText("Choose a Card from the search results.")
+    ).toBeNull()
+    await user.click(screen.getByLabelText("Source Collection"))
+    await user.click(await screen.findByRole("option", { name: "Binder" }))
+    expect(screen.queryByText("Choose a source Collection.")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Add Card" }))
+    expect(document.activeElement).toBe(quantity)
+    await user.clear(quantity)
+    await user.type(quantity, "2")
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(quantity.getAttribute("aria-invalid")).toBe("false")
+    expect(router.state.location.search).toEqual({ name: "Pikachu" })
+    await user.click(screen.getByRole("button", { name: "Add Card" }))
+    await waitFor(() =>
+      expect(requests).toContain(
+        'POST /trades/trade-1/items {"cardId":"pikachu","quantity":2,"sourceCollectionId":"collection-1"}'
+      )
+    )
+    await waitFor(() => expect(router.state.location.pathname).toBe(PAGE))
+  })
+
+  it.each(["", "1.5", "2147483648"])(
+    "rejects offer quantity %s on blur and permits correction to the maximum",
+    async (invalid) => {
+      clerkState("signed-in")
+      stubGridLayout()
+      stubTradeApi({
+        get: {
+          status: 200,
+          body: {
+            data: tradeView({ status: "negotiating", isParticipant: true }),
+          },
+        },
+      })
+      await renderTradePage(PAGE + "/add-item")
+      const user = userEvent.setup()
+      const quantity = await screen.findByLabelText("Quantity")
+      await user.clear(quantity)
+      if (invalid) await user.type(quantity, invalid)
+      expect(screen.queryByRole("alert")).toBeNull()
+      await user.tab()
+      expect(await screen.findByRole("alert")).toHaveProperty(
+        "textContent",
+        "Enter a whole quantity from 1 to 2,147,483,647."
+      )
+      await user.clear(quantity)
+      await user.type(quantity, "2147483647")
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    }
+  )
+
+  it.each([409, "network"] as const)(
+    "retains the selected print and source after offer failure %s and resubmits corrections",
+    async (failure) => {
+      clerkState("signed-in")
+      stubGridLayout()
+      const { requests, fetchMock } = stubTradeApi({
+        get: {
+          status: 200,
+          body: {
+            data: tradeView({ status: "negotiating", isParticipant: true }),
+          },
+        },
+      })
+      await renderTradePage(PAGE + "/add-item")
+      const user = userEvent.setup()
+      await user.click(await screen.findByLabelText("Source Collection"))
+      await user.keyboard("{Escape}")
+      await user.click(screen.getByLabelText("Quantity"))
+      expect(
+        await screen.findByText("Choose a source Collection.")
+      ).toBeTruthy()
+      await user.click(screen.getByLabelText("Source Collection"))
+      await user.click(await screen.findByRole("option", { name: "Binder" }))
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+      await user.click(
+        await screen.findByRole("button", { name: /Offer Pikachu/ })
+      )
+      const quantity = screen.getByLabelText("Quantity")
+      await user.clear(quantity)
+      await user.type(quantity, "3")
+      if (failure === "network")
+        fetchMock.mockRejectedValueOnce(new Error("offline"))
+      else
+        fetchMock.mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              code: "trade_foreign_collection",
+              detail: "Choose one of your Collections.",
+            }),
+            { status: 409 }
+          )
+        )
+      await user.click(screen.getByRole("button", { name: "Add Card" }))
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        failure === "network"
+          ? NETWORK_ERROR
+          : "Choose one of your Collections."
+      )
+      expect(screen.getByText("Chosen Card: Pikachu")).toBeTruthy()
+      expect(screen.getByLabelText("Source Collection").textContent).toContain(
+        "Binder"
+      )
+      expect(quantity).toHaveProperty("value", "3")
+      await user.clear(quantity)
+      await user.type(quantity, "4")
+      await user.click(screen.getByRole("button", { name: "Add Card" }))
+      await waitFor(() =>
+        expect(requests).toContain(
+          'POST /trades/trade-1/items {"cardId":"pikachu","quantity":4,"sourceCollectionId":"collection-1"}'
+        )
+      )
+      expect(await screen.findByText("Negotiating")).toBeTruthy()
+    }
+  )
 
   it.each([200, 409, "network"] as const)(
     "ignores a delayed add result %s after switching sessions away and back",
@@ -1054,6 +1337,64 @@ describe("Trade page", () => {
       expect(screen.queryByText("Old session error")).toBeNull()
       expect(screen.queryByText("This Trade is already full.")).toBeNull()
       expect(screen.getByRole("button", { name: action })).toBeTruthy()
+    }
+  )
+
+  it.each([409, "network"] as const)(
+    "keeps confirmation failure %s inline once and permits retry",
+    async (failure) => {
+      clerkState("signed-in")
+      const errorToast = vi.spyOn(toast, "error")
+      let current = tradeView({
+        status: "locked",
+        isParticipant: true,
+        isOwner: true,
+      })
+      let confirmations = 0
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (
+            new URL(String(input)).pathname.endsWith("/confirm") &&
+            init?.method === "POST"
+          ) {
+            confirmations++
+            if (confirmations === 1) {
+              if (failure === "network") throw new Error("offline")
+              return new Response(
+                JSON.stringify({
+                  code: "trade_insufficient_cards",
+                  detail: "Not enough Cards for this handover.",
+                }),
+                { status: 409 }
+              )
+            }
+            current = {
+              ...current,
+              status: "executed",
+              confirmed: true,
+              otherConfirmed: true,
+            }
+          }
+          return new Response(JSON.stringify({ data: current }))
+        })
+      )
+      await renderTradePage()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Confirm handover" })
+      )
+      const message =
+        failure === "network"
+          ? NETWORK_ERROR
+          : "Not enough Cards for this handover."
+      expect((await screen.findByRole("alert")).textContent).toContain(message)
+      expect(screen.getAllByText(message)).toHaveLength(1)
+      expect(errorToast).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "Confirm handover" }))
+      expect(await screen.findByText("The exchange is complete.")).toBeTruthy()
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(confirmations).toBe(2)
+      expect(errorToast).not.toHaveBeenCalled()
     }
   )
 

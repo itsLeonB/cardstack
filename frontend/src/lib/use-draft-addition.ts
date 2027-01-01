@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useForm, useStore } from "@tanstack/react-form"
+import { z } from "zod"
+import {
+  AddCollectionEntryBody,
+  addCollectionEntryBodyQuantityMax,
+} from "@/generated/endpoints/inventory/inventory.zod"
+import { blurValidationLogic } from "./form-validation"
 import { matchScannedCard } from "@/generated/endpoints/scan/scan"
 import type { CardSummary, EnvelopeMatchResult } from "@/generated/models"
 import { loadDraft, saveDraft } from "./draft-addition"
@@ -38,6 +45,27 @@ export interface Scan {
   filter?: ScanFilter
 }
 
+// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
+const { shape: scanRequestFields } = AddCollectionEntryBody
+const emptyDraft = { scans: new Array<Scan>() }
+
+export const scanSchema = z.custom<Scan>().superRefine((scan, context) => {
+  if (scan.status !== "resolved" || scan.mark) return
+  if (!scanRequestFields.cardId.min(1).safeParse(scan.cardId).success)
+    context.addIssue({
+      code: "custom",
+      message: "Choose a card or use a mark from the card menu.",
+    })
+  if (!scanRequestFields.quantity.safeParse(scan.quantity).success)
+    context.addIssue({
+      code: "custom",
+      message:
+        "Enter a whole quantity from 1 to " +
+        addCollectionEntryBodyQuantityMax.toLocaleString("en-US") +
+        ".",
+    })
+})
+
 let lastKey = 0
 const newKey = () => `scan-${++lastKey}`
 
@@ -47,7 +75,12 @@ export function useScanDraft(
   collectionId: string,
   announce: (message: string) => void
 ) {
-  const [scans, setScans] = useState<Scan[]>([])
+  const form = useForm({
+    defaultValues: emptyDraft,
+    validationLogic: blurValidationLogic,
+    validators: { onSubmit: z.object({ scans: z.array(scanSchema) }) },
+  })
+  const scans = useStore(form.store, (state) => state.values.scans)
   // Nothing is saved before the saved Scans are back, so the empty first render cannot overwrite them.
   const [restored, setRestored] = useState(false)
   // Cards the matcher has returned this visit, so a row shows at once.
@@ -61,11 +94,20 @@ export function useScanDraft(
   }
 
   const patch = useCallback(
-    (key: string, change: Partial<Scan>) =>
-      setScans((list) =>
-        list.map((s) => (s.key === key ? { ...s, ...change } : s))
-      ),
-    []
+    (key: string, change: Partial<Scan>) => {
+      const index = form.state.values.scans.findIndex(
+        (scan) => scan.key === key
+      )
+      if (index < 0) return
+      const name = `scans[${index}]` as const
+      form.setFieldValue(name, (scan) => ({ ...scan, ...change }))
+      if (
+        form.getFieldMeta(name)?.isBlurred ||
+        form.state.submissionAttempts > 0
+      )
+        void form.validateField(name, "blur")
+    },
+    [form]
   )
 
   const [queue] = useState(
@@ -178,7 +220,7 @@ export function useScanDraft(
         key: newKey(),
         status: "resolved",
       }))
-      setScans((list) => [...list, ...restoredScans])
+      form.setFieldValue("scans", (list) => [...list, ...restoredScans])
       setRestored(true)
     })
     return () => {
@@ -188,23 +230,21 @@ export function useScanDraft(
 
   return {
     scans,
+    form,
     seen: seen.current,
     pendingCount: scans.filter(
       (s) => s.status === "queued" || s.status === "loading"
     ).length,
     capture(photo: Blob, filter: ScanFilter) {
       const key = newKey()
-      setScans((list) => [
-        {
-          key,
-          status: "queued",
-          quantity: 1,
-          photo,
-          candidateIds: [],
-          filter,
-        },
-        ...list,
-      ])
+      void form.insertFieldValue("scans", 0, {
+        key,
+        status: "queued",
+        quantity: 1,
+        photo,
+        candidateIds: [],
+        filter,
+      })
       queue.add(key, { photo, filter })
     },
     retry(key: string) {
@@ -219,24 +259,21 @@ export function useScanDraft(
     remove(key: string) {
       cancelled.current.add(key)
       queue.cancel(key)
-      setScans((list) => list.filter((s) => s.key !== key))
+      const index = form.state.values.scans.findIndex(
+        (scan) => scan.key === key
+      )
+      if (index >= 0) void form.removeFieldValue("scans", index)
     },
-    raise: (key: string) =>
-      setScans((list) =>
-        list.map((s) =>
-          s.key === key && s.status === "resolved"
-            ? { ...s, quantity: s.quantity + 1 }
-            : s
-        )
-      ),
-    lower: (key: string) =>
-      setScans((list) =>
-        list.map((s) =>
-          s.key === key && s.status === "resolved"
-            ? { ...s, quantity: Math.max(1, s.quantity - 1) }
-            : s
-        )
-      ),
+    raise(key: string) {
+      const scan = form.state.values.scans.find((s) => s.key === key)
+      if (scan?.status === "resolved")
+        patch(key, { quantity: scan.quantity + 1 })
+    },
+    lower(key: string) {
+      const scan = form.state.values.scans.find((s) => s.key === key)
+      if (scan?.status === "resolved")
+        patch(key, { quantity: Math.max(1, scan.quantity - 1) })
+    },
     choose: (key: string, cardId: string, reprintPosition?: number) =>
       patch(key, { cardId, reprintPosition, mark: undefined }),
     // A mark drops the Reprint choice: the Scan no longer holds a Card.
@@ -245,7 +282,7 @@ export function useScanDraft(
     discard() {
       for (const s of scans) cancelled.current.add(s.key)
       queue.cancelAll()
-      setScans([])
+      form.reset(emptyDraft, { keepDefaultValues: true })
     },
     /**
      * Takes the copies the Collection has placed out of the draft. Once a commit
@@ -270,7 +307,8 @@ export function useScanDraft(
         removed.push(s)
         return []
       })
-      setScans(remaining)
+      // Keep the hook's empty defaults stable when a partial commit leaves Scans.
+      form.reset({ scans: remaining }, { keepDefaultValues: true })
       return { left: remaining.length, removed }
     },
   }

@@ -742,9 +742,14 @@ test.describe("Master Inventory sharing", { tag: SIGNED_IN_TAG }, () => {
       await expect(link).toHaveValue(new URL(PATH, page.url()).href)
       await page.getByRole("button", { name: "Copy", exact: true }).click()
       // The compose HTTP host has no Clipboard API; manual copying remains available.
-      await expect(
-        page.getByRole("status").filter({ hasText: /Copied|Could not copy/ })
-      ).toBeVisible()
+      const delivery = page
+        .getByRole("status")
+        .filter({ hasText: "Copied" })
+        .or(
+          page.getByRole("alert").filter({ hasText: "Could not copy the link" })
+        )
+      await expect(delivery).toBeVisible()
+      await expect(delivery).toHaveCount(1)
       await guest.goto("/")
       await visit(guest, PATH)
       await expect(guest.getByText("Shared by Ash Ketchum")).toBeVisible()

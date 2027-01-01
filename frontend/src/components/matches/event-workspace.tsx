@@ -1,3 +1,4 @@
+import { FieldError } from "@/components/ui/field"
 import { useEffect, useState } from "react"
 import { VirtualGrid } from "@/components/catalog/virtual-grid"
 import { useQueryClient } from "@tanstack/react-query"
@@ -14,6 +15,7 @@ import type { EventSummary } from "@/generated/models"
 import { errorDetail } from "@/lib/collections"
 import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
+import { PageRequestError } from "@/lib/infinite-pages"
 import { useEvent, useInfiniteEvents } from "@/lib/events"
 
 export interface EventSelection {
@@ -99,7 +101,11 @@ export function EventWorkspace({
         )}
         {query.isError && (
           <>
-            <p role="alert">{query.error.message}</p>
+            <FieldError>
+              {query.error instanceof PageRequestError
+                ? query.error.message
+                : "Could not load your Events."}
+            </FieldError>
             {events.length === 0 && (
               <Button variant="outline" onClick={() => void query.refetch()}>
                 Retry Events
@@ -170,7 +176,6 @@ export function EventWorkspace({
             )
               select({})
             setDeleting(null)
-            toast.success("Deleted.")
           }}
         />
       )}
@@ -252,7 +257,7 @@ function EventEditor({
     if (roundId && !round)
       return (
         <>
-          <p role="alert">This Round was not found in the Event.</p>
+          <FieldError>This Round was not found in the Event.</FieldError>
           <Button variant="outline" onClick={onClose}>
             Back to Events
           </Button>
@@ -278,7 +283,7 @@ function EventEditor({
         <Skeleton className="h-64 w-full" />
       ) : (
         <>
-          <p role="alert">{error ?? "Could not reach the backend."}</p>
+          <FieldError>{error ?? "Could not reach the backend."}</FieldError>
           <Button variant="outline" onClick={() => void query.refetch()}>
             Retry Event
           </Button>
