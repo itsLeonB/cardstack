@@ -670,26 +670,38 @@ it.each(["updated record", "failed read"])(
   }
 )
 
-it("offers Retry without exposing a broken Event list response", async () => {
-  vi.stubGlobal("fetch", async (url: RequestInfo | URL) =>
-    new URL(String(url)).pathname.endsWith("/events")
-      ? new Response("<private proxy>", { status: 502 })
-      : Response.json({ data: [], meta: { total: 0, limit: 24, page: 1 } })
-  )
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  render(
-    <QueryClientProvider client={client}>
-      <EventWorkspace selection={{}} onSelect={vi.fn()} />
-    </QueryClientProvider>
-  )
-  expect(await screen.findByRole("alert")).toHaveProperty(
-    "textContent",
-    "Could not load your Events."
-  )
-  screen.getByRole("button", { name: "Retry Events" })
-})
+it.each([
+  [
+    new Response("<private proxy>", { status: 502 }),
+    "Could not load your Events.",
+  ],
+  [
+    Response.json({ detail: "Event page unavailable" }, { status: 503 }),
+    "Event page unavailable",
+  ],
+] as const)(
+  "offers Retry with safe Event list feedback: %s",
+  async (failure, message) => {
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) =>
+      new URL(String(url)).pathname.endsWith("/events")
+        ? failure
+        : Response.json({ data: [], meta: { total: 0, limit: 24, page: 1 } })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <EventWorkspace selection={{}} onSelect={vi.fn()} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      message
+    )
+    screen.getByRole("button", { name: "Retry Events" })
+  }
+)
 
 it("waits for a successful refresh before opening a cached Round for editing", async () => {
   let recovered = false

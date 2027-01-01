@@ -15,6 +15,7 @@ import type { EventSummary } from "@/generated/models"
 import { errorDetail } from "@/lib/collections"
 import { formatReleaseDate } from "@/lib/date"
 import { useDeckSessionVersion } from "@/lib/decks"
+import { PageRequestError } from "@/lib/infinite-pages"
 import { useEvent, useInfiniteEvents } from "@/lib/events"
 
 export interface EventSelection {
@@ -100,7 +101,11 @@ export function EventWorkspace({
         )}
         {query.isError && (
           <>
-            <FieldError>Could not load your Events.</FieldError>
+            <FieldError>
+              {query.error instanceof PageRequestError
+                ? query.error.message
+                : "Could not load your Events."}
+            </FieldError>
             {events.length === 0 && (
               <Button variant="outline" onClick={() => void query.refetch()}>
                 Retry Events

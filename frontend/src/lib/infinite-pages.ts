@@ -39,6 +39,8 @@ export class LoginRequiredError extends Error {
   }
 }
 
+export class PageRequestError extends Error {}
+
 const isOk = <T>(page: ListPage<T>): page is OkPage<T> => page.status === 200
 
 /**
@@ -94,7 +96,7 @@ export function infinitePages<P extends FailedPage>(
         const message = response.data.detail ?? fallbackMessage
         throw response.status === 401 && response.data.code === "login_required"
           ? new LoginRequiredError(message)
-          : new Error(message)
+          : new PageRequestError(message)
       }
       return response
     },
