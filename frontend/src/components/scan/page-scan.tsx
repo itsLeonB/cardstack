@@ -787,6 +787,7 @@ export function ScanPageFlow({
               name="cells"
               validators={{
                 onDynamic: ({ value }) => {
+                  if (matches.pending) return undefined
                   const slots = value.map(slotTarget)
                   return slots.length === grid.rows * grid.columns &&
                     ReplaceBinderPageBody.pick({ slots: true }).safeParse({

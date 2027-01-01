@@ -100,7 +100,7 @@ export function EventWorkspace({
         )}
         {query.isError && (
           <>
-            <FieldError>{query.error.message}</FieldError>
+            <FieldError>Could not load your Events.</FieldError>
             {events.length === 0 && (
               <Button variant="outline" onClick={() => void query.refetch()}>
                 Retry Events

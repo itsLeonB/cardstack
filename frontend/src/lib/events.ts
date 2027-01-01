@@ -5,6 +5,8 @@ import { useDeckSessionVersion } from "@/lib/decks"
 import { readInSession } from "@/lib/session"
 import { infinitePages, mergePages } from "@/lib/infinite-pages"
 
+export class PlayDeletionError extends Error {}
+
 export function useInfiniteEvents(
   filters: { deckId?: string; status?: "in_progress" | "finished" } = {}
 ) {

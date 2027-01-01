@@ -55,10 +55,9 @@ export function Toaster() {
   }, [])
 
   useEffect(() => {
-    if (!toasts.length) {
-      setFocused(false)
-      setHovered(false)
-    }
+    // Removing the focused close button need not dispatch blur.
+    if (!region.current?.contains(document.activeElement)) setFocused(false)
+    if (!toasts.length) setHovered(false)
   }, [toasts])
 
   return (

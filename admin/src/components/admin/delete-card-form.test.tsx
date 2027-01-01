@@ -28,6 +28,7 @@ function json<T>(status: number, body: T) {
 }
 
 interface Stub {
+  failSeries?: boolean
   lookup?: (cardId: string) => Response
   remove?: () => Response
 }
@@ -36,7 +37,7 @@ const FOUND = () => json(200, { data: { id: "c1", name: "Pikachu" } })
 const REMOVED = () => new Response(null, { status: 204 })
 
 /** The API as the form meets it: the set list, the lookup, then the delete. */
-function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
+function stubApi({ lookup = FOUND, remove = REMOVED, failSeries }: Stub = {}) {
   const calls: Call[] = []
   vi.stubGlobal(
     "fetch",
@@ -44,6 +45,10 @@ function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
       const url = new URL(String(input))
       const method = init?.method ?? "GET"
       if (url.pathname === "/catalog/series") {
+        if (failSeries) {
+          failSeries = false
+          return json(503, { detail: "internal" })
+        }
         return json(200, {
           data: {
             series: [],
@@ -64,7 +69,7 @@ function stubApi({ lookup = FOUND, remove = REMOVED }: Stub = {}) {
 
 const deletes = (calls: Call[]) => calls.filter((c) => c.method === "DELETE")
 
-async function renderForm() {
+function mountForm() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -73,6 +78,23 @@ async function renderForm() {
       <DeleteCardForm />
     </QueryClientProvider>
   )
+}
+
+it("retries failed set choices without clearing the draft", async () => {
+  stubApi({ failSeries: true })
+  mountForm()
+  const input = screen.getByLabelText<HTMLInputElement>("Collector number")
+  fireEvent.change(input, { target: { value: "009" } })
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Could not load Expansion Sets/
+  )
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }))
+  await screen.findByRole("option", { name: /SM-P/ })
+  expect(input.value).toBe("009")
+})
+
+async function renderForm() {
+  mountForm()
   await screen.findByRole("option", { name: /SM-P/ })
 }
 

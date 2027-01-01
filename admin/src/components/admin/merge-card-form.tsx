@@ -20,7 +20,7 @@ import {
 } from "@/generated/endpoints/admin/admin"
 import type { CardMergeCard, CardMergePreview } from "@/generated/models"
 import { Evidence, httpsURL } from "./card-match-reviews"
-import { SELECT_CLASS } from "./form-shared"
+import { SELECT_CLASS, revalidateBlurredField } from "./form-shared"
 
 export function MergeCardForm() {
   // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Zod owns this API name.
@@ -184,10 +184,7 @@ export function MergeCardForm() {
                 .min(1, "First Card ID is required."),
             }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -240,10 +237,7 @@ export function MergeCardForm() {
                 ),
             }}
             listeners={{
-              onChange: ({ fieldApi }) => {
-                if (fieldApi.state.meta.isBlurred)
-                  void fieldApi.validate("blur")
-              },
+              onChange: revalidateBlurredField,
             }}
           >
             {(field) => (
@@ -418,10 +412,7 @@ export function MergeCardForm() {
                     ),
                   }}
                   listeners={{
-                    onChange: ({ fieldApi }) => {
-                      if (fieldApi.state.meta.isBlurred)
-                        void fieldApi.validate("blur")
-                    },
+                    onChange: revalidateBlurredField,
                   }}
                 >
                   {(field) => (

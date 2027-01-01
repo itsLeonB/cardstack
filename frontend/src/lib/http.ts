@@ -80,6 +80,17 @@ export function setOnAuthLost(callback: (() => void) | null): void {
 // and the user should be toasted and redirected once, not per request.
 // `rearmAuthLost` re-opens this once a new session exists.
 let authLostNotified = false
+const handledExpiries = new WeakSet<object>()
+
+export function authLostHandled(response: Pick<FetchResponse, "status">) {
+  return handledExpiries.has(response)
+}
+
+function reportExpiredResponse(response: FetchResponse) {
+  if (!onAuthLost) return
+  handledExpiries.add(response)
+  reportAuthLost()
+}
 
 export function rearmAuthLost(): void {
   authLostNotified = false
@@ -173,14 +184,15 @@ export const customFetch = async <T>(
     return asResponse<T>(response)
   }
   if (fresh === null) {
-    reportAuthLost()
+    reportExpiredResponse(response)
     return asResponse<T>(response)
   }
   if (fresh.sessionId !== session.sessionId) return asResponse<T>(response)
 
   // Exactly one retry; a second 401 is returned as-is rather than retried.
   const retry = await sendRequest(url, method, options, fresh.token)
-  if (retry.status === 401 && !replacedBy(session.sessionId)) reportAuthLost()
+  if (retry.status === 401 && !replacedBy(session.sessionId))
+    reportExpiredResponse(retry)
   return asResponse<T>(retry)
 }
 
